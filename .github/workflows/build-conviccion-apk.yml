@@ -1,0 +1,59 @@
+name: Build APK Convicción en acción
+
+on:
+  push:
+    paths:
+      - 'conviccion-app/**'
+      - '.github/workflows/build-conviccion-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: conviccion-app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Instalar dependencias
+        run: npm install
+
+      - name: Generar proyecto Android
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Compilar APK
+        working-directory: conviccion-app/android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Renombrar APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk conviccion-en-accion.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: conviccion-en-accion-apk
+          path: conviccion-app/conviccion-en-accion.apk
+
+      - name: Publicar en Release (descarga directa)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete conviccion-latest --yes --cleanup-tag || true
+          gh release create conviccion-latest conviccion-en-accion.apk \
+            --title "Convicción en acción (APK)" \
+            --notes "APK de depuración, instalable directamente." \
+            --target "${{ github.sha }}"
