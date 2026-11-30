@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  COUNTRIES, HOME, loadSnapshots, latestWithDelta, crossCountry,
+  COUNTRIES, HOME, loadSnapshots, loadEstimates, latestWithDelta, crossCountry,
   money, int, momentum, margin,
 } from './lib.js'
 
@@ -33,6 +33,7 @@ function Card({ p, fav, onFav }) {
           <span className="badge">{COUNTRIES[p.country]?.flag} {p.country}</span>
           {p.src === 'trending' && <span className="badge hot">trending</span>}
           {p.isNew && <span className="badge new">nuevo</span>}
+          {p.src === 'est' && <span className="badge" title={`Estimado por bajada de stock, ${p.daysCovered} días de datos`}>est. {p.confidence}</span>}
           <button className={`star ${fav ? 'on' : ''}`} onClick={onFav} aria-label="favorito">★</button>
         </div>
         <h3>{p.name}</h3>
@@ -58,6 +59,7 @@ function Card({ p, fav, onFav }) {
 
 export default function App() {
   const [snaps, setSnaps] = useState(null)
+  const [est, setEst] = useState([])
   const [err, setErr] = useState(null)
   const [tab, setTab] = useState('ranking')
   const [country, setCountry] = useState('ALL')
@@ -67,9 +69,12 @@ export default function App() {
   const [minStock, setMinStock] = useState(0)
   const [favs, toggleFav] = useFavs()
 
-  useEffect(() => { loadSnapshots().then(setSnaps).catch((e) => setErr(String(e))) }, [])
+  useEffect(() => {
+    loadSnapshots().then(setSnaps).catch((e) => setErr(String(e)))
+    loadEstimates().then(setEst)
+  }, [])
 
-  const products = useMemo(() => (snaps ? latestWithDelta(snaps) : []), [snaps])
+  const products = useMemo(() => (snaps ? [...latestWithDelta(snaps), ...est] : []), [snaps, est])
   const cross = useMemo(() => crossCountry(products), [products])
 
   const list = useMemo(() => {
@@ -115,6 +120,7 @@ export default function App() {
                 <option value="ALL">7d + trending</option>
                 <option value="7d">Solo top 7d</option>
                 <option value="trending">Solo trending</option>
+                <option value="est">Solo Dropi (estimado)</option>
               </select>
               <select value={sort} onChange={(e) => setSort(e.target.value)}>
                 {Object.entries(SORTS).map(([k, [l]]) => <option key={k} value={k}>Orden: {l}</option>)}

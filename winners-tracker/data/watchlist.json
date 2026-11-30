@@ -1,0 +1,22 @@
+{
+  "note": "IDs de Dropi (Colombia) a seguir. 'search' = texto para encontrarlos con list_products. Verificados = ya tienen snapshot.",
+  "verified": [2279476, 2269073, 2261687, 1986284],
+  "pending": [
+    {"id":2280211,"search":"funda navideña para sillas"},
+    {"id":2003951,"search":"jg 3pt dama"},
+    {"id":2338743,"search":"pantalon bota recta"},
+    {"id":2222790,"search":"jogger cargo hombre"},
+    {"id":2240418,"search":"nautica caballero bota recta"},
+    {"id":2282967,"search":"camisa ninja"},
+    {"id":1920697,"search":"lentes de lectura estuche"},
+    {"id":2299750,"search":"sweet spot sweetums"},
+    {"id":2318996,"search":"audifonos kt-a26"},
+    {"id":2021885,"search":"bloques de pixeles magneticos"},
+    {"id":2334254,"search":"ceylon cinnamon"},
+    {"id":1227898,"search":"luz led panel solar navideña"},
+    {"id":1971429,"search":"proyector láser navideño"},
+    {"id":2179186,"search":"almohada cervical descanso"},
+    {"id":1984963,"search":"visor hd para carro"},
+    {"id":1246237,"search":"pelota voladora"}
+  ]
+}

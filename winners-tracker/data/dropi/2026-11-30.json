@@ -1,0 +1,12 @@
+{
+  "date": "2026-11-30",
+  "country": "CO",
+  "currency": "COP",
+  "note": "stock = suma de variaciones cuando el producto es variable (el stock de nivel superior viene en 0)",
+  "products": [
+    {"id":2279476,"name":"funda navideña para sillas","price":9500,"suggested":18000,"stock":816,"provider":"supplier 496158","categories":["Navidad"],"url":"https://app.dropi.co/dashboard/search?search=2279476&search_type=id","image":"https://d39ru7awumhhs2.cloudfront.net/colombia/products/2279476/06b470c6-6f84-48f9-96cf-30d42bf5fe14.png"},
+    {"id":2269073,"name":"gotas drenaje linfático maya verra","price":16000,"suggested":16000,"stock":72687,"provider":"supplier 18762","categories":["Salud"],"url":"https://app.dropi.co/dashboard/search?search=2269073&search_type=id","image":"https://d39ru7awumhhs2.cloudfront.net/colombia/products/2269073/a6deed5a-6a15-4016-abcb-b0bd04f40cdc.png"},
+    {"id":2261687,"name":"faja quita facil","price":24000,"suggested":50000,"stock":76800,"provider":"supplier 49589","categories":["Moda"],"url":"https://app.dropi.co/dashboard/search?search=2261687&search_type=id","image":"https://d39ru7awumhhs2.cloudfront.net/colombia/products/2261687/90dd022e-82c7-4a66-a93b-02a7e3404e8b.jpeg"},
+    {"id":1986284,"name":"balsamo de kahi","price":20000,"suggested":44950,"stock":450,"provider":"supplier 53494","categories":["Belleza"],"url":"https://app.dropi.co/dashboard/search?search=1986284&search_type=id","image":"https://d39ru7awumhhs2.cloudfront.net/colombia/products/1986284/1762438183WhatsApp%20Image%202025-11-06%20at%208.51.24%20AM.jpeg"}
+  ]
+}

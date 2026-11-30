@@ -17,6 +17,13 @@ export async function loadSnapshots() {
   return snaps
 }
 
+export async function loadEstimates() {
+  try {
+    const r = await fetch(`${import.meta.env.BASE_URL}data/dropi-estimates.json`)
+    return r.ok ? (await r.json()).products : []
+  } catch { return [] }
+}
+
 export const money = (n, country) => {
   if (n == null) return '—'
   const cur = COUNTRIES[country]?.currency ?? 'USD'
