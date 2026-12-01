@@ -38,20 +38,20 @@ PRECIO = [CURVA3, CURVA1]           # planos mientras se dice el precio
 VARS = {
     "V1_dolor":  dict(voz="s1", gancho="¿CANSADO DE LA TIJERA?", extra="",
                       frases=[("¿Cansado de la tijera que tuerce la lámina?", [TIJ1]),
-                              ("Mira cómo queda: se tuerce y te cansa la mano.", [TIJ2, LAMINA]),
-                              ("Con tu taladro y este cabezal cortas derecho y en curva, en segundos. No incluye taladro.", [CURVA1, CURVA2, CURVA3])],
+                              ("Mira cómo queda: se tuerce y cansa.", [TIJ2, LAMINA]),
+                              ("Con tu taladro y este cabezal cortas derecho y en curva. No incluye taladro.", [CURVA1, CURVA2, CURVA3])],
                       precio="Cabezal cortador, ochenta y nueve mil novecientos, mucho menos que una cizalla eléctrica.",
                       cierre="Envío gratis y pagas al recibir."),
     "V2_curvas": dict(voz="s2", gancho="ASÍ CORTA CURVAS EN LÁMINA", extra="",
                       frases=[("Mira cómo corta curvas en lámina, solo con tu taladro.", [CURVA1, CURVA2]),
-                              ("Con la tijera la lámina se tuerce y la mano se cansa.", [TIJ1, TIJ2]),
+                              ("Con la tijera se tuerce y cansa.", [TIJ1, TIJ2]),
                               ("Con el cabezal cortas derecho y en curva. No incluye taladro.", [RECTO, CURVA3])],
-                      precio="Cabezal cortador, uno por ochenta y nueve mil novecientos, dos por ciento treinta y nueve mil novecientos.",
+                      precio="Uno por ochenta y nueve mil novecientos, dos por ciento treinta y nueve mil novecientos.",
                       cierre="Envío gratis y pagas al recibir."),
     "V3_oferta": dict(voz="s3", gancho="TU TALADRO, COMO CIZALLA", extra="GARANTÍA 10 DÍAS",
                       frases=[("Convierte tu taladro en cizalla por menos de noventa mil pesos.", [MANDRIL]),
                               ("Se pone en el mandril y listo. No incluye taladro.", [RECTO]),
-                              ("Olvídate de la tijera: corta recto y en curva.", [TIJ2, CURVA1, CURVA2])],
+                              ("Olvídate de la tijera.", [TIJ2, CURVA1, CURVA2])],
                       precio="Cabezal cortador, ochenta y nueve mil novecientos.",
                       cierre="Envío gratis, pagas al recibir y diez días de garantía."),
 }
@@ -140,6 +140,7 @@ def build(name, c):
     voz = os.path.join(TMP, name + "_voz.wav")
     run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-af",
          "silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse,"
+         "silenceremove=stop_periods=-1:stop_duration=0.22:stop_threshold=-40dB:stop_silence=0.12,atempo=1.08,"
          "adelay=150:all=1,apad=pad_dur=0.3,afade=t=in:d=0.035", "-ar", "48000", "-ac", "1", voz])
     total = dur(voz)
     ps = pausas(voz)
