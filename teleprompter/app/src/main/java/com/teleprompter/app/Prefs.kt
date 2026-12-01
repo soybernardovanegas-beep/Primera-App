@@ -24,7 +24,7 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putInt("x", v).apply()
 
     var y: Int
-        get() = sp.getInt("y", 120)
+        get() = sp.getInt("y", -1)
         set(v) = sp.edit().putInt("y", v).apply()
 
     /** Ancho/alto en px; -1 = usar valor por defecto según la pantalla. */

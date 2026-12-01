@@ -38,6 +38,11 @@ class OverlayService : Service() {
     private lateinit var scroll: ScrollView
     private lateinit var body: TextView
     private lateinit var playBtn: TextView
+    private var chip: LinearLayout? = null
+    private var chipPlay: TextView? = null
+    private lateinit var chipParams: WindowManager.LayoutParams
+    private var chipX = Int.MIN_VALUE
+    private var chipY = Int.MIN_VALUE
 
     private var playing = false
     private var locked = false
@@ -89,6 +94,7 @@ class OverlayService : Service() {
         Choreographer.getInstance().removeFrameCallback(frame)
         root?.let { runCatching { wm.removeView(it) } }
         root = null
+        hideChip()
         super.onDestroy()
     }
 
@@ -114,7 +120,7 @@ class OverlayService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = prefs.x
-            y = prefs.y
+            y = if (prefs.y >= 0) prefs.y else (screen.heightPixels * 0.40f).toInt()
             alpha = opacities[prefs.opacityIndex.coerceIn(0, opacities.lastIndex)]
         }
 
@@ -136,22 +142,24 @@ class OverlayService : Service() {
             clipToOutline = true
         }
 
-        // Barra superior: asa para mover + botones
+        // Franja para arrastrar: ocupa todo el ancho, se puede soltar en cualquier parte
+        val drag = label("⠿  mantén aquí y arrastra  ⠿", 13f).apply {
+            gravity = Gravity.CENTER
+            setTextColor(0xFFD1D5DB.toInt())
+            setBackgroundColor(0xFF374151.toInt())
+        }
+        attachDrag(drag, { params }, { root }) { prefs.x = params.x; prefs.y = params.y }
+        column.addView(drag, LinearLayout.LayoutParams(-1, dp(34)))
+
+        // Botones repartidos en todo el ancho
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(0xFF1F2937.toInt())
             gravity = Gravity.CENTER_VERTICAL
         }
-        val handle = label("≡", 20f).apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
-            gravity = Gravity.CENTER
-        }
-        attachDrag(handle)
-        bar.addView(handle)
-
         fun button(text: String, onClick: () -> Unit): TextView =
-            label(text, 18f).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            label(text, 17f).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
                 gravity = Gravity.CENTER
                 setOnClickListener { onClick() }
             }
@@ -201,20 +209,31 @@ class OverlayService : Service() {
         setTextColor(Color.WHITE)
     }
 
-    private fun attachDrag(v: View) {
+    private fun attachDrag(
+        v: View,
+        paramsOf: () -> WindowManager.LayoutParams,
+        windowOf: () -> View?,
+        onDone: () -> Unit
+    ) {
         var startX = 0; var startY = 0; var touchX = 0f; var touchY = 0f
         v.setOnTouchListener { _, e ->
+            val p = paramsOf()
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    startX = params.x; startY = params.y
+                    startX = p.x; startY = p.y
                     touchX = e.rawX; touchY = e.rawY
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    params.x = startX + (e.rawX - touchX).toInt()
-                    params.y = startY + (e.rawY - touchY).toInt()
-                    updateLayout()
+                    val screen = resources.displayMetrics
+                    val keep = (60 * density).toInt() // siempre queda una parte visible para recuperarlo
+                    val w = windowOf()?.width ?: p.width
+                    p.x = (startX + (e.rawX - touchX).toInt())
+                        .coerceIn(-(w - keep), screen.widthPixels - keep)
+                    p.y = (startY + (e.rawY - touchY).toInt())
+                        .coerceIn(0, screen.heightPixels - keep)
+                    windowOf()?.let { runCatching { wm.updateViewLayout(it, p) } }
                 }
-                MotionEvent.ACTION_UP -> { prefs.x = params.x; prefs.y = params.y }
+                MotionEvent.ACTION_UP -> onDone()
             }
             true
         }
@@ -247,6 +266,7 @@ class OverlayService : Service() {
     private fun setPlaying(value: Boolean) {
         playing = value
         if (::playBtn.isInitialized) playBtn.text = if (value) "⏸" else "▶"
+        chipPlay?.text = if (value) "⏸" else "▶"
         Choreographer.getInstance().removeFrameCallback(frame)
         if (value) {
             lastFrameNanos = 0L
@@ -268,15 +288,61 @@ class OverlayService : Service() {
     }
 
     /**
-     * Bloqueado = los toques atraviesan el teleprompter hacia WhatsApp (útil para mantener
-     * pulsado el micrófono). Se desbloquea desde la notificación.
+     * Bloqueado = los toques atraviesan el teleprompter hacia WhatsApp. Mientras tanto aparece una
+     * mini barra (▶/⏸ y 🔓) que sí recibe toques y se puede arrastrar a donde no estorbe.
      */
     private fun setLocked(value: Boolean) {
         locked = value
         params.flags = if (value) params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         else params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         updateLayout()
+        if (value) showChip() else hideChip()
         notifyUpdate()
+    }
+
+    private fun showChip() {
+        if (chip != null) return
+        val d = density
+        fun dp(v: Int) = (v * d).toInt()
+        fun cell(text: String) = label(text, 20f).apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(48))
+        }
+        val c = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = GradientDrawable().apply { setColor(0xFF1F2937.toInt()); cornerRadius = 24 * d }
+        }
+        val handle = cell("⠿")
+        val play = cell(if (playing) "⏸" else "▶").apply { setOnClickListener { setPlaying(!playing) } }
+        val unlock = cell("🔓").apply { setOnClickListener { setLocked(false) } }
+        c.addView(handle); c.addView(play); c.addView(unlock)
+        chipPlay = play
+
+        if (chipX == Int.MIN_VALUE) { // primera vez: justo debajo del teleprompter
+            chipX = params.x + params.width - dp(156)
+            chipY = (params.y + params.height + dp(8))
+                .coerceAtMost(resources.displayMetrics.heightPixels - dp(120))
+        }
+        chipParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = chipX; y = chipY; alpha = 0.8f
+        }
+        attachDrag(handle, { chipParams }, { chip }) { chipX = chipParams.x; chipY = chipParams.y }
+        chip = c
+        wm.addView(c, chipParams)
+    }
+
+    private fun hideChip() {
+        chip?.let { runCatching { wm.removeView(it) } }
+        chip = null
+        chipPlay = null
     }
 
     // ------------------------------------------------------------ notificación
