@@ -1,184 +1,151 @@
 #!/usr/bin/env python3
-"""Taller Maestro - anuncio C3 "Antes de la cizalla": 3 variantes en video.
+"""Taller Maestro - anuncio C3 (v2): 3 variantes, una sola voz continua, poco texto.
 
-Recrea el anuncio con los clips de la carpeta de Drive (sin texto grabado) y
-voz nueva generada con Gemini TTS. Textos, rótulos y subtítulos se dibujan
-aquí con PIL (Poppins Bold) y se montan con ffmpeg.
+Cada variante usa UNA narración (un solo archivo de voz, Gemini TTS) y planos
+de la carpeta de Drive: tijera cortando lámina, cabezal cortando en curva,
+cabezal en el mandril. Texto en pantalla mínimo: una línea de gancho al inicio
+y la tarjeta de oferta al final. Sin subtítulos.
 
-Uso:  python3 build.py [carpeta_trabajo]
-Necesita en <trabajo>/src: igDdG.mp4, igDdo.mp4  y en <trabajo>/tts/*.wav
-las voces: h1 h2 h3 B C D c1 c2 c3 (ver tts.py).
+Uso: python3 build.py [carpeta_trabajo]   (trabajo/src con los clips y trabajo/tts3/s1..s3.wav)
 """
-import json, os, subprocess, sys, wave
+import os, re, subprocess, sys
 from PIL import Image, ImageDraw, ImageFont
 
 W, H, FPS = 1080, 1920, 30
 WORK = sys.argv[1] if len(sys.argv) > 1 else "/tmp/claude-0/w"
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "videos")
-SRC = os.path.join(WORK, "src")
-TTS = os.path.join(WORK, "tts")
-TMP = os.path.join(WORK, "tmp")
-FONT = next(p for p in ("/usr/share/fonts/truetype/google-fonts/Poppins-Bold.ttf", os.path.join(WORK, "fonts", "Poppins-Bold.ttf")) if os.path.exists(p))
+SRC, TTS, TMP = (os.path.join(WORK, d) for d in ("src", "tts3", "tmp"))
+FONT = next(p for p in ("/usr/share/fonts/truetype/google-fonts/Poppins-Bold.ttf",
+                        os.path.join(WORK, "fonts", "Poppins-Bold.ttf")) if os.path.exists(p))
 YEL, ORA, BLK, WHT = (255, 201, 0), (255, 106, 0), (0, 0, 0), (255, 255, 255)
-os.makedirs(OUT, exist_ok=True)
-os.makedirs(TMP, exist_ok=True)
+os.makedirs(OUT, exist_ok=True); os.makedirs(TMP, exist_ok=True)
+
+# planos: (archivo, inicio). Sin texto ni logos grabados en estos tramos.
+TIJERA = ("sata.mp4", 16.0)      # tijera cortando lámina
+CURVA = ("igDdo.mp4", 16.0)      # cabezal cortando en curva
+MANDRIL = ("igDdG.mp4", 21.0)    # cabezal en el mandril del taladro
+RECTO = ("igDdG.mp4", 14.0)      # cabezal cortando recto
+
+# frases: las del cuerpo (una por plano); el cierre es la última frase doble.
+VARS = {
+    "V1_dolor":  dict(voz="s1", clips=[TIJERA, CURVA], gancho="¿CANSADO DE LA TIJERA?",
+                      frases=["¿Cansado de la tijera que tuerce la lámina?", "Con tu taladro y este cabezal cortas derecho y en curva, en segundos."],
+                      cierre="Cabezal cortador, ochenta y nueve mil novecientos. Envío gratis y pagas al recibir.", extra=""),
+    "V2_curvas": dict(voz="s2", clips=[CURVA, TIJERA], gancho="ASÍ CORTA CURVAS EN LÁMINA",
+                      frases=["Mira cómo corta curvas en lámina, solo con tu taladro.", "Se acabó pelear con la tijera."],
+                      cierre="Cabezal cortador, ochenta y nueve mil novecientos. Envío gratis y pagas al recibir.", extra=""),
+    "V3_oferta": dict(voz="s3", clips=[MANDRIL, RECTO], gancho="TU TALADRO, COMO CIZALLA",
+                      frases=["Convierte tu taladro en cizalla por menos de noventa mil pesos.", "Se pone en el mandril y listo."],
+                      cierre="Cabezal cortador, ochenta y nueve mil novecientos. Envío gratis, pagas al recibir y diez días de garantía.", extra="GARANTÍA 10 DÍAS"),
+}
 
 
 def run(cmd):
-    subprocess.run(cmd, check=True, stderr=subprocess.DEVNULL if "-v" in cmd else None)
+    subprocess.run(cmd, check=True)
 
 
-def dur(path):
-    out = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path])
-    return float(out)
+def dur(p):
+    return float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", p]))
 
 
 def font(sz):
     return ImageFont.truetype(FONT, sz)
 
 
-def centered(d, text, y, sz, fill, maxw=W - 120):
+def ctext(d, text, y, sz, fill, maxw=W - 140):
     f = font(sz)
     while d.textlength(text, font=f) > maxw and sz > 20:
-        sz -= 2
-        f = font(sz)
+        sz -= 2; f = font(sz)
     d.text((W / 2, y), text, font=f, fill=fill, anchor="mm")
 
 
-# ---------------------------------------------------------------- clips
-# (archivo, inicio) de cada plano. Clips de la carpeta, sin texto grabado.
-SEG = {
-    "B": dict(clip="igDdG.mp4", ss=14.0, tag="TIJERA VS TALADRO", sub="La tijera cansa y tuerce.\nTu taladro corta derecho.", voz="B"),
-    "C": dict(clip="igDdo.mp4", ss=16.0, tag="RECTO Y EN CURVA", sub="Recto, en curva, en segundos.", voz="C"),
-    "D": dict(clip="igDdG.mp4", ss=21.0, tag="SE PONE EN SEGUNDOS", sub="Se pone en el mandril y listo.\nNo incluye taladro.", voz="D"),
-}
-VARS = {
-    "V1_dolor": dict(order="BCD", hook=("¿TE DESTROZAS LAS MANOS", "CORTANDO LÁMINA?"), hv="h1", close="c1"),
-    "V2_curvas": dict(order="CBD", hook=("ASÍ CORTA CURVAS EN LÁMINA", "SOLO CON TU TALADRO"), hv="h2", close="c3"),
-    "V3_oferta": dict(order="DBC", hook=("CONVIERTE TU TALADRO EN CIZALLA", "POR MENOS DE $90.000"), hv="h3", close="c3"),
-}
-
-
-# ---------------------------------------------------------------- voces
-def voice(name):
-    """Voz recortada de silencios; atempo <=1.08 si se pide. Devuelve (ruta, dur)."""
-    src = os.path.join(TTS, name + ".wav")
-    dst = os.path.join(TMP, name + "_v.wav")
-    af = ("silenceremove=start_periods=1:start_threshold=-45dB,areverse,"
-          "silenceremove=start_periods=1:start_threshold=-45dB,areverse,atempo=1.08")
-    run(["ffmpeg", "-v", "error", "-y", "-i", src, "-af", af, "-ar", "48000", "-ac", "1", dst])
-    return dst, dur(dst)
-
-
-# ---------------------------------------------------------------- overlays
-def banner(d, text):
-    d.rectangle([0, 290, W, 389], fill=YEL)
-    centered(d, text, 340, 52, BLK)
-
-
-def overlay_demo(seg, path):
-    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    banner(d, "CORTA LÁMINA CON TU TALADRO")
-    d.rectangle([0, 430, W, 505], fill=BLK + (235,))
-    d.rectangle([0, 505, W, 512], fill=ORA)
-    centered(d, seg["tag"], 468, 46, YEL)
-    lines = seg["sub"].split("\n")
-    h = 60 + 78 * len(lines)
-    y0 = 1150 - h // 2
-    d.rounded_rectangle([50, y0, W - 50, y0 + h], radius=28, fill=BLK + (215,))
-    for i, ln in enumerate(lines):
-        centered(d, ln, y0 + 30 + 39 + 78 * i, 54, WHT, W - 160)
+def ov_gancho(text, path):
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    d.rounded_rectangle([60, 330, W - 60, 450], radius=30, fill=BLK + (205,))
+    ctext(d, text, 390, 56, YEL, W - 180)
     im.save(path)
 
 
-def overlay_hook(hook, path):
-    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    banner(d, "CORTA LÁMINA CON TU TALADRO")
-    d.rectangle([0, 430, W, 700], fill=BLK + (240,))
-    d.rectangle([0, 700, W, 710], fill=ORA)
-    centered(d, hook[0], 530, 66, YEL)
-    centered(d, hook[1], 630, 66, WHT)
+def ov_cierre(extra, path):
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    ctext(d, "TALLER MAESTRO", 430, 64, ORA)
+    ctext(d, "CABEZAL CORTADOR", 520, 56, WHT)
+    ctext(d, "$89.900", 720, 200, YEL)
+    ctext(d, "2 POR $139.900  ·  3 POR $179.900", 880, 44, WHT)
+    d.rectangle([160, 950, W - 160, 955], fill=ORA)
+    ctext(d, "ENVÍO GRATIS · PAGAS AL RECIBIR", 1020, 44, YEL)
+    if extra:
+        ctext(d, extra, 1085, 40, WHT)
+    d.rounded_rectangle([200, 1190, W - 200, 1270], radius=40, fill=(37, 211, 102))
+    ctext(d, "ESCRÍBENOS POR WHATSAPP", 1230, 38, BLK)
     im.save(path)
 
 
-def overlay_close(path):
-    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    d.rectangle([0, 290, W, 389], fill=YEL)
-    centered(d, "$89.900 · Pagas al recibir", 340, 54, BLK)
-    centered(d, "TALLER MAESTRO", 480, 78, ORA)
-    centered(d, "CABEZAL CORTADOR", 580, 70, WHT)
-    centered(d, "$89.900", 770, 190, YEL)
-    centered(d, "2 POR $139.900", 940, 62, WHT)
-    centered(d, "3 POR $179.900", 1020, 62, WHT)
-    d.rectangle([140, 1090, W - 140, 1096], fill=ORA)
-    centered(d, "ENVÍO GRATIS", 1150, 56, YEL)
-    centered(d, "PAGAS AL RECIBIR", 1220, 56, WHT)
-    centered(d, "GARANTÍA 10 DÍAS", 1290, 56, WHT)
-    d.rounded_rectangle([110, 1325, W - 110, 1395], radius=34, fill=(37, 211, 102))
-    centered(d, "ESCRÍBENOS POR WHATSAPP", 1360, 40, BLK)
-    im.save(path)
-
-
-# ---------------------------------------------------------------- piezas
-def make_clip(name, clip, ss, t, ov, out, slow=False):
-    """Plano vertical 1080x1920 de t segundos con overlay PNG encima."""
+def plano(clip, t, out, ov=None, ov_t=None, slow=False):
+    f, s = clip
     vf = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,fps={FPS}"
     if slow:
-        vf = f"setpts=2*PTS,{vf},boxblur=22:2,eq=brightness=-0.5"
-        t_in = t / 2 + 0.2
+        vf = f"setpts=2*PTS,{vf},boxblur=22:2,eq=brightness=-0.5"; t_in = t / 2 + 0.3
     else:
-        t_in = t + 0.2
-    run(["ffmpeg", "-v", "error", "-y", "-ss", str(ss), "-t", f"{t_in:.3f}", "-i", os.path.join(SRC, clip),
-         "-i", ov, "-filter_complex", f"[0:v]{vf}[b];[b][1:v]overlay=0:0,trim=duration={t:.3f},setpts=PTS-STARTPTS[v]",
-         "-map", "[v]", "-an", "-c:v", "libx264", "-crf", "19", "-pix_fmt", "yuv420p", "-r", str(FPS), out])
+        t_in = t + 0.3
+    inputs = ["-ss", str(s), "-t", f"{t_in:.3f}", "-i", os.path.join(SRC, f)]
+    if ov:
+        enable = f":enable='lt(t,{ov_t})'" if ov_t else ""
+        fc = f"[0:v]{vf}[b];[b][1:v]overlay=0:0{enable},trim=duration={t:.3f},setpts=PTS-STARTPTS[v]"
+        inputs += ["-i", ov]
+    else:
+        fc = f"[0:v]{vf},trim=duration={t:.3f},setpts=PTS-STARTPTS[v]"
+    run(["ffmpeg", "-v", "error", "-y"] + inputs + ["-filter_complex", fc, "-map", "[v]", "-an",
+         "-c:v", "libx264", "-crf", "19", "-pix_fmt", "yuv420p", "-r", str(FPS), out])
 
 
-def make_audio(vpath, t, out, lead=0.08):
-    af = f"adelay={int(lead*1000)}:all=1,apad=whole_dur={t:.3f},atrim=0:{t:.3f},afade=t=in:d=0.035,afade=t=out:st={t-0.035:.3f}:d=0.035"
-    run(["ffmpeg", "-v", "error", "-y", "-i", vpath, "-af", af, "-ar", "48000", "-ac", "1", out])
+def pausas(wav):
+    r = subprocess.run(["ffmpeg", "-i", wav, "-af", "silencedetect=n=-38dB:d=0.10", "-f", "null", "-"],
+                       capture_output=True, text=True).stderr
+    ini = [float(x) for x in re.findall(r"silence_start: ([\d.]+)", r)]
+    fin = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", r)]
+    return [((a + b) / 2) for a, b in zip(ini, fin)]
 
 
-def build(name, cfg):
-    parts, auds = [], []
-    n = 0
-    for i, key in enumerate(cfg["order"]):
-        seg = SEG[key]
-        hook = i == 0
-        vpath, vd = voice(cfg["hv"] if hook else seg["voz"])
-        t = round(max(2.4, vd + 0.08 + 0.14), 2)
-        ov = os.path.join(TMP, f"{name}_ov{n}.png")
-        (overlay_hook(cfg["hook"], ov) if hook else overlay_demo(seg, ov))
-        out = os.path.join(TMP, f"{name}_s{n}.mp4")
-        make_clip(name, seg["clip"], seg["ss"], t, ov, out)
-        a = os.path.join(TMP, f"{name}_a{n}.wav")
-        make_audio(vpath, t, a)
-        parts.append(out); auds.append(a); n += 1
-    # cierre
-    vpath, vd = voice(cfg["close"])
-    t = round(max(3.2, vd + 0.08 + 0.14), 2)
-    ov = os.path.join(TMP, f"{name}_ovc.png")
-    overlay_close(ov)
-    out = os.path.join(TMP, f"{name}_sc.mp4")
-    make_clip(name, "igDdG.mp4", 21.0, t, ov, out, slow=True)
-    a = os.path.join(TMP, f"{name}_ac.wav")
-    make_audio(vpath, t, a)
-    parts.append(out); auds.append(a)
-
-    lst = os.path.join(TMP, f"{name}_v.txt")
-    open(lst, "w").write("".join(f"file '{p}'\n" for p in parts))
-    vid = os.path.join(TMP, f"{name}_video.mp4")
+def build(name, c):
+    # voz única: recorte de silencios en extremos + colchón
+    raw = os.path.join(TTS, c["voz"] + ".wav")
+    voz = os.path.join(TMP, name + "_voz.wav")
+    run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-af",
+         "silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse,"
+         "adelay=150:all=1,apad=pad_dur=0.45,afade=t=in:d=0.035", "-ar", "48000", "-ac", "1", voz])
+    total = dur(voz)
+    ps = pausas(voz)
+    # límites por proporción de caracteres, ajustados a la pausa más cercana
+    textos = c["frases"] + [c["cierre"]]
+    n = sum(len(x) for x in textos)
+    acum, lim = 0, []
+    for x in textos[:-1]:
+        acum += len(x)
+        est = 0.15 + (total - 0.6) * acum / n
+        lim.append(min(ps, key=lambda p: abs(p - est)) if ps else est)
+    cortes = [0.0] + lim[:-1]
+    partes = []
+    for i, (clip, a, b) in enumerate(zip(c["clips"], cortes, lim)):
+        ov = None
+        if i == 0:
+            ov = os.path.join(TMP, name + "_g.png"); ov_gancho(c["gancho"], ov)
+        o = os.path.join(TMP, f"{name}_p{i}.mp4")
+        plano(clip, round(b - a, 3), o, ov, 2.6 if ov else None)
+        partes.append(o)
+    ovc = os.path.join(TMP, name + "_c.png"); ov_cierre(c["extra"], ovc)
+    o = os.path.join(TMP, f"{name}_pc.mp4")
+    plano(MANDRIL, round(total - lim[-1], 3), o, ovc, None, slow=True)
+    partes.append(o)
+    lst = os.path.join(TMP, name + "_l.txt")
+    open(lst, "w").write("".join(f"file '{p}'\n" for p in partes))
+    vid = os.path.join(TMP, name + "_vid.mp4")
     run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", vid])
-    lst = os.path.join(TMP, f"{name}_a.txt")
-    open(lst, "w").write("".join(f"file '{p}'\n" for p in auds))
-    aud = os.path.join(TMP, f"{name}_audio.wav")
-    run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", aud])
     final = os.path.join(OUT, f"TM-C3_{name}.mp4")
-    run(["ffmpeg", "-v", "error", "-y", "-i", vid, "-i", aud, "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
-         "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-shortest", final])
-    print(final, round(dur(final), 2), "s", round(os.path.getsize(final) / 1e6, 1), "MB")
+    run(["ffmpeg", "-v", "error", "-y", "-i", vid, "-i", voz, "-filter_complex",
+         "[1:a]loudnorm=I=-16:TP=-1.5:LRA=11[a]", "-map", "0:v", "-map", "[a]", "-c:v", "copy",
+         "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-shortest", final])
+    print(name, "cortes", [round(x, 2) for x in lim], "total", round(dur(final), 2), "s", round(os.path.getsize(final) / 1e6, 1), "MB")
 
 
 if __name__ == "__main__":
