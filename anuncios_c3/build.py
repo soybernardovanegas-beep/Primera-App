@@ -6,7 +6,7 @@ de la carpeta de Drive: tijera cortando lámina, cabezal cortando en curva,
 cabezal en el mandril. Texto en pantalla mínimo: una línea de gancho al inicio
 y la tarjeta de oferta al final. Sin subtítulos.
 
-Uso: python3 build.py [carpeta_trabajo]   (trabajo/src con los clips y trabajo/tts3/s1..s3.wav)
+Uso: python3 build.py [carpeta_trabajo]   (trabajo/src con los clips y trabajo/tts4/s1..s3.wav)
 """
 import os, re, subprocess, sys
 from PIL import Image, ImageDraw, ImageFont
@@ -14,29 +14,39 @@ from PIL import Image, ImageDraw, ImageFont
 W, H, FPS = 1080, 1920, 30
 WORK = sys.argv[1] if len(sys.argv) > 1 else "/tmp/claude-0/w"
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "videos")
-SRC, TTS, TMP = (os.path.join(WORK, d) for d in ("src", "tts3", "tmp"))
+SRC, TTS, TMP = (os.path.join(WORK, d) for d in ("src", "tts4", "tmp"))
 FONT = next(p for p in ("/usr/share/fonts/truetype/google-fonts/Poppins-Bold.ttf",
                         os.path.join(WORK, "fonts", "Poppins-Bold.ttf")) if os.path.exists(p))
 YEL, ORA, BLK, WHT = (255, 201, 0), (255, 106, 0), (0, 0, 0), (255, 255, 255)
 os.makedirs(OUT, exist_ok=True); os.makedirs(TMP, exist_ok=True)
 
-# planos: (archivo, inicio). Sin texto ni logos grabados en estos tramos.
-TIJERA = ("sata.mp4", 16.0)      # tijera cortando lámina
-CURVA = ("igDdo.mp4", 16.0)      # cabezal cortando en curva
-MANDRIL = ("igDdG.mp4", 21.0)    # cabezal en el mandril del taladro
-RECTO = ("igDdG.mp4", 14.0)      # cabezal cortando recto
+# planos: (archivo, inicio, máx. segundos sin texto/cambio de escena)
+TIJ1 = ("sata.mp4", 16.0, 3.2)     # tijera cortando lámina
+TIJ2 = ("sata.mp4", 23.2, 1.8)     # tijera: borde de la lámina cortada
+LAMINA = ("sata.mp4", 9.0, 1.8)    # lámina sobre la mesa
+CURVA1 = ("igDdo.mp4", 16.0, 2.0)  # cabezal cortando círculo
+CURVA2 = ("igDdo.mp4", 18.0, 2.0)  # cabezal cortando curva en lámina grande
+CURVA3 = ("igDdo.mp4", 20.0, 2.0)  # cabezal cortando curva
+MANDRIL = ("igDdG.mp4", 21.0, 4.0)  # cabezal en el mandril del taladro
+RECTO = ("igDdG.mp4", 14.0, 3.0)   # cabezal cortando recto
 
-# frases: las del cuerpo (una por plano); el cierre es la última frase doble.
+# Una lista de planos por frase del cuerpo; el cierre es la última frase.
 VARS = {
-    "V1_dolor":  dict(voz="s1", clips=[TIJERA, CURVA], gancho="¿CANSADO DE LA TIJERA?",
-                      frases=["¿Cansado de la tijera que tuerce la lámina?", "Con tu taladro y este cabezal cortas derecho y en curva, en segundos."],
-                      cierre="Cabezal cortador, ochenta y nueve mil novecientos. Envío gratis y pagas al recibir.", extra=""),
-    "V2_curvas": dict(voz="s2", clips=[CURVA, TIJERA], gancho="ASÍ CORTA CURVAS EN LÁMINA",
-                      frases=["Mira cómo corta curvas en lámina, solo con tu taladro.", "Se acabó pelear con la tijera."],
-                      cierre="Cabezal cortador, ochenta y nueve mil novecientos. Envío gratis y pagas al recibir.", extra=""),
-    "V3_oferta": dict(voz="s3", clips=[MANDRIL, RECTO], gancho="TU TALADRO, COMO CIZALLA",
-                      frases=["Convierte tu taladro en cizalla por menos de noventa mil pesos.", "Se pone en el mandril y listo."],
-                      cierre="Cabezal cortador, ochenta y nueve mil novecientos. Envío gratis, pagas al recibir y diez días de garantía.", extra="GARANTÍA 10 DÍAS"),
+    "V1_dolor":  dict(voz="s1", gancho="¿CANSADO DE LA TIJERA?", extra="",
+                      frases=[("¿Cansado de la tijera que tuerce la lámina?", [TIJ1]),
+                              ("Mira cómo queda: se tuerce y te cansa la mano.", [TIJ2, LAMINA]),
+                              ("Con tu taladro y este cabezal cortas derecho y en curva, en segundos.", [CURVA1, CURVA2])],
+                      cierre="Cabezal cortador, ochenta y nueve mil novecientos. Envío gratis y pagas al recibir."),
+    "V2_curvas": dict(voz="s2", gancho="ASÍ CORTA CURVAS EN LÁMINA", extra="",
+                      frases=[("Mira cómo corta curvas en lámina, solo con tu taladro.", [CURVA1, CURVA2]),
+                              ("Con la tijera la lámina se tuerce y la mano se cansa.", [TIJ1]),
+                              ("Con el cabezal cortas derecho y en curva.", [RECTO, CURVA3])],
+                      cierre="Cabezal cortador, ochenta y nueve mil novecientos. Envío gratis y pagas al recibir."),
+    "V3_oferta": dict(voz="s3", gancho="TU TALADRO, COMO CIZALLA", extra="GARANTÍA 10 DÍAS",
+                      frases=[("Convierte tu taladro en cizalla por menos de noventa mil pesos.", [MANDRIL]),
+                              ("Se pone en el mandril y listo.", [RECTO]),
+                              ("Olvídate de la tijera: corta recto y en curva.", [TIJ2, CURVA1, CURVA2])],
+                      cierre="Cabezal cortador, ochenta y nueve mil novecientos. Envío gratis, pagas al recibir y diez días de garantía."),
 }
 
 
@@ -82,7 +92,7 @@ def ov_cierre(extra, path):
 
 
 def plano(clip, t, out, ov=None, ov_t=None, slow=False):
-    f, s = clip
+    f, s = clip[0], clip[1]
     vf = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,fps={FPS}"
     if slow:
         vf = f"setpts=2*PTS,{vf},boxblur=22:2,eq=brightness=-0.5"; t_in = t / 2 + 0.3
@@ -117,7 +127,7 @@ def build(name, c):
     total = dur(voz)
     ps = pausas(voz)
     # límites por proporción de caracteres, ajustados a la pausa más cercana
-    textos = c["frases"] + [c["cierre"]]
+    textos = [f[0] for f in c["frases"]] + [c["cierre"]]
     n = sum(len(x) for x in textos)
     acum, lim = 0, []
     for x in textos[:-1]:
@@ -125,14 +135,18 @@ def build(name, c):
         est = 0.15 + (total - 0.6) * acum / n
         lim.append(min(ps, key=lambda p: abs(p - est)) if ps else est)
     cortes = [0.0] + lim[:-1]
-    partes = []
-    for i, (clip, a, b) in enumerate(zip(c["clips"], cortes, lim)):
-        ov = None
-        if i == 0:
-            ov = os.path.join(TMP, name + "_g.png"); ov_gancho(c["gancho"], ov)
-        o = os.path.join(TMP, f"{name}_p{i}.mp4")
-        plano(clip, round(b - a, 3), o, ov, 2.6 if ov else None)
-        partes.append(o)
+    partes, k = [], 0
+    for (txt, clips), a, b in zip(c["frases"], cortes, lim):
+        d = (b - a) / len(clips)
+        for clip in clips:
+            if d > clip[2] + 0.05:
+                print("  AVISO", name, clip[:2], "pide", round(d, 2), "s, máx", clip[2])
+            ov = None
+            if k == 0:
+                ov = os.path.join(TMP, name + "_g.png"); ov_gancho(c["gancho"], ov)
+            o = os.path.join(TMP, f"{name}_p{k}.mp4")
+            plano(clip, round(d, 3), o, ov, 2.6 if ov else None)
+            partes.append(o); k += 1
     ovc = os.path.join(TMP, name + "_c.png"); ov_cierre(c["extra"], ovc)
     o = os.path.join(TMP, f"{name}_pc.mp4")
     plano(MANDRIL, round(total - lim[-1], 3), o, ovc, None, slow=True)
