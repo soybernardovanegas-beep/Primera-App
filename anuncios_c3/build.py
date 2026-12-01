@@ -39,7 +39,7 @@ VARS = {
                       cierre="Cabezal cortador, ochenta y nueve mil novecientos. Envío gratis y pagas al recibir."),
     "V2_curvas": dict(voz="s2", gancho="ASÍ CORTA CURVAS EN LÁMINA", extra="",
                       frases=[("Mira cómo corta curvas en lámina, solo con tu taladro.", [CURVA1, CURVA2]),
-                              ("Con la tijera la lámina se tuerce y la mano se cansa.", [TIJ1]),
+                              ("Con la tijera la lámina se tuerce y la mano se cansa.", [TIJ1, TIJ2]),
                               ("Con el cabezal cortas derecho y en curva.", [RECTO, CURVA3])],
                       cierre="Cabezal cortador, ochenta y nueve mil novecientos. Envío gratis y pagas al recibir."),
     "V3_oferta": dict(voz="s3", gancho="TU TALADRO, COMO CIZALLA", extra="GARANTÍA 10 DÍAS",
@@ -123,7 +123,7 @@ def build(name, c):
     voz = os.path.join(TMP, name + "_voz.wav")
     run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-af",
          "silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse,"
-         "adelay=150:all=1,apad=pad_dur=0.45,afade=t=in:d=0.035", "-ar", "48000", "-ac", "1", voz])
+         "adelay=150:all=1,apad=pad_dur=0.3,afade=t=in:d=0.035", "-ar", "48000", "-ac", "1", voz])
     total = dur(voz)
     ps = pausas(voz)
     # límites por proporción de caracteres, ajustados a la pausa más cercana
