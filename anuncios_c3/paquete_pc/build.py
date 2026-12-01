@@ -27,31 +27,39 @@ LAMINA = ("sata.mp4", 9.0, 1.8)    # lámina sobre la mesa
 CURVA1 = ("igDdo.mp4", 16.0, 2.0)  # cabezal cortando círculo
 CURVA2 = ("igDdo.mp4", 18.0, 2.0)  # cabezal cortando curva en lámina grande
 CURVA3 = ("igDdo.mp4", 20.0, 2.0)  # cabezal cortando curva
+CURVAY_A = ("dk1539.mp4", 8.0, 1.7)   # cabezal cortando curva en lámina amarilla
+CURVAY_B = ("dk1539.mp4", 9.7, 1.7)   # (continúa la curva)
+RECTO2 = ("dk1539.mp4", 6.2, 1.7)     # corte recto, cinta de metal que se enrolla
+BLANCA = ("dk1539.mp4", 11.4, 2.6)    # corte recto en lámina blanca
+AZUL = ("dk1632.mp4", 8.0, 4.5)       # cabezal cortando perfil azul
 MANDRIL = ("igDdG.mp4", 21.0, 4.0)  # cabezal en el mandril del taladro
 RECTO = ("igDdG.mp4", 14.0, 3.0)   # cabezal cortando recto
 
 # Una lista de planos por frase del cuerpo. El cierre se parte en dos: la parte del
 # precio (sobre video en movimiento + banner fijo) y la tarjeta final (<= ~3 s) que
 # va encima de un clip en movimiento oscurecido.
-FONDO = ("igDdG.mp4", 17.0, 3.9)    # fondo en movimiento de la tarjeta final
-PRECIO = [CURVA3, CURVA1]           # planos mientras se dice el precio
+FONDO = ("dk1632.mp4", 8.0, 4.5)    # fondo en movimiento de la tarjeta final
+PRECIO = [BLANCA, CURVAY_A]         # planos mientras se dice el precio (cada variante puede definir "precio_clips")
 VARS = {
     "V1_dolor":  dict(voz="s1", gancho="¿CANSADO DE LA TIJERA?", extra="",
                       frases=[("¿Cansado de la tijera que tuerce la lámina?", [TIJ1]),
                               ("Mira cómo queda: se tuerce y cansa.", [TIJ2, LAMINA]),
-                              ("Con tu taladro y este cabezal cortas derecho y en curva. No incluye taladro.", [CURVA1, CURVA2, CURVA3])],
+                              ("Con tu taladro y este cabezal cortas derecho y en curva. No incluye taladro.", [CURVAY_A, CURVAY_B, AZUL])],
+                      precio_clips=[BLANCA, CURVAY_A],
                       precio="Cabezal cortador, ochenta y nueve mil novecientos, mucho menos que una cizalla eléctrica.",
                       cierre="Envío gratis y pagas al recibir."),
     "V2_curvas": dict(voz="s2", gancho="ASÍ CORTA CURVAS EN LÁMINA", extra="",
-                      frases=[("Mira cómo corta curvas en lámina, solo con tu taladro.", [CURVA1, CURVA2]),
+                      frases=[("Mira cómo corta curvas en lámina, solo con tu taladro.", [CURVAY_A, CURVAY_B]),
                               ("Con la tijera se tuerce y cansa.", [TIJ1, TIJ2]),
-                              ("Con el cabezal cortas derecho y en curva. No incluye taladro.", [RECTO, CURVA3])],
+                              ("Con el cabezal cortas derecho y en curva. No incluye taladro.", [RECTO2, AZUL])],
+                      precio_clips=[BLANCA, CURVAY_A],
                       precio="Uno por ochenta y nueve mil novecientos, dos por ciento treinta y nueve mil novecientos.",
                       cierre="Envío gratis y pagas al recibir."),
     "V3_oferta": dict(voz="s3", gancho="TU TALADRO, COMO CIZALLA", extra="GARANTÍA 10 DÍAS",
                       frases=[("Convierte tu taladro en cizalla por menos de noventa mil pesos.", [MANDRIL]),
-                              ("Se pone en el mandril y listo. No incluye taladro.", [RECTO]),
-                              ("Olvídate de la tijera.", [TIJ2, CURVA1, CURVA2])],
+                              ("Se pone en el mandril y listo. No incluye taladro.", [RECTO2, BLANCA]),
+                              ("Olvídate de la tijera.", [TIJ2, CURVAY_A, CURVAY_B])],
+                      precio_clips=[AZUL, BLANCA],
                       precio="Cabezal cortador, ochenta y nueve mil novecientos.",
                       cierre="Envío gratis, pagas al recibir y diez días de garantía."),
 }
@@ -174,8 +182,9 @@ def build(name, c):
             partes.append(o); k += 1
     # parte del precio: video en movimiento + banner fijo con el precio
     ovp = os.path.join(TMP, name + "_pr.png"); ov_precio(ovp)
-    d = (lim[nf] - lim[nf - 1]) / len(PRECIO)
-    for clip in PRECIO:
+    pc = c.get("precio_clips", PRECIO)
+    d = (lim[nf] - lim[nf - 1]) / len(pc)
+    for clip in pc:
         o = os.path.join(TMP, f"{name}_p{k}.mp4")
         plano(clip, round(d, 3), o, ovp)
         partes.append(o); k += 1
