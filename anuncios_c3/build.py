@@ -6,7 +6,7 @@ de la carpeta de Drive: tijera cortando lámina, cabezal cortando en curva,
 cabezal en el mandril. Texto en pantalla mínimo: una línea de gancho al inicio
 y la tarjeta de oferta al final. Sin subtítulos.
 
-Uso: python3 build.py [carpeta_trabajo]   (trabajo/src con los clips y trabajo/tts4/s1..s3.wav)
+Uso: python3 build.py [carpeta_trabajo]   (trabajo/src con los clips y trabajo/tts5/s1..s3.wav)
 """
 import os, re, subprocess, sys
 from PIL import Image, ImageDraw, ImageFont
@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw, ImageFont
 W, H, FPS = 1080, 1920, 30
 WORK = sys.argv[1] if len(sys.argv) > 1 else "/tmp/claude-0/w"
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "videos")
-SRC, TTS, TMP = (os.path.join(WORK, d) for d in ("src", "tts4", "tmp"))
+SRC, TTS, TMP = (os.path.join(WORK, d) for d in ("src", "tts5", "tmp"))
 FONT = next(p for p in ("/usr/share/fonts/truetype/google-fonts/Poppins-Bold.ttf",
                         os.path.join(WORK, "fonts", "Poppins-Bold.ttf")) if os.path.exists(p))
 YEL, ORA, BLK, WHT = (255, 201, 0), (255, 106, 0), (0, 0, 0), (255, 255, 255)
@@ -30,23 +30,30 @@ CURVA3 = ("igDdo.mp4", 20.0, 2.0)  # cabezal cortando curva
 MANDRIL = ("igDdG.mp4", 21.0, 4.0)  # cabezal en el mandril del taladro
 RECTO = ("igDdG.mp4", 14.0, 3.0)   # cabezal cortando recto
 
-# Una lista de planos por frase del cuerpo; el cierre es la última frase.
+# Una lista de planos por frase del cuerpo. El cierre se parte en dos: la parte del
+# precio (sobre video en movimiento + banner fijo) y la tarjeta final (<= ~3 s) que
+# va encima de un clip en movimiento oscurecido.
+FONDO = ("igDdG.mp4", 17.0, 3.9)    # fondo en movimiento de la tarjeta final
+PRECIO = [CURVA3, CURVA1]           # planos mientras se dice el precio
 VARS = {
     "V1_dolor":  dict(voz="s1", gancho="¿CANSADO DE LA TIJERA?", extra="",
                       frases=[("¿Cansado de la tijera que tuerce la lámina?", [TIJ1]),
                               ("Mira cómo queda: se tuerce y te cansa la mano.", [TIJ2, LAMINA]),
-                              ("Con tu taladro y este cabezal cortas derecho y en curva, en segundos.", [CURVA1, CURVA2])],
-                      cierre="Cabezal cortador, ochenta y nueve mil novecientos. Envío gratis y pagas al recibir."),
+                              ("Con tu taladro y este cabezal cortas derecho y en curva, en segundos. No incluye taladro.", [CURVA1, CURVA2, CURVA3])],
+                      precio="Cabezal cortador, ochenta y nueve mil novecientos, mucho menos que una cizalla eléctrica.",
+                      cierre="Envío gratis y pagas al recibir."),
     "V2_curvas": dict(voz="s2", gancho="ASÍ CORTA CURVAS EN LÁMINA", extra="",
                       frases=[("Mira cómo corta curvas en lámina, solo con tu taladro.", [CURVA1, CURVA2]),
                               ("Con la tijera la lámina se tuerce y la mano se cansa.", [TIJ1, TIJ2]),
-                              ("Con el cabezal cortas derecho y en curva.", [RECTO, CURVA3])],
-                      cierre="Cabezal cortador, ochenta y nueve mil novecientos. Envío gratis y pagas al recibir."),
+                              ("Con el cabezal cortas derecho y en curva. No incluye taladro.", [RECTO, CURVA3])],
+                      precio="Cabezal cortador, uno por ochenta y nueve mil novecientos, dos por ciento treinta y nueve mil novecientos.",
+                      cierre="Envío gratis y pagas al recibir."),
     "V3_oferta": dict(voz="s3", gancho="TU TALADRO, COMO CIZALLA", extra="GARANTÍA 10 DÍAS",
                       frases=[("Convierte tu taladro en cizalla por menos de noventa mil pesos.", [MANDRIL]),
-                              ("Se pone en el mandril y listo.", [RECTO]),
+                              ("Se pone en el mandril y listo. No incluye taladro.", [RECTO]),
                               ("Olvídate de la tijera: corta recto y en curva.", [TIJ2, CURVA1, CURVA2])],
-                      cierre="Cabezal cortador, ochenta y nueve mil novecientos. Envío gratis, pagas al recibir y diez días de garantía."),
+                      precio="Cabezal cortador, ochenta y nueve mil novecientos.",
+                      cierre="Envío gratis, pagas al recibir y diez días de garantía."),
 }
 
 
@@ -76,37 +83,47 @@ def ov_gancho(text, path):
     im.save(path)
 
 
-def ov_cierre(extra, path):
+def ov_precio(path):
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-    ctext(d, "TALLER MAESTRO", 430, 64, ORA)
-    ctext(d, "CABEZAL CORTADOR", 520, 56, WHT)
-    ctext(d, "$89.900", 720, 200, YEL)
-    ctext(d, "2 POR $139.900  ·  3 POR $179.900", 880, 44, WHT)
-    d.rectangle([160, 950, W - 160, 955], fill=ORA)
-    ctext(d, "ENVÍO GRATIS · PAGAS AL RECIBIR", 1020, 44, YEL)
-    if extra:
-        ctext(d, extra, 1085, 40, WHT)
-    d.rounded_rectangle([200, 1190, W - 200, 1270], radius=40, fill=(37, 211, 102))
-    ctext(d, "ESCRÍBENOS POR WHATSAPP", 1230, 38, BLK)
+    d.rectangle([0, 290, W, 389], fill=YEL)
+    ctext(d, "CABEZAL CORTADOR · $89.900", 340, 52, BLK)
     im.save(path)
 
 
-def plano(clip, t, out, ov=None, ov_t=None, slow=False):
+def ov_cierre(extra, path):
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    d.rounded_rectangle([50, 380, W - 50, 1300], radius=40, fill=BLK + (150,))
+    ctext(d, "TALLER MAESTRO", 450, 64, ORA)
+    ctext(d, "$89.900", 640, 200, YEL)
+    ctext(d, "2 POR $139.900  ·  3 POR $179.900", 800, 44, WHT)
+    ctext(d, "ENVÍO GRATIS · PAGAS AL RECIBIR", 900, 44, YEL)
+    if extra:
+        ctext(d, extra, 965, 40, WHT)
+    d.rounded_rectangle([160, 1130, W - 160, 1220], radius=45, fill=(37, 211, 102))
+    ctext(d, "ESCRÍBENOS POR WHATSAPP", 1175, 40, BLK)
+    im.save(path)
+
+
+def plano(clip, t, out, ov=None, ov_t=None, dim=False):
+    """Plano vertical 1080x1920 de t s. Audio: ruido de taller solo del clip de la tijera
+    (los clips del cabezal traen voz/música ajenas, van en silencio)."""
     f, s = clip[0], clip[1]
     vf = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,fps={FPS}"
-    if slow:
-        vf = f"setpts=2*PTS,{vf},boxblur=22:2,eq=brightness=-0.5"; t_in = t / 2 + 0.3
-    else:
-        t_in = t + 0.3
-    inputs = ["-ss", str(s), "-t", f"{t_in:.3f}", "-i", os.path.join(SRC, f)]
+    if dim:
+        vf += ",boxblur=6:1,eq=brightness=-0.42"
+    inputs = ["-ss", str(s), "-t", f"{t + 0.3:.3f}", "-i", os.path.join(SRC, f)]
+    chain = f"[0:v]{vf}"
     if ov:
         enable = f":enable='lt(t,{ov_t})'" if ov_t else ""
-        fc = f"[0:v]{vf}[b];[b][1:v]overlay=0:0{enable},trim=duration={t:.3f},setpts=PTS-STARTPTS[v]"
+        chain += f"[b];[b][1:v]overlay=0:0{enable}"
         inputs += ["-i", ov]
+    fc = chain + f",trim=duration={t:.3f},setpts=PTS-STARTPTS[v];"
+    if f == "sata.mp4":
+        fc += f"[0:a]atrim=0:{t:.3f},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=mono[a]"
     else:
-        fc = f"[0:v]{vf},trim=duration={t:.3f},setpts=PTS-STARTPTS[v]"
-    run(["ffmpeg", "-v", "error", "-y"] + inputs + ["-filter_complex", fc, "-map", "[v]", "-an",
-         "-c:v", "libx264", "-crf", "19", "-pix_fmt", "yuv420p", "-r", str(FPS), out])
+        fc += f"anullsrc=r=48000:cl=mono,atrim=0:{t:.3f}[a]"
+    run(["ffmpeg", "-v", "error", "-y"] + inputs + ["-filter_complex", fc, "-map", "[v]", "-map", "[a]",
+         "-c:v", "libx264", "-crf", "19", "-pix_fmt", "yuv420p", "-r", str(FPS), "-c:a", "aac", "-b:a", "192k", out])
 
 
 def pausas(wav):
@@ -127,13 +144,16 @@ def build(name, c):
     total = dur(voz)
     ps = pausas(voz)
     # límites por proporción de caracteres, ajustados a la pausa más cercana
-    textos = [f[0] for f in c["frases"]] + [c["cierre"]]
+    textos = [f[0] for f in c["frases"]] + [c["precio"], c["cierre"]]
     n = sum(len(x) for x in textos)
     acum, lim = 0, []
     for x in textos[:-1]:
         acum += len(x)
         est = 0.15 + (total - 0.6) * acum / n
         lim.append(min(ps, key=lambda p: abs(p - est)) if ps else est)
+    # la tarjeta final no debe pasar de ~3 s
+    lim[-1] = max(lim[-1], total - 3.0) if total - lim[-1] > 3.0 else lim[-1]
+    nf = len(c["frases"])
     cortes = [0.0] + lim[:-1]
     partes, k = [], 0
     for (txt, clips), a, b in zip(c["frases"], cortes, lim):
@@ -147,17 +167,27 @@ def build(name, c):
             o = os.path.join(TMP, f"{name}_p{k}.mp4")
             plano(clip, round(d, 3), o, ov, 2.6 if ov else None)
             partes.append(o); k += 1
+    # parte del precio: video en movimiento + banner fijo con el precio
+    ovp = os.path.join(TMP, name + "_pr.png"); ov_precio(ovp)
+    d = (lim[nf] - lim[nf - 1]) / len(PRECIO)
+    for clip in PRECIO:
+        o = os.path.join(TMP, f"{name}_p{k}.mp4")
+        plano(clip, round(d, 3), o, ovp)
+        partes.append(o); k += 1
+    # tarjeta final: texto sobre clip en movimiento oscurecido
     ovc = os.path.join(TMP, name + "_c.png"); ov_cierre(c["extra"], ovc)
     o = os.path.join(TMP, f"{name}_pc.mp4")
-    plano(MANDRIL, round(total - lim[-1], 3), o, ovc, None, slow=True)
+    plano(FONDO, round(total - lim[nf], 3), o, ovc, None, dim=True)
     partes.append(o)
     lst = os.path.join(TMP, name + "_l.txt")
     open(lst, "w").write("".join(f"file '{p}'\n" for p in partes))
     vid = os.path.join(TMP, name + "_vid.mp4")
     run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", vid])
     final = os.path.join(OUT, f"TM-C3_{name}.mp4")
+    # voz al frente; ruido de taller (tijera) por debajo
     run(["ffmpeg", "-v", "error", "-y", "-i", vid, "-i", voz, "-filter_complex",
-         "[1:a]loudnorm=I=-16:TP=-1.5:LRA=11[a]", "-map", "0:v", "-map", "[a]", "-c:v", "copy",
+         "[0:a]volume=0.5[b];[1:a][b]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11[a]",
+         "-map", "0:v", "-map", "[a]", "-c:v", "copy",
          "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-shortest", final])
     print(name, "cortes", [round(x, 2) for x in lim], "total", round(dur(final), 2), "s", round(os.path.getsize(final) / 1e6, 1), "MB")
 
