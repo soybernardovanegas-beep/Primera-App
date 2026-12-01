@@ -2,7 +2,7 @@ name: Teleprompter APK
 
 on:
   push:
-    paths: ["teleprompter/**"]
+    paths: ["teleprompter/**", ".github/workflows/teleprompter-apk.yml"]
   workflow_dispatch:
 
 jobs:
