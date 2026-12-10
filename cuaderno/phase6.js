@@ -7,6 +7,7 @@ Object.assign(I18N.es, {
   rtOn: 'Rutina activa', rtAuto: 'Poner la rutina en mis días automáticamente', rtActs: 'Actividades', rtApply: 'Aplicar a hoy y a los próximos 7 días', rtApplied: 'Rutina aplicada', rtAskNow: 'Preguntarme ahora la hora', rtReset: 'Borrar rutina', rtResetQ: '¿Borrar la rutina y sus actividades de los próximos días?', rtReady: n => `Rutina lista · termina a las ${n}`, rtOffer: '¿Quieres armar tu rutina de mañana (meditación, lectura, ejercicio…)?', rtLater: 'Después', rtYes: 'Armarla', rtUp: 'Subir', rtDown: 'Bajar', rtTotal: 'Duración total', rtName: 'Nombre',
   rtBed: 'Ir a dormir', rtBedQ: '¿A qué hora te acuestas normalmente? (opcional)', rtAdapt: 'Ajustar mis horarios según la hora real en que me levanto', rtAvg: 'Promedio real', rtAskBed: 'Preguntarme por la noche a qué hora me acuesto', rtShifted: 'Rutina movida según tu hora de levantarte',
   slTitle: 'Reporte de sueño', slWake: 'Levantarme', slBed: 'Acostarme', slDur: 'Sueño', slAvgWake: 'Prom. levantarme', slAvgBed: 'Prom. acostarme', slAvgDur: 'Sueño promedio', slReg: 'Regularidad', slNoData: 'Sin datos todavía. Registra tu hora al levantarte y al acostarte.', slVsPrev: 'vs. semana pasada', slLater: 'más tarde', slEarlier: 'más temprano', slSame: 'igual', slTip: 'Toca una hora para corregirla.', slBedHello: 'Buenas noches 🌙', slBedAsk: '¿A qué hora te acuestas?', slSave: 'Guardar', slSkip: 'Hoy no', slSaved: 'Hora de acostarte guardada', slWakeSaved: 'Hora de levantarte guardada', slShare: 'Compartir reporte', slReg1: 'muy regular', slReg2: 'regular', slReg3: 'irregular', slDays: 'días', slGoal: 'Meta', slH: 'h',
+  rtLogWake: 'Registrar hora de levantarme', rtLogBed: 'Registrar hora de acostarme', rtQWake: 'Ya me levanté', rtQBed: 'Me voy a acostar', rtShift: 'Rutina movida a las',
   rtDow: ['D', 'L', 'M', 'X', 'J', 'V', 'S'],
   rtPre: [['Meditación', 10], ['Lectura', 20], ['Ejercicio', 30], ['Estiramiento', 10], ['Ducha', 15], ['Desayuno', 20], ['Diario / gratitud', 10], ['Planear el día', 10], ['Tomar agua', 2], ['Vestirme', 10], ['Orar', 5], ['Caminar', 20]]
 });
@@ -17,6 +18,7 @@ Object.assign(I18N.en, {
   rtOn: 'Routine on', rtAuto: 'Add the routine to my days automatically', rtActs: 'Activities', rtApply: 'Apply to today and the next 7 days', rtApplied: 'Routine applied', rtAskNow: 'Ask me for the time now', rtReset: 'Delete routine', rtResetQ: 'Delete the routine and its activities from the coming days?', rtReady: n => `Routine ready · ends at ${n}`, rtOffer: 'Want to set up your morning routine (meditation, reading, exercise…)?', rtLater: 'Later', rtYes: 'Set it up', rtUp: 'Up', rtDown: 'Down', rtTotal: 'Total time', rtName: 'Name',
   rtBed: 'Go to bed', rtBedQ: 'What time do you usually go to bed? (optional)', rtAdapt: 'Adjust my schedule to the time I actually get up', rtAvg: 'Real average', rtAskBed: 'Ask me at night what time I go to bed', rtShifted: 'Routine shifted to your wake-up time',
   slTitle: 'Sleep report', slWake: 'Wake up', slBed: 'Bedtime', slDur: 'Sleep', slAvgWake: 'Avg wake-up', slAvgBed: 'Avg bedtime', slAvgDur: 'Avg sleep', slReg: 'Consistency', slNoData: 'No data yet. Log your wake-up and bed times.', slVsPrev: 'vs. last week', slLater: 'later', slEarlier: 'earlier', slSame: 'same', slTip: 'Tap a time to fix it.', slBedHello: 'Good night 🌙', slBedAsk: 'What time are you going to bed?', slSave: 'Save', slSkip: 'Not today', slSaved: 'Bedtime saved', slWakeSaved: 'Wake-up time saved', slShare: 'Share report', slReg1: 'very consistent', slReg2: 'consistent', slReg3: 'irregular', slDays: 'days', slGoal: 'Goal', slH: 'h',
+  rtLogWake: 'Log my wake-up time', rtLogBed: 'Log my bedtime', rtQWake: 'I just got up', rtQBed: 'Going to bed', rtShift: 'Routine moved to',
   rtDow: ['S', 'M', 'T', 'W', 'T', 'F', 'S'],
   rtPre: [['Meditation', 10], ['Reading', 20], ['Exercise', 30], ['Stretching', 10], ['Shower', 15], ['Breakfast', 20], ['Journal / gratitude', 10], ['Plan the day', 10], ['Drink water', 2], ['Get dressed', 10], ['Pray', 5], ['Walk', 20]]
 });
@@ -36,8 +38,8 @@ function avgWake(n = 7) { const ks = Object.keys(sl()).filter(k => sl()[k].wake)
 const effWake = r => (r.adapt !== false && avgWake()) || r.wake;
 function logWake(key, hm, retime = true) {
   sl()[key] = { ...(sl()[key] || {}), wake: hm }; flush(); const r = RT(); if (!r || !retime) return;
-  if (key === todayStr() && (db.days[key] || []).some(b => b.rt)) applyRoutine(key, hm);
-  retimeFuture(); renderWeek();
+  if ((key === todayStr() && r.on && r.acts.length && r.days.includes(new Date().getDay())) || (db.days[key] || []).some(b => b.rt)) { applyRoutine(key, hm); if (!(r.gen || []).includes(key)) (r.gen ||= []).push(key); toast('☀️ ' + t('rtShift') + ' ' + hm + ' · ' + t('rtEnds').toLowerCase() + ' ' + rtEnd(r, hm), 4500); }
+  retimeFuture(); flush(); renderWeek(); if (ed && ed.key === key) renderRows();
 }
 function logBed(key, hm) { sl()[key] = { ...(sl()[key] || {}), bed: hm }; flush(); }
 function retimeFuture() {
@@ -175,7 +177,7 @@ window.pageRoutine = pageRoutine;
 
 /* ---------- ¿a qué hora te acuestas? (recuadro nocturno) ---------- */
 function bedPrompt(force) {
-  const r = RT(); if (!r || (!force && (r.askBed === false || !r.on))) return; const n = new Date(), h = n.getHours(), nk = nightKey();
+  const r = RT() || {}; if (!force && (!RT() || r.askBed === false || !r.on)) return; const n = new Date(), h = n.getHours(), nk = nightKey();
   if (!force && ((h < 20 && h >= 4) || r.askedBed === nk)) return; if (!force && (ed || !$('#modal').hidden || !$('#pg').hidden || !$('#lock').hidden)) return;
   r.askedBed = nk; flush(); const hm = pad(h) + ':' + pad(n.getMinutes()); const m = $('#modal'); m.hidden = false;
   m.innerHTML = `<div class="mcard"><h3>${esc(t('slBedHello'))}</h3><label>${esc(t('slBedAsk'))}</label><input type="time" id="bpBed" value="${r.bed || hm}" style="font-size:34px;text-align:center"><div class="chips" style="justify-content:center"><button data-a="now">${esc(t('rtNow'))} (${hm})</button>${r.bed ? `<button data-a="usual">${esc(r.bed)}</button>` : ''}</div><div class="two"><button class="alt" data-a="skip">${esc(t('slSkip'))}</button><button data-a="go">${esc(t('slSave'))}</button></div></div>`;
@@ -226,3 +228,25 @@ window.pageSleep = pageSleep;
 {
   const _tick = rtTick; rtTick = function () { _tick(); bedPrompt(false); };
 }
+
+
+/* ---------- botones: "Ya me levanté" y "Me voy a acostar" ---------- */
+function wakeDialog(key) {
+  key = key || todayStr(); const r = RT() || { wake: '06:30' }; const n = new Date(), hm = pad(n.getHours()) + ':' + pad(n.getMinutes()); const usual = RT() ? effWake(RT()) : r.wake;
+  const m = $('#modal'); m.hidden = false;
+  m.innerHTML = `<div class="mcard"><h3>${esc(t('rtHello'))}</h3><label>${esc(t('rtAskWake'))}</label><input type="time" id="wdWake" value="${hm}" style="font-size:34px;text-align:center"><div class="chips" style="justify-content:center"><button data-a="now">${esc(t('rtNow'))} (${hm})</button><button data-a="usual">${esc(usual)}</button></div><div class="two"><button class="alt" data-a="x">${esc(t('cancel'))}</button><button data-a="go">${esc(t('slSave'))}</button></div></div>`;
+  m.onclick = e => { const a = e.target.dataset.a; if (e.target === m || a === 'x') { m.hidden = true; return; } if (a === 'now') return $('#wdWake').value = hm; if (a === 'usual') return $('#wdWake').value = usual; if (a === 'go') { const w = $('#wdWake').value || hm; m.hidden = true; if (RT()) RT().asked = todayStr(); logWake(key, w); if (!RT()) toast('☀️ ' + t('slWakeSaved')); if (!$('#pg').hidden && pgStack) rerenderPage(); } };
+}
+window.wakeDialog = wakeDialog;
+{
+  const _rt = renderToday;
+  renderToday = function (body) { _rt(body); body.insertAdjacentHTML('afterbegin', `<div class="chips" style="margin-bottom:8px"><button data-qw="1" class="fchip on" style="background:#7a3bdb;color:#fff">☀️ ${esc(t('rtQWake'))}</button><button data-qb="1" class="fchip on" style="background:#3b4a8a;color:#fff">🌙 ${esc(t('rtQBed'))}</button></div>`); };
+  $('#pgBody').addEventListener('click', e => { if (e.target.closest('[data-qw]')) wakeDialog(); if (e.target.closest('[data-qb]')) bedPrompt(true); });
+  const _rr = renderRoutine;
+  renderRoutine = function (body) { _rr(body); body.insertAdjacentHTML('afterbegin', `<div class="chips" style="margin-bottom:8px"><button data-qw="1" class="fchip on" style="background:#7a3bdb;color:#fff">☀️ ${esc(t('rtQWake'))}</button><button data-qb="1" class="fchip on" style="background:#3b4a8a;color:#fff">🌙 ${esc(t('rtQBed'))}</button></div>`); };
+}
+// si cambias a mano la hora del bloque "☀️ Levantarme", toda la rutina de ese día se corre
+paper.addEventListener('change', e => {
+  if (!e.target.classList.contains('tm') || !ed || ed.key === 'notes') return; const row = e.target.closest('.row'); const b = row && findB(row.dataset.id);
+  if (b && b.rt === 'wake' && e.target.value && RT()) logWake(ed.key, e.target.value);
+});
