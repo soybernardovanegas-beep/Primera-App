@@ -15,12 +15,23 @@ public class WidgetBridgePlugin extends Plugin {
         Context ctx = getContext();
         ctx.getSharedPreferences(TodayWidgetProvider.PREFS, Context.MODE_PRIVATE).edit()
             .putString("title", call.getString("title", ""))
-            .putString("body", call.getString("body", ""))
+            .putString("items", call.getString("items", "[]"))
             .putString("day", call.getString("day", ""))
             .apply();
         int n = TodayWidgetProvider.renderAll(ctx);
         JSObject r = new JSObject();
         r.put("widgets", n);
+        call.resolve(r);
+    }
+
+    /** Devuelve (y vacía) las tareas que se marcaron desde el widget con la app cerrada. */
+    @PluginMethod
+    public void getActions(PluginCall call) {
+        android.content.SharedPreferences sp = getContext().getSharedPreferences(TodayWidgetProvider.PREFS, Context.MODE_PRIVATE);
+        String a = sp.getString("actions", "[]");
+        sp.edit().putString("actions", "[]").apply();
+        JSObject r = new JSObject();
+        r.put("actions", a);
         call.resolve(r);
     }
 }

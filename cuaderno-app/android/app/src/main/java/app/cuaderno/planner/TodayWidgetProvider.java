@@ -51,24 +51,75 @@ public class TodayWidgetProvider extends AppWidgetProvider {
         return sb;
     }
 
+    public static final String ACTION_TOGGLE = "app.cuaderno.planner.WIDGET_TOGGLE";
+
+    static String today() {
+        return new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
+    }
+
+    static boolean isFresh(SharedPreferences sp) {
+        String day = sp.getString("day", "");
+        return !day.isEmpty() && day.equals(today());
+    }
+
+    /** Tocar una tarea en el widget: la marca/desmarca y guarda la acción para que la app la aplique. */
+    @Override
+    public void onReceive(Context ctx, Intent intent) {
+        if (ACTION_TOGGLE.equals(intent.getAction())) {
+            String k = intent.getStringExtra("k"), id = intent.getStringExtra("id");
+            if (k != null && id != null) {
+                SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                try {
+                    org.json.JSONArray items = new org.json.JSONArray(sp.getString("items", "[]"));
+                    boolean nd = false;
+                    for (int i = 0; i < items.length(); i++) {
+                        org.json.JSONObject o = items.getJSONObject(i);
+                        if (id.equals(o.optString("id")) && k.equals(o.optString("k"))) { nd = !o.optBoolean("d"); o.put("d", nd); break; }
+                    }
+                    org.json.JSONArray acts = new org.json.JSONArray(sp.getString("actions", "[]"));
+                    org.json.JSONObject a = new org.json.JSONObject();
+                    a.put("k", k); a.put("id", id); a.put("d", nd);
+                    acts.put(a);
+                    sp.edit().putString("items", items.toString()).putString("actions", acts.toString()).apply();
+                } catch (Exception e) { /* ignorar */ }
+                AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
+                mgr.notifyAppWidgetViewDataChanged(mgr.getAppWidgetIds(new ComponentName(ctx, TodayWidgetProvider.class)), R.id.w_list);
+            }
+            return;
+        }
+        super.onReceive(ctx, intent);
+    }
+
     static void render(Context ctx, AppWidgetManager mgr, int[] ids) {
         SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String title = sp.getString("title", "Cuaderno");
-        boolean has = sp.contains("body");
-        String body = sp.getString("body", "Abre la app para ver tus tareas de hoy");
-        String day = sp.getString("day", "");
-        String today = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
-        if (has && !day.isEmpty() && !day.equals(today)) body = "Abre la app para actualizar las tareas de hoy";
-        else if (has && body.isEmpty()) body = "Nada para hoy 🎉";
+        boolean has = sp.contains("items");
+        boolean fresh = isFresh(sp);
+        String empty;
+        if (!has) empty = "Abre la app para ver tus tareas de hoy";
+        else if (!fresh) empty = "Abre la app para actualizar las tareas de hoy";
+        else empty = "Nada para hoy 🎉";
         Intent open = new Intent(ctx, MainActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pi = PendingIntent.getActivity(ctx, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Intent tg = new Intent(ctx, TodayWidgetProvider.class);
+        tg.setAction(ACTION_TOGGLE);
+        PendingIntent tpl = PendingIntent.getBroadcast(ctx, 1, tg, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
         for (int id : ids) {
             RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_today);
             v.setTextViewText(R.id.w_title, title);
-            v.setTextViewText(R.id.w_body, styled(body));
+            v.setTextViewText(R.id.w_empty, empty);
+            Intent svc = new Intent(ctx, WidgetService.class);
+            svc.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
+            svc.setData(android.net.Uri.parse(svc.toUri(Intent.URI_INTENT_SCHEME)));
+            v.setRemoteAdapter(R.id.w_list, svc);
+            v.setEmptyView(R.id.w_list, R.id.w_empty);
+            v.setPendingIntentTemplate(R.id.w_list, tpl);
+            v.setOnClickPendingIntent(R.id.w_title, pi);
+            v.setOnClickPendingIntent(R.id.w_empty, pi);
             v.setOnClickPendingIntent(R.id.w_root, pi);
             mgr.updateAppWidget(id, v);
         }
+        mgr.notifyAppWidgetViewDataChanged(ids, R.id.w_list);
     }
 }

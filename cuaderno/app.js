@@ -180,7 +180,7 @@ function previewHTML(key) {
     const cls = ['pv-' + b.t, b.d ? 'done' : '', b.h ? 'hlb' : '', b.ind ? 'ind' + b.ind : ''].join(' ');
     const tm = b.tm ? `<span class="tm">${esc(b.tm)}</span>` : '';
     const tick = b.d && b.t !== 'todo' ? '<span class="tickm">✓</span>' : '';
-    const ic = (b.rp ? '<span class="ic">🔁</span>' : '') + (b.tm && b.al != null && b.al !== '' ? '<span class="ic">🔔</span>' : '') + (b.pr ? `<span class="pri p${b.pr}">${PRI[b.pr]}</span>` : '');
+    const ic = (b.rp ? '<span class="ic">🔁</span>' : '') + (b.tm && b.al != null && b.al !== '' ? '<span class="ic">🔔</span>' : '') + (b.pr ? `<span class="pri p${b.pr}">${PRI[b.pr]}</span>` : '') + (b.due && !b.d ? '<span class="ic">⏳</span>' : '');
     const lb = labelOf(b.lb); const dot = lb ? `<span class="ldot" style="background:${lb.c}"></span>` : '';
     return `<div class="${cls}" ${b.rid ? '' : `data-b="${b.id}"`} data-k="${key}">${dot}${tm}${esc(b.x)}${tick}${ic}</div>`;
   }).join('') + ((db.atts[key] || []).length ? `<div class="attn">📎 ${(db.atts[key] || []).length}</div>` : '');
@@ -276,7 +276,7 @@ function rowHTML(b) {
     <button class="mk" tabindex="-1" aria-label="check"></button>
     <input class="tm" type="time" value="${esc(b.tm || '')}">
     <textarea rows="1" spellcheck="true" placeholder="${b.x ? '' : esc(t('placeholder'))}"></textarea>
-    <span class="bd">${window.subProg ? subProg(b) : ''}${b.pr ? `<b class="pri p${b.pr}">${PRI[b.pr]}</b>` : ''}${b.rp ? '🔁' : ''}${b.tm && b.al != null && b.al !== '' ? '🔔' : ''}</span><span class="tick">✓</span></div>`;
+    <span class="bd">${window.subProg ? subProg(b) : ''}${b.pr ? `<b class="pri p${b.pr}">${PRI[b.pr]}</b>` : ''}${b.rp ? '🔁' : ''}${b.tm && b.al != null && b.al !== '' ? '🔔' : ''}${window.rowBadges ? rowBadges(b) : ''}</span>${b.rid ? '' : '<span class="dgh" title="≡">≡</span>'}<span class="tick">✓</span></div>`;
 }
 function renderRows() {
   const paper = $('#paper'); const all = [...ed.occ, ...blocksOf(ed.key)]; paper.innerHTML = all.map(rowHTML).join('');

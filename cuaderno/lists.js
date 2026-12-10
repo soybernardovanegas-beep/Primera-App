@@ -34,8 +34,9 @@ function openConv() {
   let h = `<div class="note" style="font-size:13px;padding:4px 10px;color:#6b7280">${esc(t('convAll'))}</div>${btn('all', 'todo')}${btn('all', 'bullet')}${btn('all', 'text')}`;
   if (multi) h += `<div class="note" style="font-size:13px;padding:8px 10px 4px;color:#6b7280">${esc(t('convLine'))}</div>${btn('line', 'todo')}${btn('line', 'bullet')}${btn('line', 'text')}`;
   h += `<div class="note" style="font-size:13px;padding:8px 10px 4px;color:#6b7280">${esc(t('more5'))}</div><button class="opt" data-s="ind" data-t="1"><i>→</i>${esc(t('indentB'))}</button><button class="opt" data-s="ind" data-t="-1"><i>←</i>${esc(t('outdentB'))}</button>`;
+  if (window.convExtraHTML) h += convExtraHTML(b);
   if (!openPop('conv', h)) return;
-  $('#pop').onclick = e => { const o = e.target.closest('.opt'); if (!o) return; closePop(); if (o.dataset.s === 'ind') return indentBlock(b, +o.dataset.t); convertBlock(b, o.dataset.t, o.dataset.s, li); };
+  $('#pop').onclick = e => { if (window.convExtra && convExtra(e, b)) return; const o = e.target.closest('.opt'); if (!o || o.dataset.x) return; closePop(); if (o.dataset.s === 'ind') return indentBlock(b, +o.dataset.t); convertBlock(b, o.dataset.t, o.dataset.s, li); };
 }
 $('#tbConv').onclick = openConv;
 

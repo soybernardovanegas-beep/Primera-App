@@ -29,29 +29,38 @@ const fromMin = x => { x = Math.max(0, Math.min(1439, Math.round(x))); return pa
 const rtEnd = (r, wake) => fromMin(toMin(wake) + r.acts.reduce((s, a) => s + (+a.m || 0), 0));
 function rtPlan(r, wake) { let t0 = toMin(wake); return r.acts.map(a => { const o = { a, tm: fromMin(t0) }; t0 += +a.m || 0; return o; }); }
 
+const profFor = (r, dow) => { const A = r.alt; return A && A.on && (A.days || []).includes(dow) ? { alt: 1, wake: A.wake, bed: A.bed || '', acts: A.acts || [] } : { alt: 0, wake: r.wake, bed: r.bed, acts: r.acts }; };
+const dayOn = (r, dow) => { const A = r.alt; return !!((A && A.on && (A.days || []).includes(dow)) || r.days.includes(dow)); };
+const rtEndK = (r, key, wake) => rtEnd({ acts: profFor(r, parse(key).getDay()).acts }, wake);
+
 /* ---------- registro de sueño y hora efectiva ---------- */
 db.sleep = db.sleep || {};
 const sl = () => (db.sleep ||= {});
 const prevKey = k => ymd(addDays(parse(k), -1));
 const circAvg = (mins, bed) => { if (!mins.length) return null; const v = mins.map(x => bed && x < 720 ? x + 1440 : x); return Math.round(v.reduce((a, b) => a + b, 0) / v.length) % 1440; };
-function avgWake(n = 7) { const ks = Object.keys(sl()).filter(k => sl()[k].wake).sort().slice(-n); if (ks.length < 3) return null; const m = circAvg(ks.map(k => toMin(sl()[k].wake))); return fromMin(Math.round(m / 5) * 5); }
-const effWake = r => (r.adapt !== false && avgWake()) || r.wake;
+function avgWake(n = 7, flt) { const ks = Object.keys(sl()).filter(k => sl()[k].wake && (!flt || flt(parse(k).getDay()))).sort().slice(-n); if (ks.length < 3) return null; const m = circAvg(ks.map(k => toMin(sl()[k].wake))); return fromMin(Math.round(m / 5) * 5); }
+const adaptOf = (r, dow) => { const p = profFor(r, dow); return p.alt ? r.alt.adapt !== false : r.adapt !== false; };
+const effWake = (r, dow) => {
+  dow = dow == null ? new Date().getDay() : dow; const p = profFor(r, dow), A = r.alt; const altOn = A && A.on;
+  const flt = p.alt ? x => A.days.includes(x) : altOn ? x => !A.days.includes(x) : null;
+  return (adaptOf(r, dow) && avgWake(p.alt ? 14 : 7, flt)) || p.wake;
+};
 function logWake(key, hm, retime = true) {
   sl()[key] = { ...(sl()[key] || {}), wake: hm }; flush(); const r = RT(); if (!r || !retime) return;
-  if ((key === todayStr() && r.on && r.acts.length && r.days.includes(new Date().getDay())) || (db.days[key] || []).some(b => b.rt)) { applyRoutine(key, hm); if (!(r.gen || []).includes(key)) (r.gen ||= []).push(key); toast('☀️ ' + t('rtShift') + ' ' + hm + ' · ' + t('rtEnds').toLowerCase() + ' ' + rtEnd(r, hm), 4500); }
+  if ((key === todayStr() && r.on && profFor(r, new Date().getDay()).acts.length && dayOn(r, new Date().getDay())) || (db.days[key] || []).some(b => b.rt)) { applyRoutine(key, hm); if (!(r.gen || []).includes(key)) (r.gen ||= []).push(key); toast('☀️ ' + t('rtShift') + ' ' + hm + ' · ' + t('rtEnds').toLowerCase() + ' ' + rtEndK(r, key, hm), 4500); }
   retimeFuture(); flush(); renderWeek(); if (ed && ed.key === key) renderRows();
 }
 function logBed(key, hm) { sl()[key] = { ...(sl()[key] || {}), bed: hm }; flush(); }
 function retimeFuture() {
-  const r = RT(); if (!r || !r.on || r.adapt === false) return; const w = effWake(r); let ch = false;
-  for (let i = 1; i <= 7; i++) { const key = ymd(addDays(new Date(), i)), day = db.days[key]; if (!day) continue; const head = day.find(b => b.rt === 'wake'); if (head && head.tm !== w) { applyRoutine(key, w); ch = true; } }
+  const r = RT(); if (!r || !r.on) return; let ch = false;
+  for (let i = 1; i <= 7; i++) { const key = ymd(addDays(new Date(), i)), day = db.days[key]; if (!day) continue; const dw = parse(key).getDay(); if (!adaptOf(r, dw)) continue; const w = effWake(r, dw); const head = day.find(b => b.rt === 'wake'); if (head && head.tm !== w) { applyRoutine(key, w); ch = true; } }
   if (ch) flush();
 }
 const nightKey = () => { const n = new Date(); return n.getHours() < 4 ? ymd(addDays(n, -1)) : ymd(n); };
 
 /* ---------- generar los bloques de un día ---------- */
 function applyRoutine(key, wake) {
-  const r = RT(); if (!r) return; const day = db.days[key] || []; const done = {}; day.filter(b => b.rt).forEach(b => { done[b.rt] = b.d; });
+  const R0 = RT(); if (!R0) return; const P0 = profFor(R0, parse(key).getDay()); const r = { ...R0, acts: P0.acts, bed: P0.bed }; const day = db.days[key] || []; const done = {}; day.filter(b => b.rt).forEach(b => { done[b.rt] = b.d; });
   const rest = day.filter(b => !b.rt); const now = Date.now(); const fired = getFired(); let ch = false;
   const head = Object.assign(newBlock('event', '☀️ ' + t('rtWake')), { tm: wake, rt: 'wake', d: !!done.wake });
   const items = rtPlan(r, wake).map(({ a, tm }) => Object.assign(newBlock('todo', `${a.n} · ${a.m} ${t('rtMin')}`), { tm, rt: a.id, d: !!done[a.id], al: r.alarm === false ? null : 0 }));
@@ -66,15 +75,15 @@ function ensureRoutine(force) {
   const r = RT(); if (!r || !r.on || !r.acts.length || ed) return false; let ch = false; const today = todayStr(); r.gen = (r.gen || []).filter(k => k >= ymd(addDays(new Date(), -14)));
   if (!r.auto && !force) return false;
   for (let i = 0; i <= 7; i++) {
-    const d = addDays(new Date(), i), key = ymd(d); if (!r.days.includes(d.getDay())) continue; if (r.gen.includes(key) && !force) continue;
+    const d = addDays(new Date(), i), key = ymd(d); if (!dayOn(r, d.getDay())) continue; if (r.gen.includes(key) && !force) continue;
     if (i === 0 && new Date().getHours() >= 12 && !force) { r.gen.push(key); ch = true; continue; }
     if ((db.days[key] || []).some(b => b.rt) && !force) { r.gen.push(key); ch = true; continue; }
-    applyRoutine(key, effWake(r)); if (!r.gen.includes(key)) r.gen.push(key); ch = true;
+    applyRoutine(key, effWake(r, d.getDay())); if (!r.gen.includes(key)) r.gen.push(key); ch = true;
   }
   if (ch) { flush(); renderWeek(); } return ch;
 }
 function applyAll() {
-  const r = RT(); if (!r) return; for (let i = 0; i <= 7; i++) { const d = addDays(new Date(), i), key = ymd(d); if (r.on && r.days.includes(d.getDay()) && r.acts.length) { applyRoutine(key, effWake(r)); if (!(r.gen || []).includes(key)) (r.gen ||= []).push(key); } else clearRoutineFrom(key); }
+  const r = RT(); if (!r) return; for (let i = 0; i <= 7; i++) { const d = addDays(new Date(), i), key = ymd(d); if (r.on && dayOn(r, d.getDay()) && profFor(r, d.getDay()).acts.length) { applyRoutine(key, effWake(r, d.getDay())); if (!(r.gen || []).includes(key)) (r.gen ||= []).push(key); } else clearRoutineFrom(key); }
   flush(); renderWeek(); toast('✓ ' + t('rtApplied'));
 }
 
@@ -106,7 +115,7 @@ function surveyStep(a) {
   if (a === 'next') { if (W.step === 1 && !W.days.size) return; if (W.step === 2 && !W.acts.some(x => x.on)) return toast(t('rtNone')); W.step++; return surveyView(); }
   if (a === 'ok') {
     W.alarm = $('#svAl') ? $('#svAl').checked : W.alarm; const acts = W.acts.filter(x => x.on).map((x, i) => ({ id: 'a' + i + '_' + (x.id.startsWith('c') ? x.id : x.n.slice(0, 3)), n: x.n, m: x.m }));
-    const old = RT(); db.settings.routine = { on: true, wake: W.wake, bed: W.bed || '', adapt: old ? old.adapt !== false : true, askBed: old ? old.askBed !== false : true, days: [...W.days].sort(), alarm: W.alarm, auto: old ? old.auto !== false : true, acts, gen: [], asked: old ? old.asked : '' };
+    const old = RT(); db.settings.routine = { on: true, wake: W.wake, bed: W.bed || '', adapt: old ? old.adapt !== false : true, askBed: old ? old.askBed !== false : true, days: [...W.days].sort(), alarm: W.alarm, auto: old ? old.auto !== false : true, acts, gen: [], asked: old ? old.asked : '', alt: old ? old.alt : undefined, sleepGoal: old ? old.sleepGoal : undefined };
     m.hidden = true; applyAll(); toast('✓ ' + t('rtReady')(rtEnd(RT(), RT().wake)), 4000); if (!$('#pg').hidden && pgStack && pgStack.title === t('rtTitle')) rerenderPage();
   }
 }
@@ -114,7 +123,7 @@ function surveyStep(a) {
 /* ---------- panel de edición ---------- */
 function pageRoutine() { if (!RT()) return startSurvey(); openPage(t('rtTitle'), renderRoutine, `<button class="txt" id="rtWiz">✎</button>`); }
 function renderRoutine(body) {
-  const r = RT(); if (!r) { closePage(); return; } const plan = rtPlan(r, r.wake); const tot = r.acts.reduce((s, a) => s + (+a.m || 0), 0);
+  if (!RT()) { closePage(); return; } if (rtTab === 'alt' && !RT().alt) rtTab = 'main'; const r = RTc(); const plan = rtPlan(r, r.wake); const tot = r.acts.reduce((s, a) => s + (+a.m || 0), 0);
   const have = new Set(r.acts.map(a => a.n)); const pre = t('rtPre').filter(([n]) => !have.has(n));
   body.innerHTML = `<div class="plist"><div class="pit"><span class="ptx">${esc(t('rtOn'))}</span><div class="seg"><button data-rt="on" data-v="1" class="${r.on ? 'on' : ''}">${esc(t('yes'))}</button><button data-rt="on" data-v="0" class="${!r.on ? 'on' : ''}">${esc(t('no'))}</button></div></div>
    <div class="pit"><span class="ptx">☀️ ${esc(t('rtQ1b'))}</span><input type="time" id="rtWakeIn" value="${r.wake}" style="font-size:20px"></div>
@@ -130,9 +139,11 @@ function renderRoutine(body) {
   <div class="chk" style="margin-top:8px"><input id="rtNewN" placeholder="${esc(t('rtCustom'))}" style="flex:1"><input id="rtNewM" type="number" min="1" max="240" value="15" style="width:64px;text-align:center"><button data-rtadd="1" class="fchip on" style="background:#7a3bdb;color:#fff">${esc(t('rtAdd'))}</button></div>
   <button class="rvbtn" id="rtApply">${esc(t('rtApply'))}</button><button class="rvbtn alt" id="rtAskNow">${esc(t('rtAskNow'))}</button><button class="rvbtn alt" id="rtDel" style="color:#d33">${esc(t('rtReset'))}</button>`;
 }
+let rtTab = 'main';
+const RTc = () => { const R = RT(); return R && rtTab === 'alt' && R.alt ? R.alt : R; };
 const rtSave = () => { flush(); rerenderPage(); };
 $('#pgBody').addEventListener('click', e => {
-  const r = RT(); if (!r || !pgStack || pgStack.title !== t('rtTitle')) return; const d = e.target.closest('button') && e.target.closest('button').dataset; const id = e.target.id;
+  const r = RTc(); if (!r || !pgStack || pgStack.title !== t('rtTitle')) return; const d = e.target.closest('button') && e.target.closest('button').dataset; const id = e.target.id;
   if (d && d.rt) { r[d.rt] = d.v === '1'; return rtSave(); }
   if (d && d.rtd !== undefined) { const n = +d.rtd; r.days = r.days.includes(n) ? r.days.filter(x => x !== n) : [...r.days, n].sort(); return rtSave(); }
   if (d && d.ru !== undefined) { const i = +d.ru; if (i > 0) { [r.acts[i - 1], r.acts[i]] = [r.acts[i], r.acts[i - 1]]; rtSave(); } return; }
@@ -145,7 +156,7 @@ $('#pgBody').addEventListener('click', e => {
   if (id === 'rtDel') { if (!confirm(t('rtResetQ'))) return; for (let i = 0; i <= 7; i++) clearRoutineFrom(ymd(addDays(new Date(), i))); delete db.settings.routine; flush(); renderWeek(); return closePage(); }
 });
 $('#pgBody').addEventListener('change', e => {
-  const r = RT(); if (!r || !pgStack || pgStack.title !== t('rtTitle')) return; const d = e.target.dataset;
+  const r = RTc(); if (!r || !pgStack || pgStack.title !== t('rtTitle')) return; const d = e.target.dataset;
   if (e.target.id === 'rtWakeIn') { r.wake = e.target.value || r.wake; return rtSave(); }
   if (e.target.id === 'rtBedIn') { r.bed = e.target.value || ''; return rtSave(); }
   if (d.rn !== undefined) { r.acts[+d.rn].n = e.target.value.trim() || r.acts[+d.rn].n; return flush(); }
@@ -156,7 +167,7 @@ $('#pgAct').addEventListener('click', e => { if (e.target.id === 'rtWiz') startS
 /* ---------- recuadro de la mañana: ¿a qué hora te levantaste? ---------- */
 function routinePrompt(force) {
   const r = RT(); if (!r || !r.on || !r.acts.length) return; const now = new Date(), today = todayStr();
-  if (!force && (r.asked === today || !r.days.includes(now.getDay()) || now.getHours() < 3 || now.getHours() >= 13)) return;
+  if (!force && (r.asked === today || !dayOn(r, now.getDay()) || now.getHours() < 3 || now.getHours() >= 13)) return;
   if (!force && (ed || !$('#modal').hidden || !$('#pg').hidden || !$('#lock').hidden)) return;
   r.asked = today; flush(); const m = $('#modal'); m.hidden = false; const nowHM = pad(now.getHours()) + ':' + pad(now.getMinutes());
   m.innerHTML = `<div class="mcard"><h3>${esc(t('rtHello'))}</h3><label>${esc(t('rtAskWake'))}</label><input type="time" id="rpWake" value="${nowHM}" style="font-size:34px;text-align:center"><div class="chips" style="justify-content:center"><button data-a="now">${esc(t('rtNow'))} (${nowHM})</button><button data-a="usual">${esc(effWake(r))}</button></div><div class="two"><button class="alt" data-a="skip">${esc(t('rtSkip'))}</button><button data-a="go">${esc(t('rtStart'))}</button></div></div>`;
@@ -177,11 +188,11 @@ window.pageRoutine = pageRoutine;
 
 /* ---------- ¿a qué hora te acuestas? (recuadro nocturno) ---------- */
 function bedPrompt(force) {
-  const r = RT() || {}; if (!force && (!RT() || r.askBed === false || !r.on)) return; const n = new Date(), h = n.getHours(), nk = nightKey();
+  const r = RT() || {}; if (!force && (!RT() || r.askBed === false || !r.on)) return; const n = new Date(), h = n.getHours(), nk = nightKey(); const sg = window.suggestedBed && suggestedBed();
   if (!force && ((h < 20 && h >= 4) || r.askedBed === nk)) return; if (!force && (ed || !$('#modal').hidden || !$('#pg').hidden || !$('#lock').hidden)) return;
   r.askedBed = nk; flush(); const hm = pad(h) + ':' + pad(n.getMinutes()); const m = $('#modal'); m.hidden = false;
-  m.innerHTML = `<div class="mcard"><h3>${esc(t('slBedHello'))}</h3><label>${esc(t('slBedAsk'))}</label><input type="time" id="bpBed" value="${r.bed || hm}" style="font-size:34px;text-align:center"><div class="chips" style="justify-content:center"><button data-a="now">${esc(t('rtNow'))} (${hm})</button>${r.bed ? `<button data-a="usual">${esc(r.bed)}</button>` : ''}</div><div class="two"><button class="alt" data-a="skip">${esc(t('slSkip'))}</button><button data-a="go">${esc(t('slSave'))}</button></div></div>`;
-  m.onclick = e => { const a = e.target.dataset.a; if (e.target === m || a === 'skip') { m.hidden = true; return; } if (a === 'now') return $('#bpBed').value = hm; if (a === 'usual') return $('#bpBed').value = r.bed; if (a === 'go') { logBed(nk, $('#bpBed').value || hm); m.hidden = true; toast('🌙 ' + t('slSaved')); } };
+  m.innerHTML = `<div class="mcard"><h3>${esc(t('slBedHello'))}</h3><label>${esc(t('slBedAsk'))}</label><input type="time" id="bpBed" value="${r.bed || hm}" style="font-size:34px;text-align:center"><div class="chips" style="justify-content:center"><button data-a="now">${esc(t('rtNow'))} (${hm})</button>${r.bed ? `<button data-a="usual">${esc(r.bed)}</button>` : ''}${sg ? `<button data-a="sug">💡 ${esc(t('sgLabel'))} ${sg}</button>` : ''}</div><div class="two"><button class="alt" data-a="skip">${esc(t('slSkip'))}</button><button data-a="go">${esc(t('slSave'))}</button></div></div>`;
+  m.onclick = e => { const a = e.target.dataset.a; if (e.target === m || a === 'skip') { m.hidden = true; return; } if (a === 'now') return $('#bpBed').value = hm; if (a === 'usual') return $('#bpBed').value = r.bed; if (a === 'sug') return $('#bpBed').value = sg; if (a === 'go') { logBed(nk, $('#bpBed').value || hm); m.hidden = true; toast('🌙 ' + t('slSaved')); } };
 }
 {
   const _md = markDoneByTag;

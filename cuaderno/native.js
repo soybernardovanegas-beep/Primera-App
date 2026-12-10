@@ -1,7 +1,7 @@
 'use strict';
 /* ===== Puente nativo (Capacitor): notificaciones reales, compartir archivos, botón atrás, dictado.
    En la web normal NATIVE es false y este archivo no hace nada. ===== */
-window.APP_VERSION = '1.3.2';
+window.APP_VERSION = '1.4.0';
 const NATIVE = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
 if (NATIVE) {
   const P = Capacitor.Plugins; const LN = P.LocalNotifications;
@@ -31,15 +31,17 @@ if (NATIVE) {
   /* widget de la pantalla de inicio: resumen de hoy */
   const getWB = () => { try { return (Capacitor.Plugins && Capacitor.Plugins.WidgetBridge) || (Capacitor.registerPlugin && Capacitor.registerPlugin('WidgetBridge')) || null; } catch (e) { return null; } };
   function pushWidget() {
-    const WB = getWB(); if (!WB) { window.__wE = 'plugin no disponible'; return Promise.resolve(); } try {
-      const k = todayStr(); const pend = allItems(k).filter(b => !(b.t === 'todo' && b.d));
-      const manual = pend.filter(b => b.tm && !b.rt).sort((a, c) => a.tm.localeCompare(c.tm));          // con hora puesta a mano: primero y en negrita
-      const rest = pend.filter(b => !(b.tm && !b.rt)).map((b, i) => ({ b, i })).sort((a, c) => (a.b.tm ? 0 : 1) - (c.b.tm ? 0 : 1) || (a.b.tm || '').localeCompare(c.b.tm || '') || a.i - c.i).map(x => x.b);
+    const WB = getWB(); if (!WB) { window.__wE = 'plugin no disponible'; return Promise.resolve(); }
+    const doSet = () => {
+      const k = todayStr();
       const title = '📒 ' + new Intl.DateTimeFormat(loc(), { weekday: 'long', day: 'numeric', month: 'short' }).format(new Date()).replace(/\./g, '');
-      const line = (b, bold) => (bold ? '*|' : '') + (b.t === 'todo' ? '☐ ' : b.t === 'bullet' ? '◆ ' : '') + (b.tm ? b.tm + ' ' : '') + b.x.replace(/\n+/g, ' ');
-      const body = [...manual.map(b => line(b, true)), ...rest.map(b => line(b, false))].slice(0, 12).join('\n');
-      return WB.setData({ title, body, day: k }).then(r => { window.__wOk = r; return r; }).catch(e => { window.__wE = e && e.message || String(e); if (!window.__wErr) { window.__wErr = 1; toast('Widget: ' + window.__wE); } });
-    } catch (e) { if (!window.__wErr) { window.__wErr = 1; toast('Widget: ' + e.message); } }
+      return WB.setData({ title, items: JSON.stringify(widgetItems()), day: k }).then(r => { window.__wOk = r; return r; }).catch(e => { window.__wE = e && e.message || String(e); if (!window.__wErr) { window.__wErr = 1; toast('Widget: ' + window.__wE); } });
+    };
+    try {
+      /* primero aplica lo que se marcó desde el widget con la app cerrada */
+      if (WB.getActions) return WB.getActions().then(r => { try { applyWidgetActions(JSON.parse((r && r.actions) || '[]')); } catch (e) {} }).catch(() => {}).then(doSet);
+      return doSet();
+    } catch (e) { if (!window.__wErr) { window.__wErr = 1; toast('Widget: ' + e.message); } return Promise.resolve(); }
   }
   window.nativePushWidget = pushWidget; setTimeout(pushWidget, 800);
   document.addEventListener('visibilitychange', pushWidget);

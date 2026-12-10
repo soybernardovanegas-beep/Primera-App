@@ -257,3 +257,10 @@ body:not(.dark) #pgBody{background:#f4f3ef}
 #alarmCard .acts{display:flex;gap:8px}#alarmCard .acts button{flex:1;padding:11px 6px;border-radius:12px;background:#394056;color:#fff;font-size:15px}#alarmCard .acts button.pri{background:#7a3bdb}
 .chk{display:flex;align-items:center;gap:10px;padding:8px 2px}.chk input{width:20px;height:20px}
 .rvbtn{width:100%;padding:14px;border-radius:14px;background:#7a3bdb;color:#fff;font-size:17px;margin:14px 0 6px}.rvbtn.alt{background:var(--bar);color:inherit}
+/* fase 7 */
+.row .dgh{display:none;position:absolute;right:0;top:0;width:26px;height:26px;line-height:26px;text-align:center;font-size:18px;color:var(--mute);cursor:grab;touch-action:none;user-select:none;z-index:2;background:var(--sheet);border-radius:4px}
+.row.focus .dgh{display:block}
+.row.dragging{opacity:.85;background:rgba(122,59,219,.12);z-index:5;box-shadow:0 4px 14px rgba(0,0,0,.25);pointer-events:none}
+.row.dragging .dgh{pointer-events:auto}
+.row.dg-before{box-shadow:0 -2px 0 #7a3bdb}.row.dg-after{box-shadow:0 2px 0 #7a3bdb}
+.row .bd .duebd{color:#7a3bdb;font-size:11px}.row .bd .duebd.red{color:#d33}.row .bd .fmbd{font-size:11px;color:#e8590c}
