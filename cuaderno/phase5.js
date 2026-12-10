@@ -268,12 +268,13 @@ $('#btnMore').onclick = () => {
     _rs(); if (setView !== 'main') return; const s = db.settings, on = (v, x) => (v ? 'on' : '');
     const seg = (k, a, b, v) => `<div class="seg"><button data-p5="${k}" data-v="1" class="${v ? 'on' : ''}">${esc(a)}</button><button data-p5="${k}" data-v="0" class="${!v ? 'on' : ''}">${esc(b)}</button></div>`;
     const g = document.createElement('div'); g.className = 'grp';
-    g.innerHTML = `<div class="item">${esc(t('insist'))}${seg('insist', t('insistOn'), t('insistOff'), !!s.insist)}</div><div class="hint" style="margin:0">${esc(t('insistHint'))}</div><div class="item">${esc(t('sunRev'))}${seg('revPrompt', t('yes'), t('no'), s.revPrompt !== false)}</div><button class="item" id="stBackups">${esc(t('backups'))}<span class="v">›</span></button>`;
+    g.innerHTML = `<div class="item">${esc(t('insist'))}${seg('insist', t('insistOn'), t('insistOff'), !!s.insist)}</div><div class="hint" style="margin:0">${esc(t('insistHint'))}</div><div class="item">${esc(t('sunRev'))}${seg('revPrompt', t('yes'), t('no'), s.revPrompt !== false)}</div>${window.nativePushWidget ? `<button class="item" id="stWidget">Widget<span class="v">${esc(window.APP_VERSION || '')} · ↻</span></button>` : ''}<button class="item" id="stBackups">${esc(t('backups'))}<span class="v">›</span></button>`;
     $('#setBody').prepend(g);
   };
   $('#setBody').addEventListener('click', e => {
     const p = e.target.closest('[data-p5]'); if (p) { db.settings[p.dataset.p5] = p.dataset.v === '1'; flush(); renderSettings(); window.nativeSoonResched && nativeSoonResched(); return; }
     if (e.target.closest('#stBackups')) { $('#setBack').click(); pageBackups(); }
+    if (e.target.closest('#stWidget')) { toast('…'); Promise.resolve(nativePushWidget()).then(() => toast(window.__wE ? '⚠ Widget: ' + window.__wE : window.__wOk ? `✓ Widget actualizado (${window.__wOk.widgets} en pantalla)` : '⚠ Widget: sin respuesta', 5000)); }
   });
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { dailyBackup(); maybeReviewPrompt(); } });

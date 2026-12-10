@@ -1,6 +1,7 @@
 'use strict';
 /* ===== Puente nativo (Capacitor): notificaciones reales, compartir archivos, botón atrás, dictado.
    En la web normal NATIVE es false y este archivo no hace nada. ===== */
+window.APP_VERSION = '1.1.2';
 const NATIVE = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
 if (NATIVE) {
   const P = Capacitor.Plugins; const LN = P.LocalNotifications;
@@ -34,7 +35,7 @@ if (NATIVE) {
       const k = todayStr(); const its = allItems(k).sort((a, b) => (a.tm ? 0 : 1) - (b.tm ? 0 : 1) || (a.tm || '').localeCompare(b.tm || ''));
       const title = '📒 ' + new Intl.DateTimeFormat(loc(), { weekday: 'long', day: 'numeric', month: 'short' }).format(new Date()).replace(/\./g, '');
       const body = its.filter(b => !(b.t === 'todo' && b.d)).slice(0, 9).map(b => (b.t === 'todo' ? '☐ ' : b.t === 'bullet' ? '◆ ' : '') + (b.tm ? b.tm + ' ' : '') + b.x.replace(/\n+/g, ' ')).join('\n');
-      return WB.setData({ title, body, day: k }).catch(e => { if (!window.__wErr) { window.__wErr = 1; toast('Widget: ' + (e && e.message || e)); } });
+      return WB.setData({ title, body, day: k }).then(r => { window.__wOk = r; return r; }).catch(e => { window.__wE = e && e.message || String(e); if (!window.__wErr) { window.__wErr = 1; toast('Widget: ' + window.__wE); } });
     } catch (e) { if (!window.__wErr) { window.__wErr = 1; toast('Widget: ' + e.message); } }
   }
   window.nativePushWidget = pushWidget; setTimeout(pushWidget, 800);
