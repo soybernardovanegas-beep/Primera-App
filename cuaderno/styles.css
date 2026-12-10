@@ -241,3 +241,5 @@ body:not(.dark) #pgBody{background:#f4f3ef}
 .ibtn{position:relative}.ibtn.sy-ok:after,.ibtn.sy-busy:after,.ibtn.sy-err:after,.ibtn.sy-dirty:after{content:"";position:absolute;top:6px;right:6px;width:9px;height:9px;border-radius:50%;border:2px solid var(--tab)}
 .ibtn.sy-ok:after{background:#2f9e44}.ibtn.sy-dirty:after{background:#f08c00}.ibtn.sy-err:after{background:#e5484d}.ibtn.sy-busy:after{background:#2c6bed;animation:pulse 1s infinite}
 @keyframes pulse{50%{opacity:.3}}
+
+.linkb{display:block;margin:14px auto 2px;color:#b794ff;font-size:15px;text-decoration:underline;padding:6px}

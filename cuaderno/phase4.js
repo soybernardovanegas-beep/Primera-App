@@ -3,11 +3,13 @@
 Object.assign(I18N.es, {
   cloud: 'Nube', cloudOff: 'Sin conexión a la nube', cloudSetup: 'Configurar Supabase', cUrl: 'URL del proyecto', cKey: 'Clave anon (public)', cSaveCfg: 'Guardar configuración', cEmail: 'Correo', cPass: 'Contraseña (mín. 6)',
   cIn: 'Entrar', cUp: 'Crear cuenta', cOut: 'Cerrar sesión', cSync: 'Sincronizar ahora', cAuto: 'Sincronizar automáticamente', cLast: 'Última sincronización', cNever: 'nunca', cSyncing: 'Sincronizando…', cOk: 'Sincronizado', cErr: 'Error',
+  cForgot: '¿Olvidaste tu contraseña?', cForgotInfo: 'Te enviaremos un código a tu correo para crear una contraseña nueva.', cSendCode: 'Enviar código', cCodeSent: 'Código enviado. Revisa tu correo (y spam).', cCode: 'Código del correo', cNewPass: 'Contraseña nueva (mín. 6)', cReset: 'Cambiar contraseña', cResetOk: 'Contraseña cambiada. Ya entraste.', cResend: 'Reenviar código', cWait: 'Espera un minuto antes de pedir otro código', cBadCode: 'Código incorrecto o vencido',
   cConfirm: 'Revisa tu correo para confirmar la cuenta y luego entra.', cNeedCfg: 'Falta la URL y la clave de Supabase', cBadLogin: 'Correo o contraseña incorrectos', cConflictT: 'Datos distintos en la nube', cConflictB: 'Este dispositivo y la nube tienen cambios. ¿Qué hago?',
   cMerge: 'Combinar (recomendado)', cUseCloud: 'Usar la nube', cUseLocal: 'Usar este dispositivo', cMergedOk: 'Datos combinados', cPulled: 'Datos descargados de la nube', cPushed: 'Datos subidos a la nube', cHelp: 'Crea un proyecto en supabase.com, ejecuta supabase/cuaderno_schema.sql en el SQL Editor y pega aquí la URL y la clave anon.', cSigned: 'Sesión', cConnected: 'Conectado', cOffline: 'Sin internet: se sincronizará al volver', cSecNote: 'Tus datos viajan cifrados (HTTPS) y solo tu cuenta puede leerlos (RLS). El código de bloqueo nunca se sube.' });
 Object.assign(I18N.en, {
   cloud: 'Cloud', cloudOff: 'Not connected to the cloud', cloudSetup: 'Set up Supabase', cUrl: 'Project URL', cKey: 'Anon (public) key', cSaveCfg: 'Save settings', cEmail: 'Email', cPass: 'Password (min. 6)',
   cIn: 'Sign in', cUp: 'Create account', cOut: 'Sign out', cSync: 'Sync now', cAuto: 'Sync automatically', cLast: 'Last sync', cNever: 'never', cSyncing: 'Syncing…', cOk: 'Synced', cErr: 'Error',
+  cForgot: 'Forgot your password?', cForgotInfo: 'We will email you a code so you can set a new password.', cSendCode: 'Send code', cCodeSent: 'Code sent. Check your email (and spam).', cCode: 'Code from the email', cNewPass: 'New password (min. 6)', cReset: 'Change password', cResetOk: 'Password changed. You are signed in.', cResend: 'Resend code', cWait: 'Wait a minute before asking for another code', cBadCode: 'Wrong or expired code',
   cConfirm: 'Check your email to confirm the account, then sign in.', cNeedCfg: 'Supabase URL and key are missing', cBadLogin: 'Wrong email or password', cConflictT: 'Different data in the cloud', cConflictB: 'This device and the cloud both have changes. What should I do?',
   cMerge: 'Merge (recommended)', cUseCloud: 'Use the cloud', cUseLocal: 'Use this device', cMergedOk: 'Data merged', cPulled: 'Data downloaded from the cloud', cPushed: 'Data uploaded to the cloud', cHelp: 'Create a project at supabase.com, run supabase/cuaderno_schema.sql in the SQL Editor and paste the URL and anon key here.', cSigned: 'Account', cConnected: 'Connected', cOffline: 'Offline: will sync when back online', cSecNote: 'Your data travels encrypted (HTTPS) and only your account can read it (RLS). The passcode is never uploaded.' });
 
@@ -40,7 +42,7 @@ async function ensureToken() {
 async function authCall(kind, email, password) {
   if (!configured()) throw new Error(t('cNeedCfg'));
   const r = await sb(kind === 'up' ? '/auth/v1/signup' : '/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password }, auth: false }); const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.msg || j.error_description || j.message || t('cBadLogin'));
+  if (!r.ok) throw new Error(/invalid login/i.test(j.msg || j.error_description || j.message || '') ? t('cBadLogin') : (j.msg || j.error_description || j.message || t('cBadLogin')));
   if (!j.access_token) return 'confirm'; takeSession(j); return 'ok';
 }
 
@@ -140,7 +142,8 @@ function renderCloud() {
       <div class="item">${esc(t('cAuto'))}<div class="seg"><button data-cauto="1" class="${META.auto ? 'on' : ''}">${esc(t('yes'))}</button><button data-cauto="0" class="${!META.auto ? 'on' : ''}">${esc(t('no'))}</button></div></div>
       <button class="item" id="cldSync">${esc(t('cSync'))}<span class="v">⟳</span></button><button class="item" id="cldOut" style="color:#ff6b6b">${esc(t('cOut'))}</button></div>`
     : `<div class="grp cform"><label>${esc(t('cEmail'))}</label><input id="cEmail" type="email" autocomplete="email"><label>${esc(t('cPass'))}</label><input id="cPass" type="password" autocomplete="current-password" minlength="6">
-      <div class="two2"><button class="pbig" id="cldIn">${esc(t('cIn'))}</button><button class="pbig alt" id="cldUp">${esc(t('cUp'))}</button></div></div>`}
+      <div class="two2"><button class="pbig" id="cldIn">${esc(t('cIn'))}</button><button class="pbig alt" id="cldUp">${esc(t('cUp'))}</button></div>
+      <button class="linkb" id="cldForgot">${esc(t('cForgot'))}</button></div>`}
    <div class="grp cform"><label>${esc(t('cUrl'))}</label><input id="cUrl" value="${esc(c.supabaseUrl || '')}" placeholder="https://xxxx.supabase.co" autocapitalize="off"><label>${esc(t('cKey'))}</label><input id="cKeyI" value="${esc(c.supabaseKey || '')}" autocapitalize="off">
      <div class="two2"><button class="pbig alt" id="cldCfg">${esc(t('cSaveCfg'))}</button></div></div>
    <div class="hint">${esc(t('cSecNote'))}</div>`;
@@ -152,7 +155,37 @@ document.addEventListener('click', async e => {
     const em = $('#cEmail').value.trim(), pw = $('#cPass').value; if (!em || pw.length < 6) return;
     try { const r = await authCall(id === 'cldUp' ? 'up' : 'in', em, pw); if (r === 'confirm') return toast(t('cConfirm'), 5000); META.remoteUpdated = null; META.up = {}; metaSave(); setState('ok'); syncNow(); } catch (err) { toast('⚠ ' + err.message, 4000); }
   }
+  if (id === 'cldForgot') forgotFlow();
   if (id === 'cldSync') syncNow();
   if (id === 'cldOut') { AUTH = null; localStorage.removeItem(AUTH_KEY); META = { remoteUpdated: null, lastSync: 0, dirtyAt: 0, auto: true, up: {} }; metaSave(); $('#btnSettings').className = 'ibtn'; renderCloud(); }
 });
 if (AUTH) { setState('ok'); setTimeout(() => META.auto && syncNow(), 800); }
+
+/* --- recuperar contraseña con código por correo --- */
+const authErr = async (r, fallback) => { const j = await r.json().catch(() => ({})); const m = j.msg || j.error_description || j.message || ''; return r.status === 429 ? t('cWait') : /expired|invalid/i.test(m) && /verify/.test(r.url) ? t('cBadCode') : /invalid login/i.test(m) ? t('cBadLogin') : (m || fallback); };
+function forgotFlow() {
+  if (!configured()) return toast(t('cNeedCfg'));
+  const m = $('#modal'); m.hidden = false; m.onclick = e => { if (e.target === m) m.hidden = true; }; let email = ($('#cEmail') && $('#cEmail').value.trim()) || '';
+  const step1 = () => {
+    m.innerHTML = `<form class="mcard"><h3>${esc(t('cForgot'))}</h3><p class="note" style="font-size:14px">${esc(t('cForgotInfo'))}</p><label>${esc(t('cEmail'))}</label><input name="e" type="email" value="${esc(email)}" required autocomplete="email">
+      <div class="two"><button type="button" class="alt" data-a="x">${esc(t('cancel'))}</button><button type="submit">${esc(t('cSendCode'))}</button></div></form>`;
+    const f = $('form', m); f.onclick = e => { if (e.target.dataset.a === 'x') m.hidden = true; };
+    f.onsubmit = async e => { e.preventDefault(); email = f.elements.e.value.trim(); const b = $('[type=submit]', f); b.disabled = true;
+      try { const r = await sb('/auth/v1/recover', { method: 'POST', body: { email }, auth: false }); if (!r.ok) throw new Error(await authErr(r, t('cErr'))); toast(t('cCodeSent'), 4000); step2(); } catch (err) { toast('⚠ ' + err.message, 4500); b.disabled = false; } };
+  };
+  const step2 = () => {
+    m.innerHTML = `<form class="mcard"><h3>${esc(t('cForgot'))}</h3><p class="note" style="font-size:14px">${esc(email)}</p>
+      <label>${esc(t('cCode'))}</label><input name="c" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required style="letter-spacing:4px;font-size:22px;text-align:center">
+      <label>${esc(t('cNewPass'))}</label><input name="p" type="password" minlength="6" required autocomplete="new-password">
+      <div class="two"><button type="button" class="alt" data-a="re">${esc(t('cResend'))}</button><button type="submit">${esc(t('cReset'))}</button></div></form>`;
+    const f = $('form', m); f.onclick = e => { if (e.target.dataset.a === 're') step1(); };
+    f.onsubmit = async e => { e.preventDefault(); const b = $('[type=submit]', f); b.disabled = true;
+      try {
+        const r = await sb('/auth/v1/verify', { method: 'POST', body: { type: 'recovery', email, token: f.elements.c.value.trim() }, auth: false }); if (!r.ok) throw new Error(await authErr(r, t('cBadCode')));
+        takeSession(await r.json());
+        const u = await sb('/auth/v1/user', { method: 'PUT', body: { password: f.elements.p.value } }); if (!u.ok) throw new Error(await authErr(u, t('cErr')));
+        m.hidden = true; META.remoteUpdated = null; META.up = {}; metaSave(); setState('ok'); toast('✓ ' + t('cResetOk'), 4000); syncNow(); renderCloud();
+      } catch (err) { toast('⚠ ' + err.message, 4500); b.disabled = false; } };
+  };
+  step1();
+}
