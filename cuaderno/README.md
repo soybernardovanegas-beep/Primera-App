@@ -23,6 +23,12 @@ Planificador semanal estilo cuaderno de espiral. Funciona sin internet y se inst
 - Arrastrar: mantén presionada una línea en la vista Semana y suéltala en otro día. Las tareas pendientes de días anteriores pasan solas a hoy (se puede desactivar).
 - Portadas: madera, cuero, océano, minimal.
 
+## Fase 4 (incluida)
+- **Nube (Supabase, sin librerías):** Ajustes → Nube. Cuenta con correo y contraseña, sincronización automática (al abrir, al volver a la app, 6 s después de editar y cada 5 min) o manual. Fotos y notas de voz viajan a Supabase Storage.
+- **Conflictos entre dispositivos:** detección con `updated_at` del servidor; si ambos cambiaron, pregunta: Combinar / Usar la nube / Usar este dispositivo.
+- **Seguridad:** RLS por usuario, bucket privado, el código de bloqueo nunca se sube. Esquema en `supabase/cuaderno_schema.sql`.
+- **Play Store:** `PLAY_STORE.md`, `twa/twa-manifest.json` (Bubblewrap), `.well-known/assetlinks.json`, ícono maskable y workflow de GitHub Pages.
+
 ## Probar
 ```bash
 cd cuaderno && python3 -m http.server 8080   # abrir http://localhost:8080

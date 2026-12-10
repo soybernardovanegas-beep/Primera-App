@@ -510,11 +510,13 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEv = e
 function renderSettings() {
   if (setView === 'rec') return renderRecManager();
   if (setView === 'labels') return renderLabelsManager();
+  if (setView === 'cloud') return renderCloud();
   $('#setTitle').textContent = t('settings');
   const s = db.settings; const seg = (name, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-set="${name}" data-v="${v}" class="${String(s[name]) === String(v) ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>`;
   const ns = notifState(); const nlabel = ns === 'on' ? t('notifOn') : ns === 'blocked' ? t('notifBlocked') : t('notifOff');
   $('#setBody').innerHTML = `
    <div class="grp">
+     <button class="item" id="stCloud">☁ ${esc(t('cloud'))}<span class="v">${window.p4Status ? p4Status() : ''} ›</span></button>
      <button class="item" id="stRec">${esc(t('recurring'))}<span class="v">${db.rec.length} ›</span></button>
      <button class="item" id="stNotif">${esc(t('notif'))}<span class="v">${esc(nlabel)} ›</span></button>
      ${ns === 'on' ? `<button class="item" id="stTest">${esc(t('notifTest'))}<span class="v">🔔</span></button>` : ''}
@@ -566,6 +568,7 @@ $('#setBody').addEventListener('click', async e => {
   const lr = e.target.closest('[data-lid]'); if (lr) return editLabel(db.labels.find(l => l.id === lr.dataset.lid));
   const id = e.target.closest('.item')?.id;
   if (id === 'recNew') editSeries(null);
+  if (id === 'stCloud') { setView = 'cloud'; renderSettings(); }
   if (id === 'stRec') { setView = 'rec'; renderSettings(); }
   if (id === 'stLabels') { setView = 'labels'; renderSettings(); }
   if (id === 'lbNew') editLabel(null);

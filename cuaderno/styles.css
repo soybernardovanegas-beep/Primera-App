@@ -233,3 +233,11 @@ body:not(.dark) #pgBody{background:#f4f3ef}
 .psess{margin:14px 0 0;color:var(--mute)}.pdur{display:flex;gap:10px;width:100%}.pdur div{flex:1}
 .pdfform label{display:block;font-size:13px;color:var(--mute);margin:12px 2px 4px}.pdfform select,.pdfform input{width:100%;font:inherit;padding:11px;border:1px solid var(--rule);border-radius:10px;background:var(--sheet);color:inherit}.pdfform .pbtn{margin-top:22px}
 .item.col{flex-direction:column;align-items:flex-start}.item.col .seg{flex-wrap:wrap}
+/* ===== fase 4: nube ===== */
+.cform{padding:6px 14px 14px}.cform label{display:block;font-size:13px;color:#9a9a9f;margin:12px 2px 4px}
+.cform input{width:100%;font:inherit;font-size:16px;padding:11px;border:1px solid #444;border-radius:10px;background:#111;color:#eee}
+.two2{display:flex;gap:10px;margin-top:14px}.two2 .pbig{flex:1}
+#setBody .item small.v{font-size:14px}
+.ibtn{position:relative}.ibtn.sy-ok:after,.ibtn.sy-busy:after,.ibtn.sy-err:after,.ibtn.sy-dirty:after{content:"";position:absolute;top:6px;right:6px;width:9px;height:9px;border-radius:50%;border:2px solid var(--tab)}
+.ibtn.sy-ok:after{background:#2f9e44}.ibtn.sy-dirty:after{background:#f08c00}.ibtn.sy-err:after{background:#e5484d}.ibtn.sy-busy:after{background:#2c6bed;animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.3}}

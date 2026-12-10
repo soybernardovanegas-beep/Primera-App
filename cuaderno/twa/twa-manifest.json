@@ -1,0 +1,21 @@
+{
+  "packageId": "app.cuaderno.planner",
+  "host": "TU-DOMINIO.com",
+  "name": "Cuaderno · Planificador semanal",
+  "launcherName": "Cuaderno",
+  "display": "standalone",
+  "orientation": "portrait",
+  "themeColor": "#d9b98a",
+  "navigationColor": "#d9b98a",
+  "backgroundColor": "#d9b98a",
+  "startUrl": "/index.html",
+  "iconUrl": "https://TU-DOMINIO.com/icons/icon-512.png",
+  "maskableIconUrl": "https://TU-DOMINIO.com/icons/icon-maskable-512.png",
+  "webManifestUrl": "https://TU-DOMINIO.com/manifest.webmanifest",
+  "enableNotifications": true,
+  "appVersion": "1.0.0",
+  "appVersionCode": 1,
+  "minSdkVersion": 21,
+  "fallbackType": "customtabs",
+  "signingKey": { "path": "./android.keystore", "alias": "cuaderno" }
+}
