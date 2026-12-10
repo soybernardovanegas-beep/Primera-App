@@ -272,7 +272,7 @@ $('#edClose').onclick = closeEditor; $('#tbOk').onclick = closeEditor;
 
 function rowHTML(b) {
   const lb = labelOf(b.lb);
-  return `<div style="${lb ? '--lc:' + lb.c : ''}" class="row ${lb ? 'lbl' : ''} ind${b.ind || 0} t-${b.t} ${b.d ? 'done' : ''} ${b.h ? 'hl' : ''} ${b.tm ? 'has-tm' : ''} ${ed.fid === b.id ? 'focus' : ''}" data-id="${b.id}">
+  return `<div style="${lb ? '--lc:' + lb.c : ''}" class="row ${lb ? 'lbl' : ''} ${b.rt && b.rt !== 'bed' ? 'rtin' : ''} ind${b.ind || 0} t-${b.t} ${b.d ? 'done' : ''} ${b.h ? 'hl' : ''} ${b.tm ? 'has-tm' : ''} ${ed.fid === b.id ? 'focus' : ''}" data-id="${b.id}">
     <button class="mk" tabindex="-1" aria-label="check"></button>
     <input class="tm" type="time" value="${esc(b.tm || '')}">
     <textarea rows="1" spellcheck="true" placeholder="${b.x ? '' : esc(t('placeholder'))}"></textarea>

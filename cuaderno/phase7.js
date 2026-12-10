@@ -214,3 +214,24 @@ window.applyWidgetActions = list => {
   });
   if (ch) { flush(); if (typeof renderWeek === 'function') renderWeek(); if (!$('#pg').hidden) rerenderPage(); }
 };
+
+/* ---------- rutina plegable en el editor ---------- */
+Object.assign(I18N.es, { rtGrp: 'Rutina', rtNext: 'sigue' });
+Object.assign(I18N.en, { rtGrp: 'Routine', rtNext: 'next' });
+function rtHeadHTML() {
+  const bl = blocksOf(ed.key).filter(b => b.rt && b.rt !== 'bed'); const todos = bl.filter(b => b.t === 'todo'); const dn = todos.filter(b => b.d).length;
+  const nx = todos.find(b => !b.d); const col = db.settings.rtCollapsed !== false;
+  return `<span class="rtch">${col ? '▸' : '▾'}</span> ☀️ ${esc(t('rtGrp'))} · <b>${dn}/${todos.length}</b> ✓${nx ? ` · ${esc(t('rtNext'))}: ${esc((nx.tm || '') + ' ' + nx.x.replace(/ · \d+ .*$/, ''))}` : ' 🎉'}`;
+}
+function rtHeadUpdate() { const h = $('#paper .rtgrp'); if (h) { h.innerHTML = rtHeadHTML(); $('#paper').classList.toggle('rtcol', db.settings.rtCollapsed !== false); } }
+{
+  const _rr = renderRows;
+  renderRows = function () {
+    _rr(); const pa = $('#paper'); pa.classList.remove('rtcol'); const first = pa.querySelector('.row.rtin'); if (!first || !isDateKey(ed.key)) return;
+    first.insertAdjacentHTML('beforebegin', `<div class="rtgrp" role="button"></div>`); rtHeadUpdate();
+  };
+  $('#paper').addEventListener('click', e => {
+    if (e.target.closest('.rtgrp')) { db.settings.rtCollapsed = db.settings.rtCollapsed === false; flush(); rtHeadUpdate(); return; }
+    if (e.target.closest('.mk')) setTimeout(rtHeadUpdate, 30);
+  });
+}

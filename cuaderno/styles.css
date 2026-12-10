@@ -264,3 +264,6 @@ body:not(.dark) #pgBody{background:#f4f3ef}
 .row.dragging .dgh{pointer-events:auto}
 .row.dg-before{box-shadow:0 -2px 0 #7a3bdb}.row.dg-after{box-shadow:0 2px 0 #7a3bdb}
 .row .bd .duebd{color:#7a3bdb;font-size:11px}.row .bd .duebd.red{color:#d33}.row .bd .fmbd{font-size:11px;color:#e8590c}
+.rtgrp{padding:6px 8px;margin:2px 0;background:rgba(122,59,219,.1);border-left:3px solid #7a3bdb;border-radius:4px;font-size:15px;line-height:20px;cursor:pointer;user-select:none}
+.rtgrp .rtch{display:inline-block;width:14px}
+.paper.rtcol .row.rtin,#paper.rtcol .row.rtin{display:none}
