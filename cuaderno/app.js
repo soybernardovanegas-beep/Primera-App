@@ -175,7 +175,11 @@ function applySettings() {
 const labelOf = id => db.labels.find(l => l.id === id);
 const PRI = ['', '!', '!!', '!!!'];
 function previewHTML(key) {
-  const bl = [...occurrences(key), ...(db.days[key] || [])].filter(b => b.x.trim() || b.tm);
+  let bl = [...occurrences(key), ...(db.days[key] || [])].filter(b => b.x.trim() || b.tm);
+  if (db.settings.rtCollapsed !== false && bl.some(b => b.rt && b.rt !== 'bed')) {
+    const g = bl.filter(b => b.rt && b.rt !== 'bed' && b.t === 'todo'), dn = g.filter(b => b.d).length; let put = false;
+    bl = bl.flatMap(b => { if (!(b.rt && b.rt !== 'bed')) return [b]; if (put) return []; put = true; return [{ id: 'rtsum', t: 'text', x: `▸ ☀️ ${t('rtGrp')} ${dn}/${g.length} ✓`, rtsum: 1, rid: 1 }]; });
+  }
   return bl.map(b => {
     const cls = ['pv-' + b.t, b.d ? 'done' : '', b.h ? 'hlb' : '', b.ind ? 'ind' + b.ind : ''].join(' ');
     const tm = b.tm ? `<span class="tm">${esc(b.tm)}</span>` : '';

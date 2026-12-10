@@ -68,7 +68,7 @@ function applyRoutine(key, wake) {
   if (ch) localStorage.setItem(FIRED, JSON.stringify(fired));
   const bedB = r.bed ? [Object.assign(newBlock('event', '🌙 ' + t('rtBed')), { tm: r.bed, rt: 'bed', d: !!done.bed, al: r.alarm === false ? null : 0 })] : [];
   bedB.forEach(b => { if (b.al != null) { const [h, mi] = b.tm.split(':').map(Number), ev = parse(key); ev.setHours(h, mi, 0, 0); if (ev.getTime() - b.al * 60000 <= now) { fired[b.id + '|' + key] = now; ch = true; } } }); if (ch) localStorage.setItem(FIRED, JSON.stringify(fired));
-  db.days[key] = [head, ...items, ...rest, ...bedB];
+  db.days[key] = [...rest, head, ...items, ...bedB];
 }
 function clearRoutineFrom(key) { const day = db.days[key]; if (!day) return; const rest = day.filter(b => !b.rt); if (rest.length) db.days[key] = rest; else delete db.days[key]; }
 function ensureRoutine(force) {

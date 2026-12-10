@@ -235,3 +235,16 @@ function rtHeadUpdate() { const h = $('#paper .rtgrp'); if (h) { h.innerHTML = r
     if (e.target.closest('.mk')) setTimeout(rtHeadUpdate, 30);
   });
 }
+
+/* lo escrito a mano primero; la rutina después (agrupada) */
+function normalizeRtOrder() {
+  let ch = false;
+  Object.keys(db.days).forEach(k => {
+    const day = db.days[k]; if (!day.some(b => b.rt && b.rt !== 'bed')) return;
+    const grp = day.filter(b => b.rt && b.rt !== 'bed'), bed = day.filter(b => b.rt === 'bed'), rest = day.filter(b => !b.rt);
+    const nl = [...rest, ...grp, ...bed]; if (nl.some((b, i) => b !== day[i])) { db.days[k] = nl; ch = true; }
+  });
+  return ch;
+}
+if (normalizeRtOrder()) flush();
+{ const _er = ensureRoutine; ensureRoutine = function (f) { const r = _er(f); if (!ed && normalizeRtOrder()) { flush(); renderWeek(); } return r; }; }
