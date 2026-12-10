@@ -19,6 +19,7 @@ public class WidgetBridgePlugin extends Plugin {
         ctx.getSharedPreferences(TodayWidgetProvider.PREFS, Context.MODE_PRIVATE).edit()
             .putString("title", call.getString("title", ""))
             .putString("body", call.getString("body", ""))
+            .putString("day", call.getString("day", ""))
             .apply();
         Intent i = new Intent(ctx, TodayWidgetProvider.class);
         i.setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE);

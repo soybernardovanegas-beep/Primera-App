@@ -34,9 +34,11 @@ if (NATIVE) {
       const k = todayStr(); const its = allItems(k).sort((a, b) => (a.tm ? 0 : 1) - (b.tm ? 0 : 1) || (a.tm || '').localeCompare(b.tm || ''));
       const title = '📒 ' + new Intl.DateTimeFormat(loc(), { weekday: 'long', day: 'numeric', month: 'short' }).format(new Date()).replace(/\./g, '');
       const body = its.filter(b => !(b.t === 'todo' && b.d)).slice(0, 9).map(b => (b.t === 'todo' ? '☐ ' : b.t === 'bullet' ? '◆ ' : '') + (b.tm ? b.tm + ' ' : '') + b.x.replace(/\n+/g, ' ')).join('\n');
-      WB.setData({ title, body }).catch(() => {});
-    } catch (e) {}
+      return WB.setData({ title, body, day: k }).catch(e => { if (!window.__wErr) { window.__wErr = 1; toast('Widget: ' + (e && e.message || e)); } });
+    } catch (e) { if (!window.__wErr) { window.__wErr = 1; toast('Widget: ' + e.message); } }
   }
+  window.nativePushWidget = pushWidget; setTimeout(pushWidget, 800);
+  document.addEventListener('visibilitychange', pushWidget);
   window.nativeSoonResched = () => nativeSoon();
   /* programa en el sistema las alarmas de los próximos 30 días (y el fin del Pomodoro) */
   let rsT = null, busy = false;
@@ -63,7 +65,7 @@ if (NATIVE) {
     } catch (e) { console.error('native schedule', e); } finally { busy = false; }
   }
   const nativeSoon = () => { clearTimeout(rsT); rsT = setTimeout(nativeReschedule, 1500); };
-  const _flushN = flush; flush = function () { _flushN(); nativeSoon(); };
+  const _flushN = flush; flush = function () { _flushN(); nativeSoon(); clearTimeout(window.__wT); window.__wT = setTimeout(pushWidget, 400); };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) nativeSoon(); });
   document.addEventListener('click', e => { if (['pomoGo', 'pomoReset'].includes(e.target.id) || e.target.closest('.pmode')) nativeSoon(); });
   nativeSoon();

@@ -17,6 +17,9 @@ public class TodayWidgetProvider extends AppWidgetProvider {
         SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String title = sp.getString("title", "Cuaderno");
         String body = sp.getString("body", "Abre la app para ver tus tareas de hoy");
+        String day = sp.getString("day", "");
+        String today = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
+        if (!day.isEmpty() && !day.equals(today)) { body = "Abre la app para actualizar las tareas de hoy"; }
         Intent open = new Intent(ctx, MainActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pi = PendingIntent.getActivity(ctx, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
