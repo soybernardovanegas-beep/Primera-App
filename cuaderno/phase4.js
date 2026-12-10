@@ -3,7 +3,7 @@
 Object.assign(I18N.es, {
   cloud: 'Nube', cloudOff: 'Sin conexión a la nube', cloudSetup: 'Configurar Supabase', cUrl: 'URL del proyecto', cKey: 'Clave anon (public)', cSaveCfg: 'Guardar configuración', cEmail: 'Correo', cPass: 'Contraseña (mín. 6)',
   cIn: 'Entrar', cUp: 'Crear cuenta', cOut: 'Cerrar sesión', cSync: 'Sincronizar ahora', cAuto: 'Sincronizar automáticamente', cLast: 'Última sincronización', cNever: 'nunca', cSyncing: 'Sincronizando…', cOk: 'Sincronizado', cErr: 'Error',
-  cForgot: '¿Olvidaste tu contraseña?', cForgotInfo: 'Te enviaremos un código a tu correo para crear una contraseña nueva.', cSendCode: 'Enviar código', cCodeSent: 'Código enviado. Revisa tu correo (y spam).', cCode: 'Código del correo', cNewPass: 'Contraseña nueva (mín. 6)', cReset: 'Cambiar contraseña', cResetOk: 'Contraseña cambiada. Ya entraste.', cResend: 'Reenviar código', cWait: 'Espera un minuto antes de pedir otro código', cBadCode: 'Código incorrecto o vencido',
+  cForgot: '¿Olvidaste tu contraseña?', cForgotInfo: 'Te enviaremos un correo. Si trae un código, escríbelo aquí; si trae un enlace, ábrelo y podrás crear la contraseña nueva.', cSendCode: 'Enviar código', cCodeSent: 'Código enviado. Revisa tu correo (y spam).', cCode: 'Código del correo', cNewPass: 'Contraseña nueva (mín. 6)', cReset: 'Cambiar contraseña', cResetOk: 'Contraseña cambiada. Ya entraste.', cResend: 'Reenviar código', cWait: 'Espera un minuto antes de pedir otro código', cBadCode: 'Código incorrecto o vencido',
   cConfirm: 'Revisa tu correo para confirmar la cuenta y luego entra.', cNeedCfg: 'Falta la URL y la clave de Supabase', cBadLogin: 'Correo o contraseña incorrectos', cConflictT: 'Datos distintos en la nube', cConflictB: 'Este dispositivo y la nube tienen cambios. ¿Qué hago?',
   cMerge: 'Combinar (recomendado)', cUseCloud: 'Usar la nube', cUseLocal: 'Usar este dispositivo', cMergedOk: 'Datos combinados', cPulled: 'Datos descargados de la nube', cPushed: 'Datos subidos a la nube', cHelp: 'Crea un proyecto en supabase.com, ejecuta supabase/cuaderno_schema.sql en el SQL Editor y pega aquí la URL y la clave anon.', cSigned: 'Sesión', cConnected: 'Conectado', cOffline: 'Sin internet: se sincronizará al volver', cSecNote: 'Tus datos viajan cifrados (HTTPS) y solo tu cuenta puede leerlos (RLS). El código de bloqueo nunca se sube.' });
 Object.assign(I18N.en, {
@@ -189,3 +189,22 @@ function forgotFlow() {
   };
   step1();
 }
+
+// Enlace del correo de recuperación (…/#access_token=…&type=recovery): pedir contraseña nueva
+(function recoveryLink() {
+  const h = new URLSearchParams(location.hash.replace(/^#/, ''));
+  if (h.get('type') !== 'recovery' || !h.get('access_token')) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  const tok = { access_token: h.get('access_token'), refresh_token: h.get('refresh_token') || '', expires_in: +h.get('expires_in') || 3600 };
+  const m = $('#modal'); m.hidden = false;
+  m.innerHTML = `<form class="mcard"><h3>${esc(t('cForgot'))}</h3><label>${esc(t('cNewPass'))}</label><input name="p" type="password" minlength="6" required autocomplete="new-password"><div class="two"><button type="button" class="alt" data-a="x">${esc(t('cancel'))}</button><button type="submit">${esc(t('cReset'))}</button></div></form>`;
+  const f = $('form', m); f.onclick = e => { if (e.target.dataset.a === 'x') m.hidden = true; };
+  f.onsubmit = async e => { e.preventDefault(); const b = $('[type=submit]', f); b.disabled = true;
+    try {
+      const prev = AUTH; AUTH = { access: tok.access_token, refresh: tok.refresh_token, exp: Date.now() + tok.expires_in * 1000, uid: '', email: '' };
+      const g = await sb('/auth/v1/user'); if (!g.ok) { AUTH = prev; throw new Error(t('cBadCode')); }
+      takeSession({ ...tok, user: await g.json() });
+      const u = await sb('/auth/v1/user', { method: 'PUT', body: { password: f.elements.p.value } }); if (!u.ok) throw new Error(await authErr(u, t('cErr')));
+      m.hidden = true; META.remoteUpdated = null; META.up = {}; metaSave(); setState('ok'); toast('✓ ' + t('cResetOk'), 4000); syncNow();
+    } catch (err) { toast('⚠ ' + err.message, 4500); b.disabled = false; } };
+})();
