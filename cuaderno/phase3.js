@@ -269,7 +269,7 @@ function pagePdf() {
       const blob = buildPDF(`Cuaderno · ${fmtD(a, { day: 'numeric', month: 'short' })} – ${fmtD(b, { day: 'numeric', month: 'short', year: 'numeric' })}`.replace(/\./g, ''), lines); const name = `cuaderno-${a}_${b}.pdf`;
       const file = new File([blob], name, { type: 'application/pdf' });
       if (go === 'sh' && navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: name }); } catch (err) {} return; }
-      const u = URL.createObjectURL(blob); const l = document.createElement('a'); l.href = u; l.download = name; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 3000); toast(t('pdfDone'));
+      await downloadBlob(blob, name); toast(t('pdfDone'));
     };
   });
 }
@@ -354,8 +354,8 @@ async function filesToExport() {
 async function restoreFiles(files) { for (const [id, f] of Object.entries(files)) { const blob = await (await fetch(f.data)).blob(); await filePut(id, blob); } }
 async function exportData() {
   flush(); const copy = { ...db, settings: { ...db.settings, pin: null } }; copy._files = await filesToExport();
-  const blob = new Blob([JSON.stringify(copy)], { type: 'application/json' }); const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = `cuaderno-${todayStr()}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); toast(t('exported'));
+  const blob = new Blob([JSON.stringify(copy)], { type: 'application/json' });
+  await downloadBlob(blob, `cuaderno-${todayStr()}.json`); toast(t('exported'));
 }
 
 /* ---------- dictado por voz ---------- */

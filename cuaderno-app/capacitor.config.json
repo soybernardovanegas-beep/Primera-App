@@ -1,0 +1,11 @@
+{
+  "appId": "app.cuaderno.planner",
+  "appName": "Cuaderno",
+  "webDir": "www",
+  "backgroundColor": "#d9b98a",
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "LocalNotifications": { "smallIcon": "ic_stat_icon", "iconColor": "#7A3BDB" },
+    "SplashScreen": { "launchShowDuration": 0 }
+  }
+}

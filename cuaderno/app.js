@@ -152,7 +152,7 @@ function notify(title, body, tag) {
   }
 }
 function askNotifPermission() { if ('Notification' in window && Notification.permission === 'default') return Notification.requestPermission().then(() => { if (!$('#settings').hidden) renderSettings(); }); }
-const notifState = () => !('Notification' in window) ? 'off' : Notification.permission === 'granted' ? 'on' : Notification.permission === 'denied' ? 'blocked' : 'off';
+let notifState = () => !('Notification' in window) ? 'off' : Notification.permission === 'granted' ? 'on' : Notification.permission === 'denied' ? 'blocked' : 'off';
 setInterval(checkAlarms, 15000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkAlarms(); });
 
@@ -234,6 +234,9 @@ addEventListener('keydown', e => {
 });
 
 /* ===== toast ===== */
+async function downloadBlob(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+}
 let toastT;
 function toast(msg, ms = 2200) { const el = $('#toast'); el.textContent = msg; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, ms); }
 
@@ -653,5 +656,5 @@ function passMenu() {
 
 /* ===== inicio ===== */
 applySettings(); renderWeek(); checkAlarms(); lockApp();
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform())) navigator.serviceWorker.register('sw.js').catch(() => {});
 setInterval(() => { if (ed === null) renderWeek(); }, 60 * 60 * 1000);
