@@ -1,0 +1,31 @@
+package app.cuaderno.planner;
+
+import android.app.PendingIntent;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProvider;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.widget.RemoteViews;
+
+/** Widget "Hoy": muestra las tareas del día; al tocarlo abre la app. */
+public class TodayWidgetProvider extends AppWidgetProvider {
+    public static final String PREFS = "cuaderno_widget";
+
+    @Override
+    public void onUpdate(Context ctx, AppWidgetManager mgr, int[] ids) {
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String title = sp.getString("title", "Cuaderno");
+        String body = sp.getString("body", "Abre la app para ver tus tareas de hoy");
+        Intent open = new Intent(ctx, MainActivity.class);
+        open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pi = PendingIntent.getActivity(ctx, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        for (int id : ids) {
+            RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_today);
+            v.setTextViewText(R.id.w_title, title);
+            v.setTextViewText(R.id.w_body, body.isEmpty() ? "Nada para hoy 🎉" : body);
+            v.setOnClickPendingIntent(R.id.w_root, pi);
+            mgr.updateAppWidget(id, v);
+        }
+    }
+}

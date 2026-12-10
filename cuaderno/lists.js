@@ -33,13 +33,18 @@ function openConv() {
   const btn = (s, ty) => `<button class="opt" data-s="${s}" data-t="${ty}"><i>${ty === 'todo' ? '☑' : ty === 'bullet' ? '◆' : 'A'}</i>${esc(t(ty === 'todo' ? 'convTodo' : ty === 'bullet' ? 'convBul' : 'convTxt'))}</button>`;
   let h = `<div class="note" style="font-size:13px;padding:4px 10px;color:#6b7280">${esc(t('convAll'))}</div>${btn('all', 'todo')}${btn('all', 'bullet')}${btn('all', 'text')}`;
   if (multi) h += `<div class="note" style="font-size:13px;padding:8px 10px 4px;color:#6b7280">${esc(t('convLine'))}</div>${btn('line', 'todo')}${btn('line', 'bullet')}${btn('line', 'text')}`;
+  h += `<div class="note" style="font-size:13px;padding:8px 10px 4px;color:#6b7280">${esc(t('more5'))}</div><button class="opt" data-s="ind" data-t="1"><i>→</i>${esc(t('indentB'))}</button><button class="opt" data-s="ind" data-t="-1"><i>←</i>${esc(t('outdentB'))}</button>`;
   if (!openPop('conv', h)) return;
-  $('#pop').onclick = e => { const o = e.target.closest('.opt'); if (!o) return; closePop(); convertBlock(b, o.dataset.t, o.dataset.s, li); };
+  $('#pop').onclick = e => { const o = e.target.closest('.opt'); if (!o) return; closePop(); if (o.dataset.s === 'ind') return indentBlock(b, +o.dataset.t); convertBlock(b, o.dataset.t, o.dataset.s, li); };
 }
 $('#tbConv').onclick = openConv;
 
 // Al pegar varias líneas, ofrecer convertirlas enseguida
 $('#paper').addEventListener('paste', e => {
   const ta = e.target; if (ta.tagName !== 'TEXTAREA') return; const row = ta.closest('.row'); if (!row) return;
-  setTimeout(() => { const b = findB(row.dataset.id); if (b && !b.rid && b.x.split('\n').filter(s => s.trim()).length > 1) { setFocused(b.id); openConv(); } }, 60);
+  setTimeout(() => {
+    const b = findB(row.dataset.id); if (!b || b.rid) return; const ls = b.x.split('\n').filter(x => x.trim()); if (ls.length < 2) return; setFocused(b.id);
+    const mk = /^\s*(?:\[[ xX]?\]|[-*•▪◦]|\d+[.)])\s+/;
+    if (ls.every(x => mk.test(x))) convertBlock(b, ls.some(x => /^\s*\[/.test(x)) ? 'todo' : 'bullet', 'all', 0); else openConv();
+  }, 60);
 });

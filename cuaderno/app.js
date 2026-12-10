@@ -177,7 +177,7 @@ const PRI = ['', '!', '!!', '!!!'];
 function previewHTML(key) {
   const bl = [...occurrences(key), ...(db.days[key] || [])].filter(b => b.x.trim() || b.tm);
   return bl.map(b => {
-    const cls = ['pv-' + b.t, b.d ? 'done' : '', b.h ? 'hlb' : ''].join(' ');
+    const cls = ['pv-' + b.t, b.d ? 'done' : '', b.h ? 'hlb' : '', b.ind ? 'ind' + b.ind : ''].join(' ');
     const tm = b.tm ? `<span class="tm">${esc(b.tm)}</span>` : '';
     const tick = b.d && b.t !== 'todo' ? '<span class="tickm">✓</span>' : '';
     const ic = (b.rp ? '<span class="ic">🔁</span>' : '') + (b.tm && b.al != null && b.al !== '' ? '<span class="ic">🔔</span>' : '') + (b.pr ? `<span class="pri p${b.pr}">${PRI[b.pr]}</span>` : '');
@@ -271,11 +271,11 @@ $('#edClose').onclick = closeEditor; $('#tbOk').onclick = closeEditor;
 
 function rowHTML(b) {
   const lb = labelOf(b.lb);
-  return `<div style="${lb ? '--lc:' + lb.c : ''}" class="row ${lb ? 'lbl' : ''} t-${b.t} ${b.d ? 'done' : ''} ${b.h ? 'hl' : ''} ${b.tm ? 'has-tm' : ''} ${ed.fid === b.id ? 'focus' : ''}" data-id="${b.id}">
+  return `<div style="${lb ? '--lc:' + lb.c : ''}" class="row ${lb ? 'lbl' : ''} ind${b.ind || 0} t-${b.t} ${b.d ? 'done' : ''} ${b.h ? 'hl' : ''} ${b.tm ? 'has-tm' : ''} ${ed.fid === b.id ? 'focus' : ''}" data-id="${b.id}">
     <button class="mk" tabindex="-1" aria-label="check"></button>
     <input class="tm" type="time" value="${esc(b.tm || '')}">
     <textarea rows="1" spellcheck="true" placeholder="${b.x ? '' : esc(t('placeholder'))}"></textarea>
-    <span class="bd">${b.pr ? `<b class="pri p${b.pr}">${PRI[b.pr]}</b>` : ''}${b.rp ? '🔁' : ''}${b.tm && b.al != null && b.al !== '' ? '🔔' : ''}</span><span class="tick">✓</span></div>`;
+    <span class="bd">${window.subProg ? subProg(b) : ''}${b.pr ? `<b class="pri p${b.pr}">${PRI[b.pr]}</b>` : ''}${b.rp ? '🔁' : ''}${b.tm && b.al != null && b.al !== '' ? '🔔' : ''}</span><span class="tick">✓</span></div>`;
 }
 function renderRows() {
   const paper = $('#paper'); const all = [...ed.occ, ...blocksOf(ed.key)]; paper.innerHTML = all.map(rowHTML).join('');
@@ -298,7 +298,7 @@ paper.addEventListener('input', e => {
   if (e.target.tagName === 'TEXTAREA') {
     b.x = e.target.value; grow(e.target); e.target.placeholder = b.x ? '' : t('placeholder');
     // conversión rápida: "[] " / "- " / "* "
-    if (b.t === 'text' && !b.rid) {
+    if (b.t === 'text' && !b.rid && !b.x.includes('\n')) {
       if (/^(\[\]|\[ \])\s/.test(b.x)) { b.t = 'todo'; b.x = b.x.replace(/^(\[\]|\[ \])\s/, ''); reRow(b, true); }
       else if (/^[-*•]\s/.test(b.x)) { b.t = 'bullet'; b.x = b.x.slice(2); reRow(b, true); }
     }

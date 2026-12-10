@@ -37,3 +37,6 @@ En Android: abrir la URL publicada en Chrome → menú → "Instalar app".
 
 ## Próximas fases
 2: alarmas, recurrencia, bloqueo con código · 3: PDF, .ics, vista de mes/horas, hábitos, etiquetas, prioridades, plantillas, resumen, Pomodoro, adjuntos, voz · 4: nube y Play Store.
+
+## Fase 5 (v1.1)
+Vista **Hoy**, posponer (+1 día / +2 días / +1 semana), alarmas con *Posponer 10 min* / *Hecho* y repetición opcional, compartir día/semana, subtareas con progreso (Tab / ☰), panorama por etiqueta, revisión semanal (domingo 18:00), copias automáticas diarias en el dispositivo (14) y widget "Hoy" en Android (solo lectura; tocar abre la app).

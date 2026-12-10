@@ -10,6 +10,15 @@ if (NATIVE) {
 
   /* permisos + canal de alarmas */
   LN.createChannel({ id: 'alarms', name: 'Alarmas y recordatorios', description: 'Avisos de tus eventos y tareas', importance: 5, visibility: 1, vibration: true, lights: true }).catch(() => {});
+  LN.registerActionTypes({ types: [{ id: 'ALARM', actions: [{ id: 'snooze', title: t('snooze10') }, { id: 'done', title: t('alDone') }] }] }).catch(() => {});
+  const repIds = tag => [1, 2, 3].map(i => idOf(tag + '#r' + i));
+  window.nativeCancelRepeats = tag => { const base = String(tag).split('#')[0]; LN.cancel({ notifications: repIds(base).map(id => ({ id })) }).catch(() => {}); };
+  window.nativeSnooze = (tag, x, tm, minutes) => LN.schedule({ notifications: [{ id: idOf(tag + '#s' + Date.now()), title: x, body: tm || '', channelId: 'alarms', smallIcon: 'ic_stat_icon', actionTypeId: 'ALARM', extra: { tag }, schedule: { at: new Date(Date.now() + minutes * 60000), allowWhileIdle: true } }] }).catch(() => {});
+  LN.addListener('localNotificationActionPerformed', ev => {
+    const n = ev.notification || {}; const tag = n.extra && n.extra.tag; if (!tag) return;
+    if (ev.actionId === 'snooze') { nativeCancelRepeats(tag); nativeSnooze(tag, n.title, n.body, 10); }
+    else { nativeCancelRepeats(tag); if (ev.actionId === 'done') markDoneByTag(tag); }
+  });
   askNotifPermission = async function () {
     await LN.requestPermissions().catch(() => {});
     try { const ex = await LN.checkExactNotificationSetting(); if (ex.exact_alarm !== 'granted') await LN.changeExactNotificationSetting(); } catch (e) {}
@@ -18,11 +27,23 @@ if (NATIVE) {
   notifState = () => nativePerm;
   refreshPerm().then(() => { if (nativePerm === 'off') askNotifPermission(); });
 
+  /* widget de la pantalla de inicio: resumen de hoy */
+  let WB = null; try { WB = Capacitor.registerPlugin('WidgetBridge'); } catch (e) {}
+  function pushWidget() {
+    if (!WB) return; try {
+      const k = todayStr(); const its = allItems(k).sort((a, b) => (a.tm ? 0 : 1) - (b.tm ? 0 : 1) || (a.tm || '').localeCompare(b.tm || ''));
+      const title = '📒 ' + new Intl.DateTimeFormat(loc(), { weekday: 'long', day: 'numeric', month: 'short' }).format(new Date()).replace(/\./g, '');
+      const body = its.filter(b => !(b.t === 'todo' && b.d)).slice(0, 9).map(b => (b.t === 'todo' ? '☐ ' : b.t === 'bullet' ? '◆ ' : '') + (b.tm ? b.tm + ' ' : '') + b.x.replace(/\n+/g, ' ')).join('\n');
+      WB.setData({ title, body }).catch(() => {});
+    } catch (e) {}
+  }
+  window.nativeSoonResched = () => nativeSoon();
   /* programa en el sistema las alarmas de los próximos 30 días (y el fin del Pomodoro) */
   let rsT = null, busy = false;
   async function nativeReschedule() {
     if (busy) { nativeSoon(); return; } busy = true;
     try {
+      pushWidget();
       await refreshPerm(); if (nativePerm !== 'on') return;
       const pend = await LN.getPending(); if (pend.notifications.length) await LN.cancel({ notifications: pend.notifications.map(n => ({ id: n.id })) });
       const now = Date.now(); const list = [];
@@ -30,7 +51,11 @@ if (NATIVE) {
         const key = ymd(addDays(new Date(), d));
         alarmList(key).forEach(a => {
           const [h, m] = a.tm.split(':').map(Number); const ev = parse(key); ev.setHours(h, m, 0, 0); const fire = ev.getTime() - a.al * 60000;
-          if (fire > now + 1000) list.push({ id: idOf(a.id), title: a.x, body: `${a.tm}${a.al ? ' · ' + alLabel(a.al) : ''}`, channelId: 'alarms', schedule: { at: new Date(fire), allowWhileIdle: true }, smallIcon: 'ic_stat_icon', extra: { key } });
+          if (fire > now + 1000) {
+            const body = `${a.tm}${a.al ? ' · ' + alLabel(a.al) : ''}`;
+            list.push({ id: idOf(a.id), title: a.x, body, channelId: 'alarms', schedule: { at: new Date(fire), allowWhileIdle: true }, smallIcon: 'ic_stat_icon', actionTypeId: 'ALARM', extra: { key, tag: a.id } });
+            if (db.settings.insist) [5, 10, 15].forEach((m, i) => list.push({ id: idOf(a.id + '#r' + (i + 1)), title: '⏰ ' + a.x, body, channelId: 'alarms', schedule: { at: new Date(fire + m * 60000), allowWhileIdle: true }, smallIcon: 'ic_stat_icon', actionTypeId: 'ALARM', extra: { key, tag: a.id } }));
+          }
         });
       }
       if (typeof ps !== 'undefined' && ps.running && ps.endAt > now + 1000) list.push({ id: 1, title: ps.mode === 'work' ? t('pomoDone') : t('breakDone'), body: ps.task || '', channelId: 'alarms', schedule: { at: new Date(ps.endAt), allowWhileIdle: true }, smallIcon: 'ic_stat_icon' });
@@ -47,6 +72,7 @@ if (NATIVE) {
   const _notify = notify;
   notify = function (title, body, tag) {
     if (tag === 'test') { LN.schedule({ notifications: [{ id: idOf('test' + Date.now()), title, body, channelId: 'alarms', smallIcon: 'ic_stat_icon', schedule: { at: new Date(Date.now() + 800) } }] }).catch(() => {}); }
+    if (tag && String(tag).includes('|')) { cancelRepeats(tag); return showAlarmCard(title, body, tag, true); }
     toast('🔔 ' + title + (body ? ' · ' + body : ''), 7000); beep(); navigator.vibrate && navigator.vibrate([200, 100, 200]);
   };
 
