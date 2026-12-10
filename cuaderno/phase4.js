@@ -13,7 +13,7 @@ Object.assign(I18N.en, {
 
 const CFG_KEY = 'cuaderno.cloud', AUTH_KEY = 'cuaderno.auth', META_KEY = 'cuaderno.syncmeta';
 const jget = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
-const cfg = () => ({ ...(window.CUADERNO_CONFIG || {}), ...jget(CFG_KEY, {}) });
+const cfg = () => { const c = { ...(window.CUADERNO_CONFIG || {}), ...jget(CFG_KEY, {}) }; c.supabaseUrl = (c.supabaseUrl || '').trim().replace(/\/(rest|auth|storage)\/v1.*$/, '').replace(/\/+$/, ''); c.supabaseKey = (c.supabaseKey || '').trim(); return c; };
 const configured = () => { const c = cfg(); return !!(c.supabaseUrl && c.supabaseKey); };
 let AUTH = jget(AUTH_KEY, null);
 let META = { remoteUpdated: null, lastSync: 0, dirtyAt: 0, auto: true, up: {}, ...jget(META_KEY, {}) };
@@ -29,7 +29,7 @@ async function sb(path, { method = 'GET', body, headers = {}, auth = true, raw =
   const c = cfg(); const h = { apikey: c.supabaseKey, ...headers };
   if (auth) { await ensureToken(); h.Authorization = 'Bearer ' + AUTH.access; } else h.Authorization = 'Bearer ' + c.supabaseKey;
   if (body !== undefined && !raw) { h['Content-Type'] = 'application/json'; body = JSON.stringify(body); }
-  return fetch(c.supabaseUrl.replace(/\/$/, '') + path, { method, headers: h, body });
+  return fetch(c.supabaseUrl + path, { method, headers: h, body });
 }
 function takeSession(j) { AUTH = { access: j.access_token, refresh: j.refresh_token, exp: Date.now() + (j.expires_in || 3600) * 1000, uid: j.user.id, email: j.user.email }; localStorage.setItem(AUTH_KEY, JSON.stringify(AUTH)); }
 async function ensureToken() {
