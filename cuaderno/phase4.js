@@ -171,7 +171,7 @@ function forgotFlow() {
       <div class="two"><button type="button" class="alt" data-a="x">${esc(t('cancel'))}</button><button type="submit">${esc(t('cSendCode'))}</button></div></form>`;
     const f = $('form', m); f.onclick = e => { if (e.target.dataset.a === 'x') m.hidden = true; };
     f.onsubmit = async e => { e.preventDefault(); email = f.elements.e.value.trim(); const b = $('[type=submit]', f); b.disabled = true;
-      try { const r = await sb('/auth/v1/recover', { method: 'POST', body: { email }, auth: false }); if (!r.ok) throw new Error(await authErr(r, t('cErr'))); toast(t('cCodeSent'), 4000); step2(); } catch (err) { toast('⚠ ' + err.message, 4500); b.disabled = false; } };
+      try { const r = await sb('/auth/v1/recover?redirect_to=' + encodeURIComponent(/^https?:/.test(location.href) ? location.origin + location.pathname.replace(/[^/]*$/, '') : 'https://soybernardovanegas-beep.github.io/Primera-App/'), { method: 'POST', body: { email }, auth: false }); if (!r.ok) throw new Error(await authErr(r, t('cErr'))); toast(t('cCodeSent'), 4000); step2(); } catch (err) { toast('⚠ ' + err.message, 4500); b.disabled = false; } };
   };
   const step2 = () => {
     m.innerHTML = `<form class="mcard"><h3>${esc(t('cForgot'))}</h3><p class="note" style="font-size:14px">${esc(email)}</p>
