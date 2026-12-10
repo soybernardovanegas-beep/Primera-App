@@ -1,7 +1,7 @@
 'use strict';
 /* ===== Puente nativo (Capacitor): notificaciones reales, compartir archivos, botón atrás, dictado.
    En la web normal NATIVE es false y este archivo no hace nada. ===== */
-window.APP_VERSION = '1.1.2';
+window.APP_VERSION = '1.1.3';
 const NATIVE = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
 if (NATIVE) {
   const P = Capacitor.Plugins; const LN = P.LocalNotifications;
@@ -29,9 +29,9 @@ if (NATIVE) {
   refreshPerm().then(() => { if (nativePerm === 'off') askNotifPermission(); });
 
   /* widget de la pantalla de inicio: resumen de hoy */
-  let WB = null; try { WB = Capacitor.registerPlugin('WidgetBridge'); } catch (e) {}
+  const getWB = () => { try { return (Capacitor.Plugins && Capacitor.Plugins.WidgetBridge) || (Capacitor.registerPlugin && Capacitor.registerPlugin('WidgetBridge')) || null; } catch (e) { return null; } };
   function pushWidget() {
-    if (!WB) return; try {
+    const WB = getWB(); if (!WB) { window.__wE = 'plugin no disponible'; return Promise.resolve(); } try {
       const k = todayStr(); const its = allItems(k).sort((a, b) => (a.tm ? 0 : 1) - (b.tm ? 0 : 1) || (a.tm || '').localeCompare(b.tm || ''));
       const title = '📒 ' + new Intl.DateTimeFormat(loc(), { weekday: 'long', day: 'numeric', month: 'short' }).format(new Date()).replace(/\./g, '');
       const body = its.filter(b => !(b.t === 'todo' && b.d)).slice(0, 9).map(b => (b.t === 'todo' ? '☐ ' : b.t === 'bullet' ? '◆ ' : '') + (b.tm ? b.tm + ' ' : '') + b.x.replace(/\n+/g, ' ')).join('\n');

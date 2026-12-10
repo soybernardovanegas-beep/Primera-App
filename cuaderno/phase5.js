@@ -274,7 +274,7 @@ $('#btnMore').onclick = () => {
   $('#setBody').addEventListener('click', e => {
     const p = e.target.closest('[data-p5]'); if (p) { db.settings[p.dataset.p5] = p.dataset.v === '1'; flush(); renderSettings(); window.nativeSoonResched && nativeSoonResched(); return; }
     if (e.target.closest('#stBackups')) { $('#setBack').click(); pageBackups(); }
-    if (e.target.closest('#stWidget')) { toast('…'); Promise.resolve(nativePushWidget()).then(() => toast(window.__wE ? '⚠ Widget: ' + window.__wE : window.__wOk ? `✓ Widget actualizado (${window.__wOk.widgets} en pantalla)` : '⚠ Widget: sin respuesta', 5000)); }
+    if (e.target.closest('#stWidget')) { toast('…'); window.__wE = null; window.__wOk = null; Promise.resolve(nativePushWidget()).then(() => toast(window.__wE ? '⚠ Widget: ' + window.__wE : window.__wOk ? `✓ Widget actualizado (${window.__wOk.widgets} en pantalla)` : '⚠ Widget: sin respuesta', 5000)); }
   });
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { dailyBackup(); maybeReviewPrompt(); } });
