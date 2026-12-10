@@ -259,10 +259,10 @@ setInterval(() => {
 
 /* ---------- menú ⋯ y ajustes ---------- */
 $('#btnMore').onclick = () => {
-  const items = [['today', '📅', t('today5')], ['routine', '☀️', t('rtTitle')], ['pending', '☑', t('pending')], ['review', '🧭', t('review')], ['labels', '🏷', t('labelsT')], ['habits', '🔥', t('habits')], ['summary', '📊', t('summary')], ['share', '⤴', t('share5')], ['pomo', '⏱', t('pomodoro')], ['pdf', '📄', t('pdf')], ['ics', '📥', t('icsImp')], ['backups', '🗄', t('backups')]];
+  const items = [['today', '📅', t('today5')], ['routine', '☀️', t('rtTitle')], ['sleep', '🌙', t('slTitle')], ['pending', '☑', t('pending')], ['review', '🧭', t('review')], ['labels', '🏷', t('labelsT')], ['habits', '🔥', t('habits')], ['summary', '📊', t('summary')], ['share', '⤴', t('share5')], ['pomo', '⏱', t('pomodoro')], ['pdf', '📄', t('pdf')], ['ics', '📥', t('icsImp')], ['backups', '🗄', t('backups')]];
   const m = $('#modal'); m.hidden = false;
   m.innerHTML = `<div class="mcard menu"><h3>${esc(t('more'))}</h3>${items.map(([k, i, l]) => `<button class="mi" data-m="${k}"><span>${i}</span>${esc(l)}</button>`).join('')}</div>`;
-  m.onclick = e => { const b = e.target.closest('[data-m]'); if (e.target === m) m.hidden = true; if (!b) return; m.hidden = true; ({ today: pageToday, routine: () => pageRoutine(), pending: pagePending, review: pageReview, labels: pageLabels, habits: pageHabits, summary: pageSummary, share: pickShare, pomo: pagePomo, pdf: pagePdf, ics: pageIcs, backups: pageBackups })[b.dataset.m](); };
+  m.onclick = e => { const b = e.target.closest('[data-m]'); if (e.target === m) m.hidden = true; if (!b) return; m.hidden = true; ({ today: pageToday, routine: () => pageRoutine(), sleep: () => pageSleep(), pending: pagePending, review: pageReview, labels: pageLabels, habits: pageHabits, summary: pageSummary, share: pickShare, pomo: pagePomo, pdf: pagePdf, ics: pageIcs, backups: pageBackups })[b.dataset.m](); };
 };
 {
   const _rs = renderSettings;

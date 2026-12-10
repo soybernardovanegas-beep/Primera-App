@@ -48,8 +48,8 @@ async function authCall(kind, email, password) {
 
 /* --- datos --- */
 function snapshot() {
-  const { days, notes, rec, labels, habits, templates, pomo, atts } = db; const settings = { ...db.settings }; delete settings.pin; delete settings.lastCarry;
-  return JSON.parse(JSON.stringify({ v: 2, days, notes, rec, labels, habits, templates, pomo, atts, settings }));
+  const { days, notes, rec, labels, habits, templates, pomo, atts, sleep } = db; const settings = { ...db.settings }; delete settings.pin; delete settings.lastCarry;
+  return JSON.parse(JSON.stringify({ v: 2, days, notes, rec, labels, habits, templates, pomo, atts, sleep, settings }));
 }
 function applySnapshot(data) {
   const d = defaults(); const keep = { pin: db.settings.pin, lastCarry: db.settings.lastCarry };
@@ -64,6 +64,7 @@ function mergeSnapshots(local, remote) {
   out.rec = mergeById(local.rec, remote.rec); out.labels = mergeById(local.labels, remote.labels); out.templates = mergeById(local.templates, remote.templates); out.pomo = mergeById(local.pomo, remote.pomo, 'ts');
   out.habits = mergeById(local.habits, remote.habits).map(h => { const r = (remote.habits || []).find(x => x.id === h.id); return r ? { ...h, log: { ...r.log, ...h.log } } : h; });
   out.atts = {}; new Set([...Object.keys(local.atts || {}), ...Object.keys(remote.atts || {})]).forEach(k => out.atts[k] = mergeById(local.atts[k], remote.atts[k]));
+  out.sleep = { ...(remote.sleep || {}), ...(local.sleep || {}) }; Object.keys(out.sleep).forEach(k => { out.sleep[k] = { ...((remote.sleep || {})[k] || {}), ...((local.sleep || {})[k] || {}) }; });
   out.settings = local.settings; return out;
 }
 

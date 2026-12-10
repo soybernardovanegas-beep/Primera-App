@@ -57,7 +57,7 @@ Object.assign(I18N.en, {
 const KEY = 'cuaderno.v1';
 const defaults = () => ({ v: 2, settings: { weekStart: 1, theme: 'light', lang: (navigator.language || 'es').startsWith('en') ? 'en' : 'es', font: 'sans', size: 16, pin: null, carry: true, cover: 'wood', vm: 'week' }, days: {}, notes: [], rec: [],
   labels: [{ id: 'l1', n: 'Trabajo', c: '#2c6bed' }, { id: 'l2', n: 'Negocio', c: '#e8590c' }, { id: 'l3', n: 'Personal', c: '#2f9e44' }, { id: 'l4', n: 'Podcast', c: '#9c36b5' }],
-  habits: [], templates: [], pomo: [], atts: {} });
+  habits: [], templates: [], pomo: [], atts: {}, sleep: {} });
 let db = (() => {
   try { const r = JSON.parse(localStorage.getItem(KEY)); if (r && r.days) { const d = defaults(); return { ...d, ...r, settings: { ...d.settings, ...(r.settings || {}) } }; } } catch (e) {}
   return defaults();
