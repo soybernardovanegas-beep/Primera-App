@@ -261,6 +261,7 @@ function openEditor(key) {
 }
 function closeEditor() {
   if (!ed) return;
+  window.autoTimeAll && autoTimeAll();
   const key = ed.key; const bl = blocksOf(key);
   const clean = bl.filter(b => b.x.trim());
   if (key === 'notes') db.notes = clean; else if (clean.length) db.days[key] = clean; else delete db.days[key];

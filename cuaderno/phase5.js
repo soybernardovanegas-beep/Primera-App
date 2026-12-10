@@ -7,6 +7,7 @@ Object.assign(I18N.es, {
   review: 'Revisión semanal', rvDoneW: 'hechas', rvPick: 'Pendientes de esta semana', rvCarry: 'Pasar lo marcado a la próxima semana', rvNone: 'No quedan pendientes. ¡Buena semana! 🎉', rvMoved: n => `${n} pasadas a la próxima semana`, rvAsk: 'Es domingo por la noche. ¿Hacemos la revisión semanal?', rvOpen: 'Abrir', rvLater: 'Después', rvMark: 'Marcar revisión como hecha',
   backups: 'Copias automáticas', bkInfo: 'La app guarda una copia en este dispositivo cada día (se conservan 14). Restaurar no borra la copia actual: antes se guarda una de seguridad.', bkRestore: 'Restaurar', bkConfirm: 'Se reemplazarán tus datos actuales por esta copia. ¿Continuar?', bkNone: 'Todavía no hay copias.', bkOk: 'Copia restaurada', bkStale: n => `Hace ${n} días que no sincronizas con la nube`, bkExportAsk: 'Hace más de una semana que no guardas una copia 💾', bkDl: 'Descargar copia ahora', bkItems: n => `${n} días con notas`,
   insist: 'Alarmas insistentes', insistOff: 'No', insistOn: 'Repetir 3 veces', insistHint: 'Si no la atiendes, la alarma vuelve a sonar a los 5, 10 y 15 minutos.', sunRev: 'Aviso de revisión (domingo)',
+  autoRem: 'Recordatorio al escribir una hora', arAt: 'A la hora', ar10: '10 min antes', arOff: 'No', autoSet: 'Hora y recordatorio activados',
   snooze10: 'Posponer 10 min', alDone: 'Hecho ✓', alClose: 'Cerrar', indentB: 'Sangrar (subtarea) →', outdentB: '← Quitar sangría', more5: 'Más'
 });
 Object.assign(I18N.en, {
@@ -16,6 +17,7 @@ Object.assign(I18N.en, {
   review: 'Weekly review', rvDoneW: 'done', rvPick: 'Pending this week', rvCarry: 'Move checked to next week', rvNone: 'Nothing pending. Have a great week! 🎉', rvMoved: n => `${n} moved to next week`, rvAsk: "It's Sunday night. Shall we do the weekly review?", rvOpen: 'Open', rvLater: 'Later', rvMark: 'Mark review as done',
   backups: 'Automatic backups', bkInfo: 'The app saves a copy on this device every day (14 are kept). Restoring first saves a safety copy of your current data.', bkRestore: 'Restore', bkConfirm: 'Your current data will be replaced by this copy. Continue?', bkNone: 'No backups yet.', bkOk: 'Backup restored', bkStale: n => `You have not synced with the cloud for ${n} days`, bkExportAsk: 'It has been over a week since your last backup 💾', bkDl: 'Download a copy now', bkItems: n => `${n} days with notes`,
   insist: 'Insistent alarms', insistOff: 'No', insistOn: 'Repeat 3 times', insistHint: 'If you ignore it, the alarm rings again after 5, 10 and 15 minutes.', sunRev: 'Review reminder (Sunday)',
+  autoRem: 'Reminder when typing a time', arAt: 'At the time', ar10: '10 min before', arOff: 'Off', autoSet: 'Time and reminder set',
   snooze10: 'Snooze 10 min', alDone: 'Done ✓', alClose: 'Close', indentB: 'Indent (subtask) →', outdentB: '← Outdent', more5: 'More'
 });
 
@@ -279,3 +281,44 @@ $('#btnMore').onclick = () => {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { dailyBackup(); maybeReviewPrompt(); } });
 setTimeout(() => { dailyBackup(); backupReminders(); maybeReviewPrompt(); }, 3000);
+
+
+/* ---------- hora escrita en el texto ("10am café", "7pm grabar", "a las 15:30 …") => hora + recordatorio ---------- */
+const TIME_LEAD = /^\s*(a\s+las?\s+)?(\d{1,2})(?:(:)(\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)?(?=[\s,.;:-]|$)[\s,.;:–-]*/i;
+const TIME_TAIL = /\s+(?:a\s+las?\s+)?(\d{1,2})(?::(\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)\s*$/i;
+function toHHMM(h, m, mer) {
+  h = +h; m = m ? +m : 0; if (m > 59) return null;
+  if (mer) { const pm = /^p/i.test(mer); if (h < 1 || h > 12) return null; h = h % 12 + (pm ? 12 : 0); } else if (h > 23) return null;
+  return pad(h) + ':' + pad(m);
+}
+function parseTime(x) {
+  let m = TIME_LEAD.exec(x);
+  if (m && (m[5] || m[3] || m[1])) { const hm = toHHMM(m[2], m[4], m[5]); if (hm) { const rest = x.slice(m[0].length).trim(); return { tm: hm, x: rest || x }; } }
+  m = TIME_TAIL.exec(x); if (m) { const hm = toHHMM(m[1], m[2], m[3]); const rest = x.slice(0, m.index).trim(); if (hm && rest) return { tm: hm, x: rest }; }
+  return null;
+}
+function autoTime(b) {
+  if (!b || b.rid || b.tm || !b.x || !ed || ed.key === 'notes') return false; const r = parseTime(b.x); if (!r) return false;
+  b.tm = r.tm; b.x = r.x; const da = db.settings.defAl; b.al = da === 'off' ? null : (da === undefined || da === null ? 0 : +da);
+  if (b.al !== null) {                                      // si la hora ya pasó hoy, no sonar al instante
+    const [h, mi] = b.tm.split(':').map(Number), ev = parse(ed.key); ev.setHours(h, mi, 0, 0);
+    if (ev.getTime() - b.al * 60000 <= Date.now()) { const f = getFired(); f[b.id + '|' + ed.key] = Date.now(); localStorage.setItem(FIRED, JSON.stringify(f)); }
+    if (typeof notifState === 'function' && notifState() === 'off') askNotifPermission();
+  }
+  return true;
+}
+window.autoTimeAll = function () { if (!ed) return; let n = 0; blocksOf(ed.key).forEach(b => { if (autoTime(b)) n++; }); if (n) { save(); toast('🔔 ' + t('autoSet')); } };
+paper.addEventListener('focusout', e => {
+  const r = e.target.closest && e.target.closest('.row'); if (!r || !ed || e.target.tagName !== 'TEXTAREA') return; const b = findB(r.dataset.id);
+  if (autoTime(b)) { const active = document.activeElement; reRow(b, false); save(); toast('🔔 ' + b.tm + ' · ' + t('autoSet')); if (active && active.tagName === 'TEXTAREA' && active.closest('.row')) { const id = active.closest('.row').dataset.id; setFocused(id); } }
+});
+{
+  const _rs2 = renderSettings;
+  renderSettings = function () {
+    _rs2(); if (setView !== 'main') return; const v = db.settings.defAl === undefined || db.settings.defAl === null ? '0' : String(db.settings.defAl);
+    const o = (val, l) => `<button data-p5d="${val}" class="${v === val ? 'on' : ''}">${esc(l)}</button>`;
+    const row = document.createElement('div'); row.className = 'item col'; row.innerHTML = `${esc(t('autoRem'))}<div class="seg">${o('0', t('arAt'))}${o('10', t('ar10'))}${o('off', t('arOff'))}</div>`;
+    const grp = $('#setBody .grp'); grp && grp.insertBefore(row, grp.children[2] || null);
+  };
+  $('#setBody').addEventListener('click', e => { const d = e.target.closest('[data-p5d]'); if (!d) return; db.settings.defAl = d.dataset.p5d === 'off' ? 'off' : +d.dataset.p5d; flush(); renderSettings(); });
+}
