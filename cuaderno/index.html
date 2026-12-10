@@ -47,6 +47,7 @@
     <button id="tbFont" aria-label="Fuente">Aa</button>
     <button id="tbHl" aria-label="Resaltar"><svg viewBox="0 0 24 24"><path d="m4 20 4-1 11-11-3-3L5 16z"/><path d="M3 21h18"/></svg></button>
     <button id="tbCheck" aria-label="Marcar"><svg viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></svg></button>
+    <button id="tbAlarm" aria-label="Alarma y repetición"><svg viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/></svg></button>
     <button id="tbDel" aria-label="Borrar línea"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/></svg></button>
     <button id="tbMove" aria-label="Mover o copiar"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="12" height="12" rx="2"/><path d="M9 21h10a2 2 0 0 0 2-2V9"/></svg></button>
     <button id="tbOk" class="ok">OK</button>
@@ -71,6 +72,10 @@
   <div id="setBody"></div>
 </section>
 
+<div id="modal" class="modal" hidden></div>
+<div id="lock" hidden>
+  <div class="lockbox"><div class="lockic">🔒</div><h2 id="lockT"></h2><p id="lockS"></p><div id="lockDots"></div><div id="lockPad"></div><button id="lockC" class="txt" hidden>✕</button></div>
+</div>
 <div id="toast" hidden></div>
 <input type="file" id="fileIn" accept="application/json,.json" hidden>
 <script src="app.js"></script>
