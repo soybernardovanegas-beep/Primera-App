@@ -55,7 +55,9 @@ Object.assign(I18N.en, {
 
 /* ===== almacenamiento local ===== */
 const KEY = 'cuaderno.v1';
-const defaults = () => ({ v: 2, settings: { weekStart: 1, theme: 'light', lang: (navigator.language || 'es').startsWith('en') ? 'en' : 'es', font: 'sans', size: 16, pin: null }, days: {}, notes: [], rec: [] });
+const defaults = () => ({ v: 2, settings: { weekStart: 1, theme: 'light', lang: (navigator.language || 'es').startsWith('en') ? 'en' : 'es', font: 'sans', size: 16, pin: null, carry: true, cover: 'wood', vm: 'week' }, days: {}, notes: [], rec: [],
+  labels: [{ id: 'l1', n: 'Trabajo', c: '#2c6bed' }, { id: 'l2', n: 'Negocio', c: '#e8590c' }, { id: 'l3', n: 'Personal', c: '#2f9e44' }, { id: 'l4', n: 'Podcast', c: '#9c36b5' }],
+  habits: [], templates: [], pomo: [], atts: {} });
 let db = (() => {
   try { const r = JSON.parse(localStorage.getItem(KEY)); if (r && r.days) { const d = defaults(); return { ...d, ...r, settings: { ...d.settings, ...(r.settings || {}) } }; } } catch (e) {}
   return defaults();
@@ -96,7 +98,7 @@ function occursOn(r, key) {
   return false;
 }
 function occurrences(key) {
-  return db.rec.filter(r => occursOn(r, key)).map(r => ({ id: 'r:' + r.id, rid: r.id, t: r.t, x: r.x, tm: r.tm || '', al: r.al ?? null, h: !!r.h, d: !!(r.done && r.done[key]), rp: true }))
+  return db.rec.filter(r => occursOn(r, key)).map(r => ({ id: 'r:' + r.id, rid: r.id, t: r.t, x: r.x, tm: r.tm || '', al: r.al ?? null, lb: r.lb || null, pr: r.pr || 0, h: !!r.h, d: !!(r.done && r.done[key]), rp: true }))
     .sort((a, b) => a.tm.localeCompare(b.tm));
 }
 const alOpts = [0, 5, 10, 15, 30, 60, 120, 1440];
@@ -160,7 +162,7 @@ function applySettings() {
   document.body.classList.toggle('dark', s.theme === 'dark');
   document.documentElement.style.setProperty('--font', FONTS[s.font] || FONTS.sans);
   document.documentElement.style.setProperty('--fs', s.size + 'px');
-  document.documentElement.lang = s.lang;
+  document.documentElement.lang = s.lang; document.body.dataset.cover = s.cover || 'wood';
   document.querySelector('meta[name=theme-color]').content = s.theme === 'dark' ? '#4a3a29' : '#d9b98a';
   $('#sInput').placeholder = t('search'); $('#sCancel').textContent = t('cancel');
   $('#calCancel').textContent = t('cancel'); $('#calDone').textContent = t('done'); $('#calTitle').textContent = t('calendar');
@@ -170,17 +172,27 @@ function applySettings() {
 }
 
 /* ===== vista semanal ===== */
+const labelOf = id => db.labels.find(l => l.id === id);
+const PRI = ['', '!', '!!', '!!!'];
 function previewHTML(key) {
   const bl = [...occurrences(key), ...(db.days[key] || [])].filter(b => b.x.trim() || b.tm);
   return bl.map(b => {
     const cls = ['pv-' + b.t, b.d ? 'done' : '', b.h ? 'hlb' : ''].join(' ');
     const tm = b.tm ? `<span class="tm">${esc(b.tm)}</span>` : '';
     const tick = b.d && b.t !== 'todo' ? '<span class="tickm">✓</span>' : '';
-    const ic = (b.rp ? '<span class="ic">🔁</span>' : '') + (b.tm && b.al != null && b.al !== '' ? '<span class="ic">🔔</span>' : '');
-    return `<div class="${cls}">${tm}${esc(b.x)}${tick}${ic}</div>`;
-  }).join('');
+    const ic = (b.rp ? '<span class="ic">🔁</span>' : '') + (b.tm && b.al != null && b.al !== '' ? '<span class="ic">🔔</span>' : '') + (b.pr ? `<span class="pri p${b.pr}">${PRI[b.pr]}</span>` : '');
+    const lb = labelOf(b.lb); const dot = lb ? `<span class="ldot" style="background:${lb.c}"></span>` : '';
+    return `<div class="${cls}" ${b.rid ? '' : `data-b="${b.id}"`} data-k="${key}">${dot}${tm}${esc(b.x)}${tick}${ic}</div>`;
+  }).join('') + ((db.atts[key] || []).length ? `<div class="attn">📎 ${(db.atts[key] || []).length}</div>` : '');
 }
-function renderWeek() {
+let viewMode = db.settings.vm || 'week';
+function renderWeek() { document.querySelectorAll('#nav [data-vm]').forEach(b => b.classList.toggle('on', b.dataset.vm === viewMode)); $('#spread').className = viewMode === 'week' ? '' : 'alt-' + viewMode; viewMode === 'month' ? renderMonthView() : viewMode === 'hours' ? renderHoursView() : renderWeekView(); }
+function shiftView(delta) {
+  const d = parse(view);
+  if (viewMode === 'month') return ymd(new Date(d.getFullYear(), d.getMonth() + delta, 1));
+  return ymd(addDays(d, delta * (viewMode === 'hours' ? 1 : 7)));
+}
+function renderWeekView() {
   const start = weekStartOf(view); const days = [...Array(7)].map((_, i) => addDays(start, i));
   const mid = days[3];
   $('#hdMonth').textContent = new Intl.DateTimeFormat(loc(), { month: 'short', year: 'numeric' }).format(mid).replace('.', '').replace(/^./, c => c.toUpperCase());
@@ -199,13 +211,13 @@ function renderWeek() {
 }
 function setWeek(delta, absolute) {
   const sp = $('#spread');
-  const apply = () => { view = absolute || ymd(addDays(parse(view), delta * 7)); renderWeek(); };
+  const apply = () => { view = absolute || shiftView(delta); renderWeek(); };
   if (!delta) { apply(); return; }
   sp.classList.add(delta > 0 ? 'out-l' : 'out-r');
   setTimeout(() => { apply(); sp.classList.remove('out-l', 'out-r'); }, 140);
 }
 $('#spread').addEventListener('click', e => {
-  const c = e.target.closest('.cell'); if (c) openEditor(c.dataset.k);
+  if (window.p3Swallow) return; const c = e.target.closest('.cell,.mcell'); if (c) openEditor(c.dataset.k);
 });
 let tx = 0, ty = 0;
 $('#spread').addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
@@ -227,7 +239,7 @@ function toast(msg, ms = 2200) { const el = $('#toast'); el.textContent = msg; e
 
 /* ===== editor ===== */
 const TYPES = ['text', 'todo', 'event', 'bullet'];
-function newBlock(type = 'text', x = '') { return { id: uid(), t: type, x, d: false, h: false, tm: '', al: null }; }
+function newBlock(type = 'text', x = '') { return { id: uid(), t: type, x, d: false, h: false, tm: '', al: null, lb: null, pr: 0 }; }
 function edTitle(key) {
   if (key === 'notes') return `<b>${esc(t('notes'))}</b>`;
   const parts = new Intl.DateTimeFormat(loc(), { weekday: 'long', day: 'numeric', month: 'short' }).formatToParts(parse(key));
@@ -238,7 +250,7 @@ function openEditor(key) {
   else if (!db.days[key] || !db.days[key].length) db.days[key] = [newBlock()];
   ed = { key, fid: null, occ: key === 'notes' ? [] : occurrences(key) };
   $('#edTitle').innerHTML = edTitle(key);
-  renderRows();
+  renderRows(); window.renderAtts && renderAtts();
   $('#editor').hidden = false; closePop(); fitViewport();
   const rows = blocksOf(key); const last = rows[rows.length - 1];
   if (!hasContent(key) && !ed.occ.length) focusRow(last.id);
@@ -246,7 +258,7 @@ function openEditor(key) {
 function closeEditor() {
   if (!ed) return;
   const key = ed.key; const bl = blocksOf(key);
-  const clean = bl.filter(b => b.x.trim() || b.tm || b.t !== 'text' && false);
+  const clean = bl.filter(b => b.x.trim());
   if (key === 'notes') db.notes = clean; else if (clean.length) db.days[key] = clean; else delete db.days[key];
   flush(); ed = null; $('#editor').hidden = true; closePop(); document.activeElement && document.activeElement.blur();
   renderWeek();
@@ -254,11 +266,12 @@ function closeEditor() {
 $('#edClose').onclick = closeEditor; $('#tbOk').onclick = closeEditor;
 
 function rowHTML(b) {
-  return `<div class="row t-${b.t} ${b.d ? 'done' : ''} ${b.h ? 'hl' : ''} ${b.tm ? 'has-tm' : ''} ${ed.fid === b.id ? 'focus' : ''}" data-id="${b.id}">
+  const lb = labelOf(b.lb);
+  return `<div style="${lb ? '--lc:' + lb.c : ''}" class="row ${lb ? 'lbl' : ''} t-${b.t} ${b.d ? 'done' : ''} ${b.h ? 'hl' : ''} ${b.tm ? 'has-tm' : ''} ${ed.fid === b.id ? 'focus' : ''}" data-id="${b.id}">
     <button class="mk" tabindex="-1" aria-label="check"></button>
     <input class="tm" type="time" value="${esc(b.tm || '')}">
     <textarea rows="1" spellcheck="true" placeholder="${b.x ? '' : esc(t('placeholder'))}"></textarea>
-    <span class="bd">${b.rp ? '🔁' : ''}${b.tm && b.al != null && b.al !== '' ? '🔔' : ''}</span><span class="tick">✓</span></div>`;
+    <span class="bd">${b.pr ? `<b class="pri p${b.pr}">${PRI[b.pr]}</b>` : ''}${b.rp ? '🔁' : ''}${b.tm && b.al != null && b.al !== '' ? '🔔' : ''}</span><span class="tick">✓</span></div>`;
 }
 function renderRows() {
   const paper = $('#paper'); const all = [...ed.occ, ...blocksOf(ed.key)]; paper.innerHTML = all.map(rowHTML).join('');
@@ -315,7 +328,7 @@ paper.addEventListener('click', e => {
     if (last.x.trim() || last.t !== 'text') { const nb = newBlock(); bl.push(nb); paper.insertAdjacentHTML('beforeend', rowHTML(nb)); focusRow(nb.id); } else focusRow(last.id);
   }
 });
-function syncRec(b) { if (!b.rid) return; const r = recOf(b); if (!r) return; r.x = b.x; r.tm = b.tm; r.h = b.h; r.t = b.t; }
+function syncRec(b) { if (!b.rid) return; const r = recOf(b); if (!r) return; r.x = b.x; r.tm = b.tm; r.h = b.h; r.t = b.t; r.lb = b.lb; r.pr = b.pr; }
 function toggleDone(b) { b.d = !b.d; const r = $(`[data-id="${b.id}"]`); r.classList.toggle('done', b.d); if (b.rid) { const rc = recOf(b); (rc.done ||= {})[ed.key] = b.d; } save(); }
 const curB = () => ed.fid ? findB(ed.fid) : null;
 
@@ -325,9 +338,10 @@ function closePop() { $('#pop').hidden = true; $('#pop').dataset.k = ''; }
 function openPop(kind, html) { const p = $('#pop'); if (!p.hidden && p.dataset.k === kind) { closePop(); return false; } p.innerHTML = html; p.dataset.k = kind; p.hidden = false; return true; }
 $('#tbAdd').onclick = () => {
   const icons = { text: 'A', todo: '☑', event: '🕒', bullet: '◆' };
-  if (!openPop('add', TYPES.map(k => `<button class="opt" data-t="${k}"><i>${icons[k]}</i>${esc(t(k === 'bullet' ? 'bullet' : k))}</button>`).join(''))) return;
+  if (!openPop('add', TYPES.map(k => `<button class="opt" data-t="${k}"><i>${icons[k]}</i>${esc(t(k === 'bullet' ? 'bullet' : k))}</button>`).join('') + (window.p3AddItems ? p3AddItems() : ''))) return;
   $('#pop').onclick = e => {
-    const o = e.target.closest('.opt'); if (!o) return; const type = o.dataset.t; const cur = curB(); closePop();
+    const o = e.target.closest('.opt'); if (!o) return;
+    if (o.dataset.x) { closePop(); return p3Extra(o.dataset.x, e); } const type = o.dataset.t; const cur = curB(); closePop();
     if (cur && !cur.x.trim() && cur.t === 'text') { cur.t = type; reRow(cur, true); }
     else {
       const bl = blocksOf(ed.key); const i = cur && !cur.rid ? bl.indexOf(cur) : cur ? -1 : bl.length - 1; const nb = newBlock(type); bl.splice(i + 1, 0, nb);
@@ -377,6 +391,8 @@ function openForm(cfg) {
     ${cfg.withText ? `<label>${esc(t('textL'))}</label><input name="x" value="${esc(cfg.x || '')}" maxlength="200" autocomplete="off">` : ''}
     ${cfg.withStart ? `<label>${esc(t('starts'))}</label><input type="date" name="start" value="${esc(r.start || todayStr())}" required>` : ''}
     <label>${esc(t('time'))}</label><input type="time" name="tm" value="${esc(cfg.tm || '')}">
+    ${cfg.withMeta ? `<label>${esc(t('label'))}</label><select name="lb"><option value="">${esc(t('noLabel'))}</option>${db.labels.map(l => `<option value="${l.id}" ${cfg.lb === l.id ? 'selected' : ''}>● ${esc(l.n)}</option>`).join('')}</select>
+    <label>${esc(t('priority'))}</label><select name="pr">${[0, 1, 2, 3].map(i => `<option value="${i}" ${(cfg.pr || 0) === i ? 'selected' : ''}>${esc(t('pri' + i))}</option>`).join('')}</select>` : ''}
     <label>${esc(t('alarmL'))}</label><select name="al">${alSel}</select>
     ${cfg.canRepeat ? `<label>${esc(t('repeat'))}</label><select name="f">${rpSel}</select>
       <div class="rpx" ${r.f ? '' : 'hidden'}><label>${esc(t('every'))}</label><input type="number" name="n" min="1" max="99" value="${+r.n || 1}">
@@ -390,7 +406,7 @@ function openForm(cfg) {
   m.onclick = e => { if (e.target === m) m.hidden = true; };
   f.onsubmit = e => {
     e.preventDefault(); const g = n => f.elements[n] ? f.elements[n].value : undefined;
-    const v = { x: g('x'), start: g('start'), tm: g('tm') || '', al: g('al') === '' ? null : +g('al'), f: g('f') || '', n: Math.max(1, +g('n') || 1), until: g('until') || '' };
+    const v = { x: g('x'), start: g('start'), tm: g('tm') || '', al: g('al') === '' ? null : +g('al'), f: g('f') || '', n: Math.max(1, +g('n') || 1), until: g('until') || '', lb: g('lb') || null, pr: +g('pr') || 0 };
     if (cfg.withText && !v.x.trim()) return toast(t('needText'));
     if (v.al !== null && !v.tm) return toast(t('needTime'));
     m.hidden = true; if (v.al !== null) askNotifPermission(); cfg.onSave(v);
@@ -399,19 +415,19 @@ function openForm(cfg) {
 $('#tbAlarm').onclick = () => {
   const b = curB(); if (!b) return toast(t('pickLine')); closePop(); const rec = b.rid ? recOf(b) : null;
   openForm({
-    title: t('alarm'), tm: b.tm, al: b.al, rec: rec || {}, canRepeat: ed.key !== 'notes',
+    title: t('alarm'), tm: b.tm, al: b.al, lb: b.lb, pr: b.pr, withMeta: true, rec: rec || {}, canRepeat: ed.key !== 'notes',
     onSave(v) {
       clearFired(b.id);
       if (rec) {   // fila de una serie
         if (!v.f) { // dejar de repetir: este día pasa a ser un evento único
-          (rec.skip ||= []).push(ed.key); const nb = { ...newBlock(rec.t, rec.x), tm: v.tm, al: v.al, h: !!rec.h, d: !!(rec.done && rec.done[ed.key]) };
+          (rec.skip ||= []).push(ed.key); const nb = { ...newBlock(rec.t, rec.x), tm: v.tm, al: v.al, lb: v.lb, pr: v.pr, h: !!rec.h, d: !!(rec.done && rec.done[ed.key]) };
           blocksOf(ed.key).unshift(nb); ed.occ = ed.occ.filter(o => o !== b);
-        } else { Object.assign(rec, { tm: v.tm, al: v.al, f: v.f, n: v.n, until: v.until }); b.tm = v.tm; b.al = v.al; }
+        } else { Object.assign(rec, { tm: v.tm, al: v.al, lb: v.lb, pr: v.pr, f: v.f, n: v.n, until: v.until }); b.tm = v.tm; b.al = v.al; b.lb = v.lb; b.pr = v.pr; }
         clearFired('r:' + rec.id);
       } else if (v.f) {  // convertir en serie
-        db.rec.push({ id: uid(), t: b.t, x: b.x, tm: v.tm, al: v.al, h: b.h, start: ed.key, f: v.f, n: v.n, until: v.until, skip: [], done: b.d ? { [ed.key]: true } : {} });
+        db.rec.push({ id: uid(), t: b.t, x: b.x, tm: v.tm, al: v.al, lb: v.lb, pr: v.pr, h: b.h, start: ed.key, f: v.f, n: v.n, until: v.until, skip: [], done: b.d ? { [ed.key]: true } : {} });
         const bl = blocksOf(ed.key); bl.splice(bl.indexOf(b), 1); if (!bl.length) bl.push(newBlock()); ed.occ = occurrences(ed.key);
-      } else { b.tm = v.tm; b.al = v.al; }
+      } else { b.tm = v.tm; b.al = v.al; b.lb = v.lb; b.pr = v.pr; }
       ed.fid = null; renderRows(); save(); flush(); checkAlarms();
     }
   });
@@ -481,18 +497,19 @@ function exportData() {
   flush(); const copy = { ...db, settings: { ...db.settings, pin: null } }; const blob = new Blob([JSON.stringify(copy, null, 1)], { type: 'application/json' }); const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = `cuaderno-${todayStr()}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); toast(t('exported'));
 }
-$('#btnSave').onclick = exportData;
+$('#btnSave').onclick = () => exportData();
 $('#fileIn').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try {
     const j = JSON.parse(await f.text()); if (!j || typeof j.days !== 'object') throw 0;
-    if (!confirm(t('confirmImport'))) return; const d = defaults(); db = { ...d, ...j, settings: { ...d.settings, ...(j.settings || {}), pin: db.settings.pin } }; db.rec = db.rec || []; flush(); applySettings(); renderWeek(); renderSettings(); toast(t('imported'));
+    if (!confirm(t('confirmImport'))) return; const d = defaults(); const files = j._files; delete j._files; db = { ...d, ...j, settings: { ...d.settings, ...(j.settings || {}), pin: db.settings.pin } }; if (files && window.restoreFiles) await restoreFiles(files); flush(); applySettings(); renderWeek(); renderSettings(); toast(t('imported'));
   } catch (err) { toast(t('badFile')); }
 });
 let installEv = null, setView = 'main';
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEv = e; if (!$('#settings').hidden) renderSettings(); });
 function renderSettings() {
   if (setView === 'rec') return renderRecManager();
+  if (setView === 'labels') return renderLabelsManager();
   $('#setTitle').textContent = t('settings');
   const s = db.settings; const seg = (name, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-set="${name}" data-v="${v}" class="${String(s[name]) === String(v) ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>`;
   const ns = notifState(); const nlabel = ns === 'on' ? t('notifOn') : ns === 'blocked' ? t('notifBlocked') : t('notifOff');
@@ -508,6 +525,9 @@ function renderSettings() {
      <div class="item">${esc(t('weekStart'))}${seg('weekStart', [[1, t('mon')], [0, t('sun')]])}</div>
      <div class="item">${esc(t('language'))}${seg('lang', [['es', 'Español'], ['en', 'English']])}</div>
      <div class="item">${esc(t('theme'))}${seg('theme', [['light', t('light')], ['dark', t('dark')]])}</div>
+     <div class="item col">${esc(t('cover'))}${seg('cover', [['wood', t('cvWood')], ['leather', t('cvLeather')], ['ocean', t('cvOcean')], ['minimal', t('cvMin')]])}</div>
+     <div class="item">${esc(t('carry'))}${seg('carry', [['true', t('yes')], ['false', t('no')]])}</div>
+     <button class="item" id="stLabels">${esc(t('labels'))}<span class="v">${db.labels.length} ›</span></button>
    </div>
    <div class="grp">
      <button class="item" id="stExport">${esc(t('export'))}<span class="v">⬇</span></button>
@@ -527,12 +547,12 @@ function renderRecManager() {
 function editSeries(r) {
   const isNew = !r; r = r || { id: uid(), t: 'event', x: '', tm: '', al: null, start: todayStr(), f: 'weekly', n: 1, until: '', skip: [], done: {} };
   openForm({
-    title: t('recurring'), withText: true, withStart: true, x: r.x, tm: r.tm, al: r.al, rec: r, canRepeat: true,
+    title: t('recurring'), withText: true, withStart: true, withMeta: true, lb: r.lb, pr: r.pr, x: r.x, tm: r.tm, al: r.al, rec: r, canRepeat: true,
     onDelete: isNew ? null : () => { db.rec = db.rec.filter(q => q.id !== r.id); flush(); renderSettings(); },
     delLabel: t('delSeries'),
     onSave(v) {
       if (!v.f) v.f = 'daily';
-      Object.assign(r, { x: v.x.trim(), tm: v.tm, al: v.al, start: v.start, f: v.f, n: v.n, until: v.until }); if (!r.t || r.t === 'text') r.t = 'event';
+      Object.assign(r, { x: v.x.trim(), tm: v.tm, al: v.al, lb: v.lb, pr: v.pr, start: v.start, f: v.f, n: v.n, until: v.until }); if (!r.t || r.t === 'text') r.t = 'event';
       if (isNew) db.rec.push(r); clearFired('r:' + r.id); flush(); renderSettings(); checkAlarms();
     }
   });
@@ -541,11 +561,14 @@ $('#btnSettings').onclick = () => { setView = 'main'; renderSettings(); $('#sett
 $('#setBack').onclick = () => { if (setView !== 'main') { setView = 'main'; renderSettings(); return; } $('#settings').hidden = true; renderWeek(); };
 $('#setBody').addEventListener('click', async e => {
   const b = e.target.closest('[data-set]');
-  if (b) { const k = b.dataset.set; db.settings[k] = k === 'weekStart' ? +b.dataset.v : b.dataset.v; flush(); applySettings(); renderSettings(); return; }
+  if (b) { const k = b.dataset.set; db.settings[k] = k === 'weekStart' ? +b.dataset.v : k === 'carry' ? b.dataset.v === 'true' : b.dataset.v; flush(); applySettings(); renderSettings(); return; }
   const rr = e.target.closest('[data-rid]'); if (rr) return editSeries(db.rec.find(r => r.id === rr.dataset.rid));
+  const lr = e.target.closest('[data-lid]'); if (lr) return editLabel(db.labels.find(l => l.id === lr.dataset.lid));
   const id = e.target.closest('.item')?.id;
   if (id === 'recNew') editSeries(null);
   if (id === 'stRec') { setView = 'rec'; renderSettings(); }
+  if (id === 'stLabels') { setView = 'labels'; renderSettings(); }
+  if (id === 'lbNew') editLabel(null);
   if (id === 'stNotif') { if (notifState() === 'blocked') toast(t('notifBlocked')); else await askNotifPermission(); renderSettings(); }
   if (id === 'stTest') notify(t('reminder'), t('notifTestBody'), 'test');
   if (id === 'stPass') passMenu();

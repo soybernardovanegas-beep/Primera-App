@@ -15,6 +15,14 @@ Planificador semanal estilo cuaderno de espiral. Funciona sin internet y se inst
 - **Eventos recurrentes:** diario, semanal, mensual, anual, "cada N", fecha final. Se gestionan en Ajustes → Eventos recurrentes; borrar una línea de una serie solo quita ese día.
 - **Bloqueo con código** de 4 dígitos (PBKDF2), se activa al abrir y al volver tras 30 s; 5 intentos fallidos = espera de 30 s. Bloquea la app, no cifra los datos.
 
+## Fase 3 (incluida)
+- **Vistas:** Semana · Mes · Horas (línea de tiempo del día; toca una hora para crear un evento).
+- **Etiquetas con color** (editables en Ajustes) y **prioridades** (!, !!, !!!) desde la campana 🔔 de cada línea.
+- Menú **⋯**: Pendientes (filtro por etiqueta/prioridad), Hábitos y metas (rachas y progreso semanal), Resumen semanal (compartir por WhatsApp), Pomodoro (ligado a una tarea), Generar PDF, Importar .ics (Google Calendar, Outlook…).
+- Botón **+**: plantillas de día, dictado por voz ("tarea llamar a Nicole a las 5 pm"), fotos, enlaces y notas de voz (guardados en IndexedDB e incluidos en la copia .json).
+- Arrastrar: mantén presionada una línea en la vista Semana y suéltala en otro día. Las tareas pendientes de días anteriores pasan solas a hoy (se puede desactivar).
+- Portadas: madera, cuero, océano, minimal.
+
 ## Probar
 ```bash
 cd cuaderno && python3 -m http.server 8080   # abrir http://localhost:8080
