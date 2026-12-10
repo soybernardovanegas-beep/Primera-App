@@ -255,6 +255,7 @@ function openEditor(key) {
   $('#edTitle').innerHTML = edTitle(key);
   renderRows(); window.renderAtts && renderAtts();
   $('#editor').hidden = false; closePop(); fitViewport();
+  document.querySelectorAll('#paper textarea').forEach(grow); requestAnimationFrame(() => document.querySelectorAll('#paper textarea').forEach(grow)); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => ed && document.querySelectorAll('#paper textarea').forEach(grow));
   const rows = blocksOf(key); const last = rows[rows.length - 1];
   if (!hasContent(key) && !ed.occ.length) focusRow(last.id);
 }
