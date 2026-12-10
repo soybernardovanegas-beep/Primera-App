@@ -318,8 +318,15 @@ paper.addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
     if (!b.x.trim() && b.t !== 'text') { b.t = 'text'; reRow(b, true); save(); return; }  // salir de lista con línea vacía
-    const nb = newBlock(b.t === 'event' ? 'text' : b.t); bl.splice(i + 1, 0, nb);
-    r.insertAdjacentHTML('afterend', rowHTML(nb)); focusRow(nb.id); save();
+    const ta = e.target, pos = ta.selectionStart, end = ta.selectionEnd;
+    if (b.x.trim() && pos === 0 && end === 0) {           // cursor al inicio: la línea baja y queda un renglón libre arriba
+      const up = newBlock(); bl.splice(i, 0, up); r.insertAdjacentHTML('beforebegin', rowHTML(up)); focusRow(b.id, false); ta.setSelectionRange(0, 0); save(); return;
+    }
+    const nb = newBlock(b.t === 'event' ? 'text' : b.t);
+    if (pos < b.x.length) {                                // cursor en medio: dividir el texto
+      nb.x = b.x.slice(end).replace(/^\s+/, ''); b.x = b.x.slice(0, pos).replace(/\s+$/, ''); ta.value = b.x; grow(ta);
+    }
+    bl.splice(i + 1, 0, nb); r.insertAdjacentHTML('afterend', rowHTML(nb)); const nt = $(`[data-id="${nb.id}"] textarea`); nt.value = nb.x; grow(nt); focusRow(nb.id, false); nt.setSelectionRange(0, 0); save();
   } else if (e.key === 'Backspace' && !b.x && !b.tm && bl.length > 1) {
     e.preventDefault(); bl.splice(i, 1); r.remove(); const prev = bl[Math.max(0, i - 1)]; focusRow(prev.id); save();
   }
