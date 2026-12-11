@@ -269,3 +269,19 @@ function movePending(to) {
   };
   $('#pop').addEventListener('click', e => { const b = e.target.closest('[data-mp]'); if (!b) return; const to = b.dataset.mp === 'date' ? $('#mpDate').value : b.dataset.mp; if (to) movePending(to); });
 }
+
+/* ---------- sin duplicados de rutina (web + app) ---------- */
+function dedupeDays(days) {
+  let ch = false;
+  Object.keys(days).forEach(k => {
+    const day = days[k]; if (!day.some(b => b.rt)) return; const keep = {};
+    day.forEach(b => { if (b.rt) { const c = keep[b.rt]; if (!c || (b.d && !c.d)) keep[b.rt] = b; } });
+    const nl = day.filter(b => !b.rt || keep[b.rt] === b); if (nl.length !== day.length) { days[k] = nl; ch = true; }
+  });
+  return ch;
+}
+{
+  const _ms = mergeSnapshots; mergeSnapshots = function (l, r) { const o = _ms(l, r); dedupeDays(o.days); return o; };
+  const _as = applySnapshot; applySnapshot = function (d) { _as(d); if (dedupeDays(db.days) | normalizeRtOrder()) { flush(); renderWeek(); } };
+  if (dedupeDays(db.days)) flush();
+}
