@@ -1,7 +1,7 @@
 'use strict';
 /* ===== Puente nativo (Capacitor): notificaciones reales, compartir archivos, botón atrás, dictado.
    En la web normal NATIVE es false y este archivo no hace nada. ===== */
-window.APP_VERSION = '1.4.5';
+window.APP_VERSION = '1.4.6';
 const NATIVE = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
 if (NATIVE) {
   const P = Capacitor.Plugins; const LN = P.LocalNotifications;

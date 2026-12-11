@@ -285,3 +285,15 @@ function dedupeDays(days) {
   const _as = applySnapshot; applySnapshot = function (d) { _as(d); if (dedupeDays(db.days) | normalizeRtOrder()) { flush(); renderWeek(); } };
   if (dedupeDays(db.days)) flush();
 }
+
+/* ---------- botón para volver a la semana actual (esquina superior izquierda) ---------- */
+Object.assign(I18N.es, { backNow: 'Volver a la semana actual' });
+Object.assign(I18N.en, { backNow: 'Back to current week' });
+{
+  const top = $('#top'); const bt = document.createElement('button'); bt.id = 'backNow'; bt.hidden = true; bt.textContent = '↩'; top.prepend(bt);
+  bt.onclick = () => { view = todayStr(); renderWeek(); };
+  const away = () => { const a = parse(view), n = new Date(); if (viewMode === 'month') return a.getMonth() !== n.getMonth() || a.getFullYear() !== n.getFullYear(); if (viewMode === 'hours') return ymd(a) !== todayStr(); return ymd(weekStartOf(view)) !== ymd(weekStartOf(todayStr())); };
+  const _rw = renderWeek;
+  renderWeek = function () { _rw(); bt.hidden = !away(); bt.setAttribute('aria-label', t('backNow')); bt.title = t('backNow'); };
+  renderWeek();
+}
