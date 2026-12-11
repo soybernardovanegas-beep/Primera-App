@@ -248,3 +248,24 @@ function normalizeRtOrder() {
 }
 if (normalizeRtOrder()) flush();
 { const _er = ensureRoutine; ensureRoutine = function (f) { const r = _er(f); if (!ed && normalizeRtOrder()) { flush(); renderWeek(); } return r; }; }
+
+/* ---------- mover todas las pendientes del día (mañana u otra fecha) ---------- */
+Object.assign(I18N.es, { mpAll: 'Todas las pendientes de este día', mpTom: 'Mañana', mpPlus2: '+2 días', mpWeek: '+1 semana', mpGo: 'Mover', mpNone: 'No hay tareas pendientes', mpDone: n => `${n} tareas movidas a` });
+Object.assign(I18N.en, { mpAll: 'All unfinished tasks of this day', mpTom: 'Tomorrow', mpPlus2: '+2 days', mpWeek: '+1 week', mpGo: 'Move', mpNone: 'No unfinished tasks', mpDone: n => `${n} tasks moved to` });
+const pendingOf = () => blocksOf(ed.key).filter(b => b.t === 'todo' && !b.d && !b.rt && !b.rid && b.x.trim());
+function movePending(to) {
+  const bl = blocksOf(ed.key), sel = pendingOf(); if (!sel.length) return toast(t('mpNone')); const g = new Set();
+  sel.forEach(b => { g.add(b); kidsOfIn(bl, b).forEach(k => g.add(k)); }); const list = bl.filter(b => g.has(b));
+  list.forEach(x => addToDay(to, { ...x, id: uid(), d: false })); list.forEach(x => bl.splice(bl.indexOf(x), 1)); if (!bl.length) bl.push(newBlock());
+  renderRows(); save(); closePop(); toast(`${t('mpDone')(sel.length)} ${dayName(to, { weekday: 'short', day: 'numeric', month: 'short' })}`);
+}
+{
+  const _tm = $('#tbMove').onclick;
+  $('#tbMove').onclick = function () {
+    _tm.apply(this, arguments); const pop = $('#pop'); if (pop.hidden || pop.dataset.k !== 'move' || !isDateKey(ed.key)) return;
+    const n = pendingOf().length; if (!n) return; const base = ed.key < todayStr() ? todayStr() : ed.key;
+    pop.insertAdjacentHTML('afterbegin', `<div class="note" style="font-size:13px;padding:2px 10px 4px;color:#6b7280">⏭ ${esc(t('mpAll'))} (${n})</div><div class="chips">${[[1, 'mpTom'], [2, 'mpPlus2'], [7, 'mpWeek']].map(([d, k]) => `<button data-mp="${ymd(addDays(parse(base), d))}">${esc(t(k))}</button>`).join('')}</div>
+      <div style="display:flex;gap:6px;padding:4px 6px 10px"><input type="date" id="mpDate" value="${ymd(addDays(parse(base), 1))}" style="flex:1;min-width:0"><button data-mp="date">${esc(t('mpGo'))}</button></div><div class="popsep"></div>`);
+  };
+  $('#pop').addEventListener('click', e => { const b = e.target.closest('[data-mp]'); if (!b) return; const to = b.dataset.mp === 'date' ? $('#mpDate').value : b.dataset.mp; if (to) movePending(to); });
+}

@@ -83,9 +83,10 @@ $('#pgAct').addEventListener('click', e => { if (e.target.id === 'tdShare') shar
 
 /* ---------- posponer: pasar a mañana / +1 semana ---------- */
 const kidsOfIn = (bl, b) => { const i = bl.indexOf(b), out = []; for (let j = i + 1; j < bl.length && (bl[j].ind || 0) > (b.ind || 0); j++) out.push(bl[j]); return out; };
+function addToDay(to, item) { const tg = (db.days[to] ||= []); const i = tg.findIndex(b => b.rt); if (i < 0) tg.push(item); else tg.splice(i, 0, item); }
 function moveBlock(b, to, copy) {
   const bl = blocksOf(ed.key), grp = [b, ...kidsOfIn(bl, b)];
-  grp.forEach(x => (db.days[to] ||= []).push({ ...x, id: uid(), d: copy ? false : x.d }));
+  grp.forEach(x => addToDay(to, { ...x, id: uid(), d: copy ? false : x.d }));
   if (!copy) { grp.forEach(x => bl.splice(bl.indexOf(x), 1)); if (!bl.length) bl.push(newBlock()); renderRows(); }
   save(); closePop(); toast(`${t(copy ? 'copied' : 'pushed')} ${dayName(to, { day: 'numeric', month: 'short' })}`);
 }
