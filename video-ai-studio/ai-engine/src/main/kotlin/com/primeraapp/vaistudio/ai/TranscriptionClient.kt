@@ -40,6 +40,7 @@ class TranscriptionClient(
                 when (code) {
                     401 -> "El código del servicio no es correcto."
                     413 -> "El audio es demasiado grande para el servicio."
+        429 -> runCatching { JSONObject(body).getString("error") }.getOrDefault("Llegaste al límite diario de uso.")
                     else -> "El servicio respondió $code" + (runCatching { ": " + JSONObject(body).getString("error") }.getOrDefault(""))
                 }
             )

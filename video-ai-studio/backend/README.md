@@ -20,3 +20,12 @@ node --test                                                            # pruebas
 - `POST /assistant` `{ instruction, context: { durationMs, clipCount, hasSubtitles } }` → `{ actions: [...], unsupported: [...] }`.
   El modelo solo puede elegir de una **lista cerrada** de acciones (ver `actions.mjs`); lo demás se descarta y lo que no existe aún se devuelve en `unsupported`. La app valida otra vez y el usuario aprueba el plan antes de ejecutarlo. Solo viaja texto y metadatos, no audio ni video.
 - `POST /generate` `{ idea, lang }` → ganchos, guion, llamados a la acción, textos en pantalla, títulos, descripción, hashtags. El prompt prohíbe inventar testimonios, cifras, precios o urgencia; **revisa siempre el resultado** (en la prueba amplió "en Colombia" a "toda Colombia").
+
+
+## Códigos por persona y límites diarios (`access.mjs`)
+Con `ACCESS_CODES` (JSON) cada persona tiene su código (mín. 8 caracteres) y un tope diario por tipo (`transcribe`, `assistant`, `generate`; `0` bloquea, `null` sin límite):
+
+```
+ACCESS_CODES='{"codigo-ana-123":{"name":"Ana","limits":{"transcribe":20,"assistant":80}},"codigo-luis-456":{"name":"Luis"}}'
+```
+Sin `ACCESS_CODES`, `APP_TOKEN` funciona como un único usuario sin límites. Valores por defecto: 30 transcripciones, 100 asistente y 100 generador al día (UTC). Los contadores están en memoria y se reinician con el servidor; las respuestas con error (4xx/5xx) no gastan el límite. Al agotarse, responde 429 con un mensaje que la app muestra tal cual.

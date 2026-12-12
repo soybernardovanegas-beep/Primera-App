@@ -98,3 +98,6 @@ cd video-ai-studio
 - **Entrada/salida y zoom por clip** (`ClipFx`): aparecer desde negro, desaparecer a negro (0,3–1 s) y zoom lento hasta 110–135 %. La matemática (`FxMath`) está probada con pruebas unitarias; los efectos de Media3 (`RgbMatrix`, `MatrixTransformation`) NO se han visto renderizados. Riesgo conocido: no verifiqué que el tiempo que Media3 entrega a estos efectos sea relativo al inicio de cada clip (lo supongo); si no lo fuera, los fundidos saldrían mal.
 - Solo en exportación; la vista previa no los muestra (el panel lo dice).
 - **Sigue sin hacerse en la Fase 4:** estabilización, transiciones entre clips (fundido cruzado: Media3 1.5.1 no lo trae), fundidos de audio, plantillas por red social y plantillas guardadas por el usuario.
+
+## Fase 5 (parcial)
+Hecho: límites por persona en el servidor, build de lanzamiento reducido y firmable, borrador de privacidad. Pendiente y por qué: ver `docs/LANZAMIENTO.md` (cuentas, cobros, analítica y publicación necesitan decisiones y cuentas del dueño).

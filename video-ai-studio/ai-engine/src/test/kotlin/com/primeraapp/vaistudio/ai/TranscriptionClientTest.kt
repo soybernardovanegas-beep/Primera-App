@@ -104,4 +104,9 @@ class TranscriptionClientTest {
         assertTrue(assertThrows(TranscriptionException::class.java) { client().assistant("x", 1, 1, false) }.message!!.contains("código"))
         assertThrows(TranscriptionException::class.java) { client(https = true).generate("x") }
     }
+
+    @Test fun dailyLimitShowsServerMessage() {
+        status = 429; reply = """{"error":"Llegaste al límite diario (30) de este tipo de uso."}"""
+        assertTrue(assertThrows(TranscriptionException::class.java) { client().generate("x") }.message!!.contains("límite diario"))
+    }
 }

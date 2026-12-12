@@ -1,18 +1,21 @@
 // Servicio de transcripción para Video AI Studio. La clave de Gemini vive SOLO aquí (variable de entorno),
 // nunca en la app. Uso:  GEMINI_API_KEY=... APP_TOKEN=secreto node server.mjs
+// o, por persona y con límites: ACCESS_CODES='{"codigo-largo-1":{"name":"Ana","limits":{"transcribe":20}}}'
 import http from 'node:http';
+import { createAccess, loadConfig } from './access.mjs';
 import { normalizeCues, PROMPT } from './cues.mjs';
 import { normalizePlan, normalizeContent, ASSISTANT_PROMPT, ASSISTANT_SCHEMA, GENERATE_PROMPT, GENERATE_SCHEMA } from './actions.mjs';
 
 const PORT = process.env.PORT || 8787;
 const KEY = process.env.GEMINI_API_KEY;
-const TOKEN = process.env.APP_TOKEN;
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'; // transcripción: dio mejores tiempos que el modelo grande
 const TEXT_MODEL = process.env.TEXT_MODEL || 'gemini-3.5-flash'; // asistente y guiones: siguió mejor las instrucciones
 const MAX_BYTES = 14 * 1024 * 1024; // el límite de Gemini inline es 20 MB en total (base64 crece 33 %)
 const LANGS = { es: 'español', en: 'inglés', pt: 'portugués', fr: 'francés' };
 
-if (!KEY || !TOKEN) { console.error('Faltan GEMINI_API_KEY y/o APP_TOKEN'); process.exit(1); }
+let access;
+try { if (!KEY) throw new Error('Falta GEMINI_API_KEY'); access = createAccess(loadConfig(process.env)); }
+catch (e) { console.error(e.message); process.exit(1); }
 
 async function readBody(req) {
   const chunks = []; let n = 0;
@@ -62,7 +65,12 @@ http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     if (req.method === 'GET' && url.pathname === '/health') return send(200, { ok: true });
     if (req.method !== 'POST' || !['/transcribe', '/assistant', '/generate'].includes(url.pathname)) return send(404, { error: 'no encontrado' });
-    if (req.headers['x-app-token'] !== TOKEN) return send(401, { error: 'no autorizado' });
+    const kind = url.pathname.slice(1);
+    const code = req.headers['x-app-token'];
+    const gate = access.check(code, kind);
+    if (!gate.ok) return send(gate.status, { error: gate.error });
+    res.on('close', () => { if (res.statusCode >= 400) access.refund(code, kind); }); // un error (del servicio o de la petición) no gasta el límite
+    res.setHeader('x-remaining', gate.remaining === null ? 'sin-limite' : String(gate.remaining));
     if (url.pathname === '/assistant') {
       const { instruction, context } = await readJson(req);
       if (!String(instruction ?? '').trim()) return send(400, { error: 'Falta la instrucción' });
