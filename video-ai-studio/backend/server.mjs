@@ -60,6 +60,14 @@ async function readJson(req) {
 }
 
 http.createServer(async (req, res) => {
+  // CORS solo para los sitios que tú autorices (ALLOWED_ORIGINS="https://mi-editor.onrender.com,..."); sin la variable, ningún navegador puede llamar al servicio.
+  const origin = req.headers.origin;
+  if (origin && (process.env.ALLOWED_ORIGINS || '').split(',').map((x) => x.trim()).filter(Boolean).includes(origin)) {
+    res.setHeader('access-control-allow-origin', origin); res.setHeader('vary', 'origin');
+    res.setHeader('access-control-allow-headers', 'content-type,x-app-token'); res.setHeader('access-control-allow-methods', 'GET,POST,OPTIONS');
+    res.setHeader('access-control-expose-headers', 'x-remaining');
+  }
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   const send = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
   try {
     const url = new URL(req.url, 'http://x');

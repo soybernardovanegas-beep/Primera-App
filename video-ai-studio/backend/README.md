@@ -29,3 +29,6 @@ Con `ACCESS_CODES` (JSON) cada persona tiene su código (mín. 8 caracteres) y u
 ACCESS_CODES='{"codigo-ana-123":{"name":"Ana","limits":{"transcribe":20,"assistant":80}},"codigo-luis-456":{"name":"Luis"}}'
 ```
 Sin `ACCESS_CODES`, `APP_TOKEN` funciona como un único usuario sin límites. Valores por defecto: 30 transcripciones, 100 asistente y 100 generador al día (UTC). Los contadores están en memoria y se reinician con el servidor; las respuestas con error (4xx/5xx) no gastan el límite. Al agotarse, responde 429 con un mensaje que la app muestra tal cual.
+
+## CORS (editor web)
+Sin configuración, el navegador no puede llamar al servicio. Para el editor web define `ALLOWED_ORIGINS` con las direcciones permitidas, separadas por comas (`https://mi-editor.onrender.com`). Solo esos sitios reciben las cabeceras CORS.

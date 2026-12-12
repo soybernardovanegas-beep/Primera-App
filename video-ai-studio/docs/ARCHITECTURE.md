@@ -155,3 +155,6 @@ Reporte del usuario con capturas: zoom 362 %, brillo, saturación y temperatura 
 - `Glossary`: reglas «mal=bien» guardadas en preferencias; se aplican tras transcribir.
 - «Probar 10 s desde aquí» (`previewExport`) exporta un tramo con subtítulos, color y efectos, sin música ni voz en off. «Compartir proyecto» guarda las ediciones como .json (sin videos; todavía no se importa).
 - «Podcast en 1 paso»: silencios (sensibilidad 50 %, pausa mínima 0,6 s) + transcripción + estilo podcast.
+
+## Versión web (`web/index.html`)
+Una página sin dependencias: `<video>` + AudioContext para reproducir, `<canvas>` para dibujar (video, color, zoom, subtítulos) y `MediaRecorder` sobre `canvas.captureStream()` + audio para exportar en tiempo real. Subtítulos con IA: el audio de cada tramo de 5 min se renderiza con `OfflineAudioContext` (16 kHz mono, WAV) y se envía al mismo backend (que ahora admite CORS solo para `ALLOWED_ORIGINS`). Probada en Chromium sin pantalla (carga, dividir, 2x, subtítulo, exportación de 10 s con subtítulos verificada con ffprobe); no probada con Gemini real desde la web ni en Safari/Firefox.

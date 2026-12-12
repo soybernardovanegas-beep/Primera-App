@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video AI Studio Web</title>
+<style>
+:root{--bg:#0d0d14;--card:#1a1a24;--line:#2c2c3a;--txt:#f2f2f7;--sub:#9a9ab0;--vio:#8b5cf6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.4 system-ui,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:12px;display:grid;gap:12px}
+@media(min-width:900px){main{grid-template-columns:minmax(300px,420px) 1fr;align-items:start}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;display:grid;gap:8px}
+h1{font-size:20px;margin:8px 12px 0}h2{font-size:15px;margin:0}
+button,select,input,textarea{font:inherit;color:var(--txt);background:#262636;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+button{cursor:pointer}button.pri{background:var(--vio);border-color:var(--vio);font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.small{font-size:12px;color:var(--sub)}
+canvas{width:100%;max-height:62vh;object-fit:contain;background:#000;border-radius:14px}
+input[type=range]{width:100%;padding:0}
+#tl{position:relative;height:62px;background:#12121a;border-radius:10px;overflow:hidden;display:flex;gap:2px;cursor:pointer}
+.clip{height:100%;min-width:3px;background:#4c3a8f;border:2px solid transparent;border-radius:6px;font-size:10px;padding:2px 4px;overflow:hidden;white-space:nowrap}
+.clip:nth-child(even){background:#2f4a8f}.clip.sel{border-color:#fff}
+#ph{position:absolute;top:0;bottom:0;width:2px;background:var(--vio);pointer-events:none}
+.sub{display:grid;grid-template-columns:62px 62px 1fr 30px;gap:4px;align-items:center}
+.sub input{padding:5px 6px;width:100%}
+#subs{max-height:260px;overflow:auto;display:grid;gap:4px}
+.col{display:grid;gap:8px}
+dialog{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:16px;max-width:460px;width:92vw}
+#drop{border:2px dashed var(--line);border-radius:14px;padding:16px;text-align:center;color:var(--sub)}
+#drop.over{border-color:var(--vio)}
+</style>
+</head>
+<body>
+<h1>Video AI Studio · Web</h1>
+<main>
+<div class="col">
+  <div class="card">
+    <canvas id="cv" width="720" height="1280"></canvas>
+    <div class="row">
+      <button id="play" class="pri" disabled>▶</button>
+      <span id="time">0:00.0 / 0:00.0</span>
+      <span style="flex:1"></span>
+      <select id="preset">
+        <option value="720x1280">Vertical 720p</option><option value="1080x1920">Vertical 1080p</option>
+        <option value="1280x720">Horizontal 720p</option><option value="1920x1080">Horizontal 1080p</option><option value="1080x1080">Cuadrado</option>
+      </select>
+    </div>
+    <input id="pos" type="range" min="0" max="1000" value="0" disabled>
+    <div id="tl" title="Toca para ir a ese punto"><div id="ph"></div></div>
+    <div id="drop">Arrastra aquí tus videos o <button id="open">Abrir videos</button><input id="file" type="file" accept="video/*" multiple hidden></div>
+  </div>
+  <div class="card">
+    <h2>Edición</h2>
+    <div class="row">
+      <button id="undo">Deshacer</button><button id="redo">Rehacer</button>
+      <button id="split">Dividir</button><button id="dup">Duplicar</button><button id="del">Eliminar</button>
+    </div>
+    <div class="row">
+      <label class="small">Velocidad
+        <select id="speed"><option>0.5</option><option>0.75</option><option selected>1</option><option>1.2</option><option>1.5</option><option>2</option><option>3</option></select>
+      </label>
+      <button id="speedSel">Este corte</button><button id="speedAll">Todos los cortes</button>
+    </div>
+    <label class="small">Brillo <input id="cb" type="range" min="-40" max="40" value="0"></label>
+    <label class="small">Contraste <input id="cc" type="range" min="-50" max="50" value="0"></label>
+    <label class="small">Saturación <input id="cs" type="range" min="-100" max="100" value="0"></label>
+    <label class="small">Zoom a la imagen <input id="zoom" type="range" min="100" max="300" value="100"></label>
+  </div>
+</div>
+<div class="col">
+  <div class="card">
+    <h2>Subtítulos</h2>
+    <div class="row">
+      <button id="ai" class="pri">Generar con IA</button><button id="cfg">Servicio</button>
+      <button id="srtIn">Importar SRT</button><input id="srtFile" type="file" accept=".srt,text/plain" hidden>
+      <button id="srtOut">Exportar SRT</button><button id="subAdd">Añadir aquí</button>
+      <button id="short">Acortar líneas</button><button id="subClear">Borrar todos</button>
+    </div>
+    <div class="small" id="aiMsg"></div>
+    <div id="subs"></div>
+    <details><summary class="small">Diccionario de correcciones (mal=bien, una por línea)</summary>
+      <textarea id="gloss" rows="3" style="width:100%" placeholder="dropy=Dropi"></textarea>
+      <button id="glossApply">Aplicar a los subtítulos</button>
+    </details>
+  </div>
+  <div class="card">
+    <h2>Forma y tamaño de los subtítulos</h2>
+    <label class="small">Tamaño <span id="sizeV"></span> <input id="size" type="range" min="30" max="130" value="56"></label>
+    <div class="row">
+      <label class="small">Forma <select id="shape"><option value="rect">Rectángulo</option><option value="rounded" selected>Redondeado</option><option value="none">Sin fondo (con sombra)</option></select></label>
+      <label class="small">Letra <select id="font"><option value="moderna">Moderna</option><option value="podcast" selected>Podcast (gruesa)</option><option value="condensada">Condensada</option><option value="elegante">Elegante</option></select></label>
+      <label class="small">Texto <input id="fg" type="color" value="#ffffff"></label>
+      <label class="small">Fondo <input id="bg" type="color" value="#000000"></label>
+      <label class="small">Opacidad <input id="bga" type="range" min="0" max="100" value="70" style="width:90px"></label>
+    </div>
+    <label class="small">Posición vertical <input id="ypos" type="range" min="14" max="85" value="72"></label>
+    <button id="podcast">Estilo podcast</button>
+  </div>
+  <div class="card">
+    <h2>Exportar</h2>
+    <div class="row"><button id="test10">Probar 10 s desde aquí</button><button id="export" class="pri">Exportar video</button><button id="stop" disabled>Cancelar</button></div>
+    <div class="small">El video se graba <b>en tiempo real</b> (un video de 16 min tarda unos 16 min): deja esta pestaña abierta y a la vista. Todo se procesa en tu navegador; los videos no se suben a ningún servidor.</div>
+    <div id="expMsg" class="small"></div>
+  </div>
+</div>
+</main>
+
+<dialog id="dlgCfg">
+  <form method="dialog" class="col">
+    <h2>Servicio de transcripción</h2>
+    <div class="small">Dirección https del servidor y su código. Se guardan solo en este navegador.</div>
+    <input id="cfgUrl" placeholder="https://…onrender.com"><input id="cfgTok" placeholder="Código (APP_TOKEN)" type="password">
+    <div class="row"><button value="ok" class="pri">Guardar</button><button value="x">Cancelar</button></div>
+  </form>
+</dialog>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const F = (n, d = 1) => n.toFixed(d);
+const fmt = s => { s = Math.max(0, s); return Math.floor(s / 60) + ':' + F(s % 60).padStart(4, '0'); };
+const store = { get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+
+// ---------- Estado ----------
+const S = { sources: [], clips: [], subs: [], sel: -1, t: 0, ci: 0, playing: false, w: 720, h: 1280,
+  style: { size: 56, y: 0.72, font: 'podcast', shape: 'rounded', fg: '#ffffff', bg: '#000000', bga: 0.7 },
+  color: { b: 0, c: 0, s: 0 }, zoom: 1 };
+const hist = [], redoS = [];
+const snap = () => JSON.stringify({ clips: S.clips, subs: S.subs, sel: S.sel });
+function push() { hist.push(snap()); if (hist.length > 100) hist.shift(); redoS.length = 0; }
+function restore(j) { const o = JSON.parse(j); S.clips = o.clips; S.subs = o.subs; S.sel = o.sel; afterEdit(); }
+const dur = c => (c.end - c.start) / c.speed;
+const total = () => S.clips.reduce((a, c) => a + dur(c), 0);
+const startOf = i => S.clips.slice(0, i).reduce((a, c) => a + dur(c), 0);
+function locate(t) { let acc = 0; for (let i = 0; i < S.clips.length; i++) { const d = dur(S.clips[i]); if (t < acc + d || i === S.clips.length - 1) return { i, off: Math.min(Math.max(t - acc, 0), d), acc }; acc += d; } return null; }
+
+// ---------- Reproductor (un <video> + audio por AudioContext para poder grabarlo) ----------
+const video = document.createElement('video'); video.playsInline = true; video.preload = 'auto';
+let ac, dest, spk; let curSrc = -1, switching = false, onEnd = null;
+function audioInit() {
+  if (ac) return;
+  ac = new (window.AudioContext || window.webkitAudioContext)();
+  const node = ac.createMediaElementSource(video);
+  dest = ac.createMediaStreamDestination(); spk = ac.createGain();
+  node.connect(spk); spk.connect(ac.destination); node.connect(dest);
+}
+const loadSrc = i => new Promise((res, rej) => {
+  curSrc = i; const done = () => { video.removeEventListener('loadedmetadata', done); res(); };
+  video.addEventListener('loadedmetadata', done); video.onerror = () => rej(new Error('No pude leer el video'));
+  video.src = S.sources[i].url;
+});
+const seeked = () => new Promise(r => { const f = () => { video.removeEventListener('seeked', f); r(); }; video.addEventListener('seeked', f); setTimeout(f, 1500); });
+async function seekTo(t) {
+  const loc = locate(t); if (!loc) return;
+  switching = true;
+  try {
+    const c = S.clips[loc.i]; S.ci = loc.i;
+    if (curSrc !== c.src) await loadSrc(c.src);
+    video.playbackRate = c.speed;
+    video.currentTime = c.start + loc.off * c.speed; await seeked();
+    S.t = loc.acc + loc.off;
+  } finally { switching = false; }
+}
+async function goClip(n) {
+  switching = true;
+  try {
+    const c = S.clips[n]; S.ci = n; S.t = startOf(n);
+    if (curSrc !== c.src) { await loadSrc(c.src); video.currentTime = c.start; await seeked(); }
+    else if (Math.abs(video.currentTime - c.start) > 0.08) { video.currentTime = c.start; await seeked(); }
+    video.playbackRate = c.speed;
+    if (S.playing) await video.play().catch(() => {});
+  } finally { switching = false; }
+}
+async function play() {
+  if (!S.clips.length) return; audioInit(); await ac.resume();
+  if (S.t >= total() - 0.05) await seekTo(0);
+  S.playing = true; video.playbackRate = S.clips[S.ci].speed; await video.play().catch(() => {}); ui();
+}
+function pause() { S.playing = false; video.pause(); ui(); }
+function tick() {
+  if (S.playing && !switching && S.clips.length) {
+    const c = S.clips[S.ci];
+    if (video.currentTime >= c.end - 0.04 || video.ended) {
+      if (S.ci < S.clips.length - 1) goClip(S.ci + 1);
+      else { S.t = total(); pause(); if (onEnd) { const f = onEnd; onEnd = null; f(); } }
+    } else S.t = startOf(S.ci) + (video.currentTime - c.start) / c.speed;
+  }
+  draw(); uiTime(); requestAnimationFrame(tick);
+}
+
+// ---------- Dibujo (el mismo para vista previa y exportación) ----------
+const cv = $('#cv'), ctx = cv.getContext('2d');
+const FONTS = { moderna: '600 {s}px system-ui, "Segoe UI", Roboto, sans-serif', podcast: '900 {s}px "Arial Black", "Segoe UI Black", Roboto, system-ui, sans-serif',
+  condensada: '700 {s}px "Arial Narrow", "Roboto Condensed", sans-serif-condensed, sans-serif', elegante: '700 {s}px Georgia, "Times New Roman", serif' };
+function wrap(c, text, maxW) {
+  const out = [];
+  for (const para of text.split('\n')) { let line = '';
+    for (const w of para.split(/\s+/).filter(Boolean)) { const t = line ? line + ' ' + w : w; if (c.measureText(t).width <= maxW || !line) line = t; else { out.push(line); line = w; } }
+    if (line) out.push(line); }
+  return out;
+}
+function rgba(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; }
+function drawSub(c, w, h, text, st) {
+  if (!text) return;
+  const px = st.size * w / 1080; c.save();
+  c.font = FONTS[st.font].replace('{s}', px); c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+  const lines = wrap(c, text, w * 0.86), lh = px * 1.2, bh = lines.length * lh;
+  const top = Math.min(Math.max(h * st.y - bh / 2, 0), h - bh), pad = px * 0.28;
+  if (st.shape !== 'none' && st.bga > 0) {
+    c.fillStyle = rgba(st.bg, st.bga);
+    lines.forEach((l, i) => { const tw = c.measureText(l).width, x = w / 2 - tw / 2 - pad, y = top + i * lh, ww = tw + 2 * pad;
+      c.beginPath(); if (st.shape === 'rounded') c.roundRect(x, y, ww, lh, px * 0.32); else c.rect(x, y, ww, lh); c.fill(); });
+  } else { c.shadowColor = '#000'; c.shadowBlur = px / 7 + 2; c.shadowOffsetX = c.shadowOffsetY = px / 20; }
+  c.fillStyle = st.fg;
+  lines.forEach((l, i) => c.fillText(l, w / 2, top + i * lh + px * 0.95));
+  c.restore();
+}
+function draw() {
+  const w = S.w, h = S.h;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h);
+  if (video.videoWidth && S.clips.length) {
+    const s = Math.max(w / video.videoWidth, h / video.videoHeight) * S.zoom, dw = video.videoWidth * s, dh = video.videoHeight * s;
+    const { b, c, s: sat } = S.color;
+    ctx.filter = (b || c || sat) ? `brightness(${1 + b / 100}) contrast(${1 + c / 100}) saturate(${1 + sat / 100})` : 'none';
+    ctx.drawImage(video, (w - dw) / 2, (h - dh) / 2, dw, dh); ctx.filter = 'none';
+  }
+  const sub = S.subs.find(x => S.t >= x.start && S.t < x.end);
+  if (sub) drawSub(ctx, w, h, sub.text, S.style);
+}
+
+// ---------- Interfaz ----------
+function ui() {
+  const has = S.clips.length > 0;
+  $('#play').disabled = !has; $('#pos').disabled = !has; $('#play').textContent = S.playing ? '❚❚' : '▶';
+  const tl = $('#tl'); tl.querySelectorAll('.clip').forEach(e => e.remove());
+  const T = total() || 1;
+  S.clips.forEach((c, i) => { const d = document.createElement('div'); d.className = 'clip' + (i === S.sel ? ' sel' : ''); d.style.flex = (dur(c) / T) + ' 0 0';
+    d.textContent = F(dur(c)) + 's' + (c.speed !== 1 ? ' · ' + c.speed + 'x' : ''); d.dataset.i = i; tl.insertBefore(d, $('#ph')); });
+  const subs = $('#subs'); subs.innerHTML = '';
+  S.subs.forEach((x, i) => {
+    const r = document.createElement('div'); r.className = 'sub';
+    r.innerHTML = '<input class="a" value="' + F(x.start) + '"><input class="b" value="' + F(x.end) + '"><input class="t"><button>✕</button>';
+    r.querySelector('.t').value = x.text;
+    r.querySelector('.a').onchange = e => { push(); x.start = parseFloat(e.target.value) || 0; };
+    r.querySelector('.b').onchange = e => { push(); x.end = parseFloat(e.target.value) || 0; };
+    r.querySelector('.t').onchange = e => { push(); x.text = e.target.value; };
+    r.querySelector('.t').onfocus = () => seekTo(x.start);
+    r.querySelector('button').onclick = () => { push(); S.subs.splice(i, 1); ui(); };
+    subs.appendChild(r);
+  });
+  $('#sizeV').textContent = S.style.size + ' px';
+}
+function uiTime() {
+  const T = total();
+  $('#time').textContent = fmt(S.t) + ' / ' + fmt(T);
+  $('#ph').style.left = (T ? S.t / T * 100 : 0) + '%';
+  if (!$('#pos').matches(':active')) $('#pos').value = T ? S.t / T * 1000 : 0;
+}
+function afterEdit() { S.t = Math.min(S.t, total()); if (S.sel >= S.clips.length) S.sel = S.clips.length - 1; ui(); seekTo(S.t); }
+
+// ---------- Cargar videos ----------
+async function addFiles(files) {
+  for (const f of files) {
+    if (!f.type.startsWith('video/')) continue;
+    const url = URL.createObjectURL(f);
+    const meta = await new Promise((res, rej) => { const v = document.createElement('video'); v.preload = 'metadata'; v.onloadedmetadata = () => res(v.duration); v.onerror = () => rej(); v.src = url; }).catch(() => 0);
+    if (!meta) { $('#expMsg').textContent = 'No pude leer ' + f.name + ' (formato no compatible con el navegador).'; continue; }
+    S.sources.push({ file: f, url, name: f.name, dur: meta });
+    push(); S.clips.push({ src: S.sources.length - 1, start: 0, end: meta, speed: 1, name: f.name });
+  }
+  if (S.sel < 0 && S.clips.length) S.sel = 0;
+  ui(); if (S.clips.length) await seekTo(S.t);
+}
+$('#open').onclick = () => $('#file').click();
+$('#file').onchange = e => addFiles([...e.target.files]);
+const drop = $('#drop');
+['dragover', 'dragenter'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => addFiles([...e.dataTransfer.files]));
+
+$('#play').onclick = () => S.playing ? pause() : play();
+document.addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); S.playing ? pause() : play(); } });
+$('#pos').oninput = e => { pause(); seekTo(e.target.value / 1000 * total()); };
+$('#tl').onclick = e => {
+  const r = $('#tl').getBoundingClientRect(), t = (e.clientX - r.left) / r.width * total(); pause();
+  const c = e.target.closest('.clip'); if (c) S.sel = +c.dataset.i; ui(); seekTo(t);
+};
+$('#preset').onchange = e => { [S.w, S.h] = e.target.value.split('x').map(Number); cv.width = S.w; cv.height = S.h; };
+
+// ---------- Edición ----------
+$('#undo').onclick = () => { if (!hist.length) return; redoS.push(snap()); restore(hist.pop()); };
+$('#redo').onclick = () => { if (!redoS.length) return; hist.push(snap()); restore(redoS.pop()); };
+$('#split').onclick = () => {
+  const loc = locate(S.t); if (!loc) return; const c = S.clips[loc.i], cut = c.start + loc.off * c.speed;
+  if (cut - c.start < 0.2 || c.end - cut < 0.2) return;
+  push(); S.clips.splice(loc.i, 1, { ...c, end: cut }, { ...c, start: cut }); S.sel = loc.i + 1; ui();
+};
+$('#del').onclick = () => { if (S.sel < 0) return; push(); const start = startOf(S.sel), d = dur(S.clips[S.sel]);
+  S.clips.splice(S.sel, 1); S.subs = S.subs.filter(x => !(x.start >= start && x.end <= start + d)).map(x => x.start >= start + d ? { ...x, start: x.start - d, end: x.end - d } : x);
+  afterEdit(); };
+$('#dup').onclick = () => { if (S.sel < 0) return; push(); S.clips.splice(S.sel + 1, 0, { ...S.clips[S.sel] }); ui(); };
+function setSpeed(all) {
+  const v = parseFloat($('#speed').value); push();
+  // los subtítulos siguen lo que se dice: se reescalan con el cambio de duración de cada corte
+  const before = S.clips.map(c => dur(c)), starts = S.clips.map((_, i) => startOf(i));
+  (all ? S.clips : [S.clips[S.sel]]).forEach(c => { if (c) c.speed = v; });
+  const map = t => { let i = starts.findIndex((s, k) => t < s + before[k]); if (i < 0) i = starts.length - 1; return startOf(i) + (t - starts[i]) * dur(S.clips[i]) / before[i]; };
+  S.subs = S.subs.map(x => ({ ...x, start: map(x.start), end: map(x.end - 0.0001) }));
+  afterEdit();
+}
+$('#speedSel').onclick = () => S.sel >= 0 && setSpeed(false);
+$('#speedAll').onclick = () => S.clips.length && setSpeed(true);
+$('#cb').oninput = e => S.color.b = +e.target.value; $('#cc').oninput = e => S.color.c = +e.target.value; $('#cs').oninput = e => S.color.s = +e.target.value;
+$('#zoom').oninput = e => S.zoom = e.target.value / 100;
+
+// ---------- Subtítulos ----------
+function parseSrt(t) {
+  const out = [], tm = s => { const m = s.trim().match(/(\d+):(\d+):(\d+)[,.](\d+)/); return m ? (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) + (+m[4].padEnd(3, '0').slice(0, 3)) / 1000 : 0; };
+  for (const b of t.replace(/\r/g, '').split(/\n\n+/)) { const l = b.split('\n').filter(Boolean); const i = l.findIndex(x => x.includes('-->')); if (i < 0) continue;
+    const [a, z] = l[i].split('-->'); const text = l.slice(i + 1).join('\n'); if (text) out.push({ start: tm(a), end: tm(z), text }); }
+  return out;
+}
+const srtTime = s => { const ms = Math.round(s * 1000), p = (n, d = 2) => String(n).padStart(d, '0'); return `${p(ms / 3600000 | 0)}:${p(ms / 60000 % 60 | 0)}:${p(ms / 1000 % 60 | 0)},${p(ms % 1000, 3)}`; };
+$('#srtIn').onclick = () => $('#srtFile').click();
+$('#srtFile').onchange = async e => { const f = e.target.files[0]; if (!f) return; const c = parseSrt(await f.text());
+  if (!c.length) { $('#aiMsg').textContent = 'No encontré subtítulos válidos en ese archivo.'; return; } push(); S.subs = c; ui(); $('#aiMsg').textContent = c.length + ' subtítulos importados.'; };
+function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+$('#srtOut').onclick = () => { if (!S.subs.length) return; download(new Blob([S.subs.map((x, i) => `${i + 1}\n${srtTime(x.start)} --> ${srtTime(x.end)}\n${x.text}\n`).join('\n')], { type: 'text/plain' }), 'subtitulos.srt'); };
+$('#subAdd').onclick = () => { push(); S.subs.push({ start: S.t, end: Math.min(S.t + 2.5, total()), text: 'Texto' }); S.subs.sort((a, b) => a.start - b.start); ui(); };
+$('#subClear').onclick = () => { push(); S.subs = []; ui(); };
+function splitCue(c, maxChars = 22) {
+  const words = c.text.trim().split(/\s+/).filter(Boolean); if (!words.length || c.end <= c.start) return [];
+  const groups = [[]]; let len = 0;
+  for (const w of words) { if (len + w.length + 1 > maxChars * 2 && groups[groups.length - 1].length) { groups.push([]); len = 0; } groups[groups.length - 1].push(w); len += w.length + 1; }
+  const tc = groups.reduce((a, g) => a + g.join(' ').length, 0); let cur = c.start;
+  return groups.map((g, i) => { const s = g.join(' '), d = i === groups.length - 1 ? c.end - cur : (c.end - c.start) * s.length / tc; const o = { start: cur, end: cur + d, text: s }; cur += d; return o; });
+}
+$('#short').onclick = () => { push(); S.subs = S.subs.flatMap(c => (c.end - c.start > 5 || c.text.length > 44) ? splitCue(c) : [c]); ui(); };
+function glossRules() { return $('#gloss').value.split('\n').map(l => { const i = l.indexOf('='); return i > 0 ? [l.slice(0, i).trim(), l.slice(i + 1).trim()] : null; }).filter(r => r && r[0] && r[1]); }
+const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function applyGloss(text) { return glossRules().reduce((t, [a, b]) => t.replace(new RegExp('(?<![\\p{L}\\p{N}])' + esc(a) + '(?![\\p{L}\\p{N}])', 'giu'), () => b), text); }
+$('#gloss').value = store.get('gloss'); $('#gloss').onchange = () => store.set('gloss', $('#gloss').value);
+$('#glossApply').onclick = () => { push(); S.subs = S.subs.map(x => ({ ...x, text: applyGloss(x.text) })); ui(); };
+
+// Estilo
+const bindStyle = (id, key, conv = v => v) => $(id).oninput = e => { S.style[key] = conv(e.target.value); ui(); };
+bindStyle('#size', 'size', Number); bindStyle('#shape', 'shape'); bindStyle('#font', 'font'); bindStyle('#fg', 'fg'); bindStyle('#bg', 'bg');
+bindStyle('#bga', 'bga', v => v / 100); bindStyle('#ypos', 'y', v => v / 100);
+$('#podcast').onclick = () => { Object.assign(S.style, { size: 56, y: .72, font: 'podcast', shape: 'rounded', fg: '#ffffff', bg: '#000000', bga: .7 });
+  $('#size').value = 56; $('#ypos').value = 72; $('#font').value = 'podcast'; $('#shape').value = 'rounded'; $('#fg').value = '#ffffff'; $('#bg').value = '#000000'; $('#bga').value = 70; ui(); };
+
+// IA (servidor propio: ver docs/SERVIDOR.md)
+$('#cfg').onclick = () => { $('#cfgUrl').value = store.get('tUrl'); $('#cfgTok').value = store.get('tTok'); $('#dlgCfg').showModal(); };
+$('#dlgCfg').addEventListener('close', () => { if ($('#dlgCfg').returnValue === 'ok') { store.set('tUrl', $('#cfgUrl').value.trim().replace(/\/$/, '')); store.set('tTok', $('#cfgTok').value.trim()); } });
+function wav16(f32, rate) {
+  const b = new ArrayBuffer(44 + f32.length * 2), v = new DataView(b), w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + f32.length * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, f32.length * 2, true);
+  for (let i = 0; i < f32.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, f32[i])) * 32767, true);
+  return new Blob([b], { type: 'audio/wav' });
+}
+const CHUNK = 300, RATE = 16000;
+$('#ai').onclick = async () => {
+  const msg = $('#aiMsg'), url = store.get('tUrl'), tok = store.get('tTok');
+  if (!S.clips.length) { msg.textContent = 'Abre un video primero.'; return; }
+  if (!url || !tok) { $('#cfg').click(); return; }
+  if (!url.startsWith('https://')) { msg.textContent = 'La dirección debe empezar con https://'; return; }
+  if (!confirm('Para generar subtítulos, el AUDIO (no el video) se enviará a tu servicio de transcripción en internet:\n' + url + '\n\nSi el video tiene datos privados, no continúes. ¿Enviar?')) return;
+  try {
+    const T = total(), parts = Math.ceil(T / CHUNK), bufs = {}, all = [];
+    for (let k = 0; k < parts; k++) {
+      const a0 = k * CHUNK, a1 = Math.min(T, a0 + CHUNK); msg.textContent = `Preparando audio (parte ${k + 1} de ${parts})…`;
+      const off = new OfflineAudioContext(1, Math.ceil((a1 - a0) * RATE), RATE);
+      let acc = 0;
+      for (const c of S.clips) {
+        const d = dur(c), s = acc, e = acc + d; acc = e; const a = Math.max(s, a0), b = Math.min(e, a1); if (b - a < 0.01) continue;
+        if (!bufs[c.src]) { const tmp = new AudioContext({ sampleRate: RATE }); bufs[c.src] = await tmp.decodeAudioData(await S.sources[c.src].file.arrayBuffer()); tmp.close(); }
+        const n = off.createBufferSource(); n.buffer = bufs[c.src]; n.playbackRate.value = c.speed; n.connect(off.destination);
+        n.start(a - a0, c.start + (a - s) * c.speed, (b - a) * c.speed);
+      }
+      const rendered = await off.startRendering(); msg.textContent = `Transcribiendo (parte ${k + 1} de ${parts})…`;
+      const r = await fetch(`${url}/transcribe?lang=auto&durationMs=${Math.round((a1 - a0) * 1000)}`, { method: 'POST', headers: { 'content-type': 'audio/wav', 'x-app-token': tok }, body: wav16(rendered.getChannelData(0), RATE) });
+      const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('El servicio respondió ' + r.status));
+      j.cues.forEach(c => all.push({ start: c.startMs / 1000 + a0, end: c.endMs / 1000 + a0, text: applyGloss(c.text) }));
+    }
+    if (!all.length) throw new Error('No se detectó voz para transcribir.');
+    push(); S.subs = all.flatMap(c => (c.end - c.start > 5 || c.text.length > 44) ? splitCue(c) : [c]); ui();
+    msg.textContent = S.subs.length + ' subtítulos generados. Revísalos: la transcripción automática puede equivocarse.';
+  } catch (e) { msg.textContent = 'No pude generar los subtítulos: ' + (e.message || e) + (e instanceof TypeError ? ' (¿el servidor permite este sitio? ver docs/SERVIDOR.md)' : ''); }
+};
+
+// ---------- Exportar (graba el lienzo + el audio en tiempo real) ----------
+let recorder = null;
+function pickMime() { return ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m)) || ''; }
+async function record(from, to, label, name) {
+  if (!S.clips.length) return;
+  audioInit(); await ac.resume(); pause(); spk.gain.value = 0;
+  const mime = pickMime(), stream = cv.captureStream(30); dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+  const chunks = []; recorder = new MediaRecorder(stream, { mimeType: mime || undefined, videoBitsPerSecond: S.w >= 1080 ? 8e6 : 5e6 });
+  recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+  const msg = $('#expMsg'); $('#export').disabled = $('#test10').disabled = true; $('#stop').disabled = false;
+  await seekTo(from);
+  const finished = new Promise(r => { recorder.onstop = r; });
+  const t0 = performance.now();
+  const prog = setInterval(() => { msg.textContent = `${label}… ${fmt(S.t - from)} de ${fmt(to - from)}`; if (S.t >= to - 0.05 && S.playing) { clearInterval(prog); stopRec(); } }, 250);
+  onEnd = () => { clearInterval(prog); stopRec(); };
+  recorder.start(1000); await play(); await finished; clearInterval(prog); onEnd = null; pause(); spk.gain.value = 1;
+  $('#export').disabled = $('#test10').disabled = false; $('#stop').disabled = true;
+  const blob = new Blob(chunks, { type: (mime || 'video/webm').split(';')[0] }), ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
+  // comprobar la duración real del archivo
+  const real = await new Promise(r => { const v = document.createElement('video'); v.preload = 'metadata'; v.onloadedmetadata = () => r(v.duration); v.onerror = () => r(NaN); v.src = URL.createObjectURL(blob); });
+  const want = to - from;
+  msg.textContent = (isFinite(real) && Math.abs(real - want) > Math.max(2, want * 0.02) ? `Listo, pero el archivo dura ${fmt(real)} y se esperaba ${fmt(want)}. ` : `Listo (${fmt(isFinite(real) ? real : want)}). `) + `Formato ${ext.toUpperCase()}, ${(blob.size / 1048576).toFixed(1)} MB.`;
+  download(blob, `${name}.${ext}`); window.__lastExport = { size: blob.size, type: blob.type, real };
+}
+function stopRec() { if (recorder && recorder.state !== 'inactive') recorder.stop(); }
+$('#export').onclick = () => record(0, total(), 'Exportando', 'video_editado');
+$('#test10').onclick = () => record(S.t, Math.min(total(), S.t + 10), 'Probando', 'prueba_10s');
+$('#stop').onclick = () => { onEnd = null; stopRec(); };
+
+ui(); requestAnimationFrame(tick);
+window.__S = S; // para pruebas
+</script>
+</body>
+</html>
