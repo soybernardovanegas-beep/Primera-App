@@ -338,7 +338,7 @@ paper.addEventListener('keydown', e => {
 });
 paper.addEventListener('click', e => {
   const mk = e.target.closest('.mk'); const r = e.target.closest('.row');
-  if (mk && r) { const b = findB(r.dataset.id); if (b.t === 'todo') { toggleDone(b); } else focusRow(b.id); }
+  if (mk && r) { const b = findB(r.dataset.id); if (b.t !== 'text') { toggleDone(b); } else focusRow(b.id); }
   else if (e.target === paper) { // toque en zona vacía: ir al final
     const bl = blocksOf(ed.key); const last = bl[bl.length - 1];
     if (last.x.trim() || last.t !== 'text') { const nb = newBlock(); bl.push(nb); paper.insertAdjacentHTML('beforeend', rowHTML(nb)); focusRow(nb.id); } else focusRow(last.id);

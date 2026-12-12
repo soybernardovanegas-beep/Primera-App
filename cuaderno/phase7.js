@@ -69,7 +69,7 @@ function dueList() { const out = []; Object.keys(db.days).forEach(k => db.days[k
 
 /* ---------- 8. color / nombre de etiqueta en Hoy (y widget) ---------- */
 itemRow = function (k, b, extra = '') {
-  const lb = labelOf(b.lb); const isTodo = b.t === 'todo';
+  const lb = labelOf(b.lb); const isTodo = b.t !== 'text';
   const bits = [extra, b.due && !b.d ? `<span style="color:${dueDiff(b.due) <= 0 ? '#d33' : 'inherit'}">⏳ ${esc(dueTxt(b))}</span>` : '', b.fm ? `🍅 ${b.fm} min` : '', lb ? `<span style="color:${lb.c};font-weight:600">● ${esc(lb.n)}</span>` : ''].filter(Boolean);
   return `<div class="pit ${b.d ? 'dn' : ''}" style="${lb ? `border-left-color:${lb.c}` : ''}">${isTodo ? `<button class="pck ${b.d ? 'on' : ''}" data-tg="${esc(b.id)}" data-k="${k}"></button>` : '<span style="width:24px;text-align:center;flex:none;color:var(--mute)">' + (b.t === 'bullet' ? '◆' : b.t === 'event' ? '🕒' : '·') + '</span>'}
     <span class="ptx" data-open="${k}">${b.pr ? `<b class="pri p${b.pr}">${PRI[b.pr]}</b> ` : ''}${b.tm ? `<b>${esc(b.tm)}</b> ` : ''}${esc(b.x)}${bits.length ? `<small>${bits.join(' · ')}</small>` : ''}</span></div>`;
@@ -199,11 +199,11 @@ window.suggestedBed = () => {
 
 /* ---------- widget de la pantalla de inicio: lista con checks ---------- */
 window.widgetItems = () => {
-  const k = todayStr(); const all = allItems(k); const open = all.filter(b => !(b.t === 'todo' && b.d)), done = all.filter(b => b.t === 'todo' && b.d);
+  const k = todayStr(); const all = allItems(k); const open = all.filter(b => !(b.t !== 'text' && b.d)), done = all.filter(b => b.t !== 'text' && b.d);
   const manual = open.filter(b => b.tm && !b.rt).sort((a, c) => a.tm.localeCompare(c.tm));
   const rest = open.filter(b => !(b.tm && !b.rt)).map((b, i) => ({ b, i })).sort((a, c) => (a.b.tm ? 0 : 1) - (c.b.tm ? 0 : 1) || (a.b.tm || '').localeCompare(c.b.tm || '') || ((c.b.pr || 0) - (a.b.pr || 0)) || a.i - c.i).map(x => x.b);
   const urgent = rest.filter(b => !b.tm && ((b.due && dueDiff(b.due) <= 1) || b.pr >= 2)), others = rest.filter(b => !urgent.includes(b));
-  const it = (b, bold) => { const lb = labelOf(b.lb); return { id: b.id, k, t: b.t, d: !!b.d, b: !!bold, s: (b.pr ? PRI[b.pr] + ' ' : '') + (b.tm ? b.tm + ' ' : '') + b.x.replace(/\n+/g, ' ') + (b.due && !b.d ? ' ⏳' + dueTxt(b) : ''), c: lb ? lb.c : '', ln: lb ? lb.n : '' }; };
+  const it = (b, bold) => { const lb = labelOf(b.lb); return { id: b.id, k, t: b.t === 'text' ? 'text' : 'todo', d: !!b.d, b: !!bold, s: (b.pr ? PRI[b.pr] + ' ' : '') + (b.tm ? b.tm + ' ' : '') + b.x.replace(/\n+/g, ' ') + (b.due && !b.d ? ' ⏳' + dueTxt(b) : ''), c: lb ? lb.c : '', ln: lb ? lb.n : '' }; };
   return [...manual.map(b => it(b, true)), ...urgent.map(b => it(b, false)), ...others.map(b => it(b, false)), ...done.map(b => it(b, false))].slice(0, 40);
 };
 window.applyWidgetActions = list => {
@@ -296,4 +296,13 @@ Object.assign(I18N.en, { backNow: 'Back to current week' });
   const _rw = renderWeek;
   renderWeek = function () { _rw(); bt.hidden = !away(); bt.setAttribute('aria-label', t('backNow')); bt.title = t('backNow'); };
   renderWeek();
+}
+
+/* ---------- popovers que no se salen de la pantalla (con teclado abierto) ---------- */
+{
+  const _op = openPop;
+  openPop = function (kind, html) {
+    const r = _op(kind, html); if (r) { const p = $('#pop'); const vh = (window.visualViewport && visualViewport.height) || innerHeight; p.style.maxHeight = Math.max(180, vh - 190) + 'px'; p.style.overflowY = 'auto'; p.scrollTop = 0; }
+    return r;
+  };
 }
