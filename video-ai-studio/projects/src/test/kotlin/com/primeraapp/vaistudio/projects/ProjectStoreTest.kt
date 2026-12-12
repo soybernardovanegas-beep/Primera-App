@@ -108,4 +108,20 @@ class ProjectStoreTest {
         val l = store.load("z")!!.timeline
         assertEquals(r, l); assertEquals(1f, l.clips[1].zoom)
     }
+
+    @Test fun damagedMainFileOpensTheBackup() {
+        store.save("b1", "Mi video", sample(), null)
+        store.save("b1", "Mi video", sample().copy(texts = emptyList()), null) // la segunda guarda la primera como copia
+        File(dir, "b1.json").writeText("{ esto no es json")                    // el archivo principal queda dañado
+        val l = store.load("b1")!!
+        assertTrue(l.fromBackup); assertEquals(2, l.timeline.clips.size)
+        assertTrue(store.list().any { it.id == "b1" })                            // y el proyecto sigue en la lista
+        store.delete("b1")
+        assertNull(store.load("b1")); assertFalse(File(dir, "b1.json.bak").exists())
+    }
+
+    @Test fun healthyProjectIsNotMarkedAsBackup() {
+        store.save("h1", "ok", sample(), null)
+        assertFalse(store.load("h1")!!.fromBackup)
+    }
 }

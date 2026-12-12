@@ -43,6 +43,7 @@ import com.primeraapp.vaistudio.core.History
 import com.primeraapp.vaistudio.core.Timeline
 import com.primeraapp.vaistudio.core.TimelineClip
 import com.primeraapp.vaistudio.core.TimelineOps
+import com.primeraapp.vaistudio.core.ViewMath
 import com.primeraapp.vaistudio.media.MediaImporter
 import com.primeraapp.vaistudio.video.ExportPreset
 import com.primeraapp.vaistudio.video.TimelineExporter
@@ -142,7 +143,14 @@ data class EditorState(
     val verbatim: Boolean = false,                    // transcripción literal (conserva muletillas)
     val batchResults: List<ResultFile> = emptyList(), // reels exportados de una vez
     val teamUsage: String? = null,
+    val savedTimeline: Timeline? = null,              // lo último que quedó escrito en disco (para el indicador de guardado)
+    val savedAtMs: Long? = null,
+    val saveError: String? = null,
+    val duplicateImports: List<TimelineClip> = emptyList(), // videos que ya estaban en el proyecto: esperan tu decisión
+    val exportReview: List<com.primeraapp.vaistudio.core.ReviewIssue>? = null, // avisos antes de exportar
 ) {
+    /** Hay cambios que todavía no se escribieron en disco. */
+    val unsaved get() = projectId != null && savedTimeline != timeline
     val timeline get() = history.present
     val selected: TimelineClip? get() = timeline.clips.firstOrNull { it.id == selectedClipId }
 }
@@ -178,12 +186,24 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             @OptIn(FlowPreview::class)
             _state.map { Triple(it.projectId, it.timeline, it.preset.label) }
                 .distinctUntilChanged().debounce(800).collect { (id, t, preset) ->
-                    if (id != null) withContext(Dispatchers.IO) {
-                        runCatching { store.save(id, _state.value.projectName.ifBlank { "Proyecto" }, t, preset) }
+                    if (id != null) {
+                        val err = withContext(Dispatchers.IO) {
+                            runCatching { store.save(id, _state.value.projectName.ifBlank { "Proyecto" }, t, preset) }.exceptionOrNull()
+                        }
+                        _state.update { if (it.projectId != id) it else if (err == null) it.copy(savedTimeline = t, savedAtMs = System.currentTimeMillis(), saveError = null) else it.copy(saveError = err.message ?: "error al guardar") }
                     }
                     refreshProjects()
                 }
         }
+    }
+
+    /** Escribe ya lo pendiente (se llama al salir de la app, para no perder lo de los últimos instantes). */
+    fun saveNow() {
+        val s = _state.value
+        val id = s.projectId ?: return
+        if (!s.unsaved) return
+        runCatching { store.save(id, s.projectName.ifBlank { "Proyecto" }, s.timeline, s.preset.label) }
+            .onSuccess { _state.update { st -> if (st.projectId == id) st.copy(savedTimeline = s.timeline, savedAtMs = System.currentTimeMillis(), saveError = null) else st } }
     }
 
     // ---------- Proyectos ----------
@@ -211,6 +231,8 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                 history = History(p.timeline), selectedClipId = p.timeline.clips.firstOrNull()?.id, playheadMs = 0,
                 seekNonce = it.seekNonce + 1, projectId = id, projectName = p.meta.name, result = null,
                 preset = ExportPreset.all.firstOrNull { x -> x.label == p.presetKey } ?: it.preset,
+                savedTimeline = p.timeline, savedAtMs = p.meta.updatedAt, saveError = null,
+                message = if (p.fromBackup) "El archivo del proyecto estaba dañado: abrí la copia de seguridad (puede faltar lo último que hiciste)." else it.message,
             )
         }
     }
@@ -257,8 +279,14 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                         val clip = TimelineClip(
                             assetId = a.id, uri = a.uri, name = a.displayName, sourceDurationMs = a.durationMs,
                         )
-                        edit { TimelineOps.add(it, clip) }
-                        _state.update { s -> if (s.selectedClipId == null) s.copy(selectedClipId = clip.id) else s }
+                        val st = _state.value
+                        val repeated = TimelineOps.hasSource(st.timeline, a.uri, a.displayName, a.durationMs) ||
+                            st.duplicateImports.any { it.uri == a.uri || (it.name == a.displayName && it.sourceDurationMs == a.durationMs) }
+                        if (repeated) _state.update { it.copy(duplicateImports = it.duplicateImports + clip) }
+                        else {
+                            edit("Agregar video") { TimelineOps.add(it, clip) }
+                            _state.update { s -> if (s.selectedClipId == null) s.copy(selectedClipId = clip.id) else s }
+                        }
                     }
                     .onFailure { e -> _state.update { it.copy(message = e.message ?: "No se pudo importar el video") } }
             }
@@ -266,20 +294,28 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Respuesta al aviso de video repetido: agregarlo otra vez o descartarlo. */
+    fun resolveDuplicateImports(add: Boolean) {
+        val pending = _state.value.duplicateImports
+        _state.update { it.copy(duplicateImports = emptyList()) }
+        if (add) pending.forEach { c -> edit("Agregar video repetido") { TimelineOps.add(it, c) } }
+        else showMessage("No agregué ${pending.size} video(s) que ya estaban en el proyecto.")
+    }
+
     // ---------- Edición ----------
-    private fun edit(f: (Timeline) -> Timeline) = _state.update { s ->
+    private fun edit(label: String = "", f: (Timeline) -> Timeline) = _state.update { s ->
         val old = s.history.present
         var new = f(old)
         // los subtítulos siguen a lo que se dice cuando se corta, borra, mueve, recorta o cambia la velocidad
         if (old.subtitles.isNotEmpty() && new.subtitles == old.subtitles && SubtitleRetime.clipsChanged(old, new))
             new = new.copy(subtitles = SubtitleRetime.retime(old, new))
-        val h = s.history.push(new)
+        val h = s.history.push(new, label)
         s.copy(history = h, result = if (h === s.history) s.result else null)
     }
 
-    private fun withSelected(f: (Timeline, String) -> Timeline) {
+    private fun withSelected(label: String = "", f: (Timeline, String) -> Timeline) {
         val id = _state.value.selectedClipId ?: return
-        edit { f(it, id) }
+        edit(label) { f(it, id) }
     }
 
     fun select(id: String) = _state.update { it.copy(selectedClipId = id) }
@@ -296,13 +332,13 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         s.copy(playheadMs = ms, selectedClipId = loc?.clip?.id ?: s.selectedClipId)
     }
 
-    fun split() { val p = _state.value.playheadMs; edit { TimelineOps.splitAt(it, p) } }
-    fun duplicate() = withSelected { t, id -> TimelineOps.duplicate(t, id) }
+    fun split() { val p = _state.value.playheadMs; edit("Dividir") { TimelineOps.splitAt(it, p) } }
+    fun duplicate() = withSelected("Duplicar clip") { t, id -> TimelineOps.duplicate(t, id) }
     fun remove() {
         val s = _state.value
         val id = s.selectedClipId ?: return
         val idx = s.timeline.clips.indexOfFirst { it.id == id }
-        edit { TimelineOps.remove(it, id) }
+        edit("Eliminar clip") { TimelineOps.remove(it, id) }
         _state.update { st ->
             val c = st.timeline.clips
             st.copy(selectedClipId = c.getOrNull(idx.coerceAtMost(c.lastIndex))?.id,
@@ -313,21 +349,46 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         val s = _state.value
         val id = s.selectedClipId ?: return
         val i = s.timeline.clips.indexOfFirst { it.id == id }
-        if (i >= 0) edit { TimelineOps.move(it, id, i + delta) }
+        if (i >= 0) edit("Mover clip") { TimelineOps.move(it, id, i + delta) }
     }
-    fun setSpeed(v: Float) = withSelected { t, id -> TimelineOps.setSpeed(t, id, v) }
-    fun setSpeedAll(v: Float) = edit { TimelineOps.setSpeedAll(it, v) }
-    fun setVolume(v: Float) = withSelected { t, id -> TimelineOps.setVolume(t, id, v) }
-    fun toggleMute() { val c = _state.value.selected ?: return; withSelected { t, id -> TimelineOps.setMuted(t, id, !c.muted) } }
-    fun trim(startMs: Long, endMs: Long) = withSelected { t, id -> TimelineOps.trim(t, id, startMs, endMs) }
+    /** Soltar un clip tras arrastrarlo [deltaMs] en la línea de tiempo: lo coloca donde cae y lo deja seleccionado. */
+    fun dropClip(id: String, deltaMs: Long) {
+        val t = _state.value.timeline
+        val from = t.clips.indexOfFirst { it.id == id }
+        if (from < 0) return
+        val to = TimelineOps.indexForDrop(t, id, deltaMs)
+        if (to != from) edit("Reordenar clip") { TimelineOps.move(it, id, to) }
+        _state.update { s -> s.copy(selectedClipId = id, playheadMs = s.timeline.startOf(s.timeline.clips.indexOfFirst { it.id == id }.coerceAtLeast(0)), seekNonce = s.seekNonce + 1) }
+    }
+
+    /** «Ver todo»: ajusta el zoom para que quepa el video entero y centra el cabezal. */
+    fun fitAll(widthDp: Float) = _state.update { s ->
+        val total = s.timeline.totalMs
+        s.copy(dpPerSecond = ViewMath.fitDp(widthDp, total), playheadMs = total / 2, seekNonce = s.seekNonce + 1)
+    }
+
+    /** Vuelve (o avanza) a un punto del historial; [offset] viene de [com.primeraapp.vaistudio.core.HistoryEntry]. */
+    fun jumpHistory(offset: Int) = _state.update { s ->
+        val h = s.history.jump(offset)
+        val t = h.present
+        s.copy(history = h, seekNonce = s.seekNonce + 1, result = null,
+            selectedClipId = if (t.clips.any { it.id == s.selectedClipId }) s.selectedClipId else t.clips.firstOrNull()?.id,
+            playheadMs = s.playheadMs.coerceAtMost(t.totalMs))
+    }
+
+    fun setSpeed(v: Float) = withSelected("Velocidad") { t, id -> TimelineOps.setSpeed(t, id, v) }
+    fun setSpeedAll(v: Float) = edit("Velocidad a todos") { TimelineOps.setSpeedAll(it, v) }
+    fun setVolume(v: Float) = withSelected("Volumen") { t, id -> TimelineOps.setVolume(t, id, v) }
+    fun toggleMute() { val c = _state.value.selected ?: return; withSelected("Silenciar / sonido") { t, id -> TimelineOps.setMuted(t, id, !c.muted) } }
+    fun trim(startMs: Long, endMs: Long) = withSelected("Recortar") { t, id -> TimelineOps.trim(t, id, startMs, endMs) }
     fun undo() = _state.update { it.copy(history = it.history.undo(), seekNonce = it.seekNonce + 1) }
     fun redo() = _state.update { it.copy(history = it.history.redo(), seekNonce = it.seekNonce + 1) }
     fun setZoom(dp: Float) = _state.update { it.copy(dpPerSecond = dp) }
     fun setPreset(p: ExportPreset) = _state.update { it.copy(preset = p) }
     fun showMessage(m: String) = _state.update { it.copy(message = m) }
     fun dismissMessage() = _state.update { it.copy(message = null) }
-    fun setOverrideVolume(v: Float) = edit { TimelineOps.setOverrideVolume(it, v) }
-    fun removeOverride() = edit { TimelineOps.setAudioOverride(it, null) }
+    fun setOverrideVolume(v: Float) = edit("Volumen del audio") { TimelineOps.setOverrideVolume(it, v) }
+    fun removeOverride() = edit("Quitar audio") { TimelineOps.setAudioOverride(it, null) }
 
     // ---------- Tareas largas ----------
     fun cancelTask() {
@@ -422,8 +483,18 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun exportVideo() {
+    /** Cierra el aviso de revisión; con [export] = true exporta de todos modos. */
+    fun resolveExportReview(export: Boolean) {
+        _state.update { it.copy(exportReview = null) }
+        if (export) exportVideo(reviewed = true)
+    }
+
+    fun exportVideo(reviewed: Boolean = false) {
         if (!requireClips()) return
+        if (!reviewed) {
+            val issues = com.primeraapp.vaistudio.core.ExportCheck.review(_state.value.timeline)
+            if (com.primeraapp.vaistudio.core.ExportCheck.hasWarnings(issues)) { _state.update { it.copy(exportReview = issues) }; return }
+        }
         val s = _state.value
         val need = s.preset.estimateBytes(s.timeline.totalMs)
         if (freeBytes() < need * 2) {
@@ -486,7 +557,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                     isCancelled = { !job!!.isActive }, onProgress = { p -> _state.update { it.copy(busy = it.busy?.copy(progress = p)) } })
             }
             m4a.delete()
-            edit { TimelineOps.setAudioOverride(it, AudioOverride(Uri.fromFile(out).toString(), "Audio limpio", report.durationMs)) }
+            edit("Limpiar audio") { TimelineOps.setAudioOverride(it, AudioOverride(Uri.fromFile(out).toString(), "Audio limpio", report.durationMs)) }
             _state.update { it.copy(message = "Audio limpio aplicado (ganancia ${"%+.1f".format(report.gainDb)} dB). Dale play para escucharlo.") }
         }
     }
@@ -505,7 +576,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             }
             if (dur == null) { file.delete(); error("No pude leer ese archivo de audio.") }
             val total = _state.value.timeline.totalMs
-            edit { TimelineOps.setAudioOverride(it, AudioOverride(Uri.fromFile(file).toString(), name, dur)) }
+            edit("Audio externo") { TimelineOps.setAudioOverride(it, AudioOverride(Uri.fromFile(file).toString(), name, dur)) }
             val diff = (dur - total) / 1000.0
             _state.update {
                 it.copy(message = if (kotlin.math.abs(diff) > 1.0)
@@ -516,14 +587,14 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- Texto ----------
-    fun addText(o: TextOverlay) = edit { TimelineOps.addText(it, o) }
-    fun updateText(o: TextOverlay) = edit { TimelineOps.updateText(it, o) }
-    fun removeText(id: String) = edit { TimelineOps.removeText(it, id) }
+    fun addText(o: TextOverlay) = edit("Agregar texto") { TimelineOps.addText(it, o) }
+    fun updateText(o: TextOverlay) = edit("Editar texto") { TimelineOps.updateText(it, o) }
+    fun removeText(id: String) = edit("Quitar texto") { TimelineOps.removeText(it, id) }
 
     // ---------- Pistas de audio ----------
-    fun removeTrack(id: String) = edit { TimelineOps.removeTrack(it, id) }
-    fun setTrackVolume(id: String, v: Float) = edit { TimelineOps.setTrackVolume(it, id, v) }
-    fun setTrackStart(id: String, ms: Long) = edit { TimelineOps.setTrackStart(it, id, ms) }
+    fun removeTrack(id: String) = edit("Quitar música o voz") { TimelineOps.removeTrack(it, id) }
+    fun setTrackVolume(id: String, v: Float) = edit("Volumen de música o voz") { TimelineOps.setTrackVolume(it, id, v) }
+    fun setTrackStart(id: String, ms: Long) = edit("Mover música o voz") { TimelineOps.setTrackStart(it, id, ms) }
 
     fun addMusic(uri: Uri, name: String) {
         runTask {
@@ -532,7 +603,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             val dur = withContext(Dispatchers.IO) { durationOf(file) }
             if (dur == null) { file.delete(); error("No pude leer ese archivo de audio.") }
             ensureProject()
-            edit { TimelineOps.addTrack(it, AudioTrack(kind = TrackKind.MUSIC, uri = Uri.fromFile(file).toString(), name = name, durationMs = dur, volume = 0.4f)) }
+            edit("Agregar música") { TimelineOps.addTrack(it, AudioTrack(kind = TrackKind.MUSIC, uri = Uri.fromFile(file).toString(), name = name, durationMs = dur, volume = 0.4f)) }
         }
     }
 
@@ -582,7 +653,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(message = "La grabación quedó vacía. Intenta de nuevo.") }
             return
         }
-        edit { TimelineOps.addTrack(it, AudioTrack(kind = TrackKind.VOICE, uri = Uri.fromFile(f).toString(), name = "Voz en off", durationMs = dur, startMs = recordStartMs)) }
+        edit("Voz en off") { TimelineOps.addTrack(it, AudioTrack(kind = TrackKind.VOICE, uri = Uri.fromFile(f).toString(), name = "Voz en off", durationMs = dur, startMs = recordStartMs)) }
     }
 
     override fun onCleared() {
@@ -630,7 +701,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private fun applyKeepRanges(plan: SilencePlan) =
-        edit { t0 -> plan.keepByClip.entries.fold(t0) { t, (id, keep) -> TimelineOps.keepRanges(t, id, keep) } }
+        edit("Quitar silencios") { t0 -> plan.keepByClip.entries.fold(t0) { t, (id, keep) -> TimelineOps.keepRanges(t, id, keep) } }
 
     fun applySilencePlan() {
         val plan = _state.value.silencePlan ?: return
@@ -657,14 +728,14 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         if (!requireClips()) return
         runTask {
             val cues = Glossary.applyAll(transcribeToCues(lang), Glossary.parse(_state.value.glossary))
-            edit { t -> TimelineOps.setSubtitles(t, cues).let { r -> if (t.subtitleStyle.isLegacyDefault) r.copy(subtitleStyle = SubtitleStyle()) else r } }
+            edit("Subtítulos") { t -> TimelineOps.setSubtitles(t, cues).let { r -> if (t.subtitleStyle.isLegacyDefault) r.copy(subtitleStyle = SubtitleStyle()) else r } }
             _state.update { it.copy(message = "${cues.size} subtítulos generados. Revísalos: la transcripción automática puede equivocarse.") }
         }
     }
 
     /** Parte los subtítulos largos en bloques de máximo 2 líneas (~44 letras) repartiendo su tiempo. */
     fun shortenSubtitles() {
-        edit { t -> TimelineOps.setSubtitles(t, t.subtitles.flatMap { c ->
+        edit("Acortar subtítulos") { t -> TimelineOps.setSubtitles(t, t.subtitles.flatMap { c ->
             if (c.endMs - c.startMs > 5_000 || c.text.length > 44) SubtitleSplitter.split(c.text, c.startMs, c.endMs, maxChars = 22) else listOf(c)
         }) }
         showMessage("Subtítulos acortados a 2 líneas como máximo.")
@@ -674,7 +745,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     fun applyGlossary() {
         val rules = Glossary.parse(_state.value.glossary)
         if (rules.isEmpty()) { showMessage("Escribe reglas del tipo «mal=bien», una por línea."); return }
-        edit { t -> t.copy(subtitles = Glossary.applyAll(t.subtitles, rules)) }
+        edit("Glosario") { t -> t.copy(subtitles = Glossary.applyAll(t.subtitles, rules)) }
         showMessage("Diccionario aplicado a los subtítulos.")
     }
 
@@ -687,7 +758,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             val plan = computeSilencePlan(_state.value.timeline, 0.5f, 600)
             if (plan.cuts > 0) applyKeepRanges(plan)
             val cues = Glossary.applyAll(transcribeToCues(lang), Glossary.parse(_state.value.glossary))
-            edit { t -> TimelineOps.setSubtitleStyle(TimelineOps.setSubtitles(t, cues), t.subtitleStyle.copy(font = "podcast", shape = SubtitleShape.ROUNDED, textColor = 0xFFFFFFFF, bgColor = 0xB3000000, sizePx = 56, yFraction = 0.72f)) }
+            edit("Subtítulos estilo podcast") { t -> TimelineOps.setSubtitleStyle(TimelineOps.setSubtitles(t, cues), t.subtitleStyle.copy(font = "podcast", shape = SubtitleShape.ROUNDED, textColor = 0xFFFFFFFF, bgColor = 0xB3000000, sizePx = 56, yFraction = 0.72f)) }
             _state.update { it.copy(seekNonce = it.seekNonce + 1, playheadMs = it.playheadMs.coerceAtMost(it.timeline.totalMs),
                 message = "Listo: quité ${"%.1f".format((before - it.timeline.totalMs) / 1000.0)} s de pausas y generé ${cues.size} subtítulos. Revísalos antes de exportar.") }
         }
@@ -760,10 +831,10 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         return all
     }
 
-    fun updateSubtitle(c: SubtitleCue) = edit { TimelineOps.updateSubtitle(it, c) }
-    fun removeSubtitle(id: String) = edit { TimelineOps.removeSubtitle(it, id) }
-    fun clearSubtitles() = edit { TimelineOps.setSubtitles(it, emptyList()) }
-    fun setSubtitleStyle(st: SubtitleStyle) = edit { TimelineOps.setSubtitleStyle(it, st) }
+    fun updateSubtitle(c: SubtitleCue) = edit("Editar subtítulo") { TimelineOps.updateSubtitle(it, c) }
+    fun removeSubtitle(id: String) = edit("Quitar subtítulo") { TimelineOps.removeSubtitle(it, id) }
+    fun clearSubtitles() = edit("Borrar subtítulos") { TimelineOps.setSubtitles(it, emptyList()) }
+    fun setSubtitleStyle(st: SubtitleStyle) = edit("Estilo de subtítulos") { TimelineOps.setSubtitleStyle(it, st) }
     fun addSubtitleAtPlayhead(text: String) {
         val s = _state.value.playheadMs
         val e = (s + 2_500).coerceAtMost(_state.value.timeline.totalMs)
@@ -777,7 +848,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                 runCatching { app.contentResolver.openInputStream(uri)!!.use { String(it.readBytes(), Charsets.UTF_8) } }.map { Srt.parse(it) }.getOrNull()
             }
             if (cues.isNullOrEmpty()) showMessage("No encontré subtítulos válidos en ese archivo.")
-            else { edit { TimelineOps.setSubtitles(it, cues) }; showMessage("${cues.size} subtítulos importados.") }
+            else { edit("Importar subtítulos") { TimelineOps.setSubtitles(it, cues) }; showMessage("${cues.size} subtítulos importados.") }
         }
     }
 
@@ -849,17 +920,17 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                 val plan = computeSilencePlan(_state.value.timeline, a.sensitivity, a.minSilenceMs)
                 if (plan.cuts == 0) "Silencios: no encontré pausas que cortar" else { applyKeepRanges(plan); "Quité ${"%.1f".format(plan.removedMs / 1000.0)} s de pausas" }
             }
-            is AssistantAction.TrimToDuration -> { edit { TimelineOps.trimToDuration(it, a.seconds * 1000L) }; "Duración limitada a ${a.seconds} s" }
-            is AssistantAction.SetSpeed -> { edit { t -> t.clips.fold(t) { acc, c -> TimelineOps.setSpeed(acc, c.id, a.speed) } }; "Velocidad ${a.speed}x" }
-            is AssistantAction.SetVolume -> { edit { t -> t.clips.fold(t) { acc, c -> TimelineOps.setVolume(acc, c.id, a.volume) } }; "Volumen ${(a.volume * 100).toInt()} %" }
-            AssistantAction.MuteOriginal -> { edit { t -> t.clips.fold(t) { acc, c -> TimelineOps.setMuted(acc, c.id, true) } }; "Audio original silenciado" }
+            is AssistantAction.TrimToDuration -> { edit("Asistente: duración") { TimelineOps.trimToDuration(it, a.seconds * 1000L) }; "Duración limitada a ${a.seconds} s" }
+            is AssistantAction.SetSpeed -> { edit("Asistente: velocidad") { t -> t.clips.fold(t) { acc, c -> TimelineOps.setSpeed(acc, c.id, a.speed) } }; "Velocidad ${a.speed}x" }
+            is AssistantAction.SetVolume -> { edit("Asistente: volumen") { t -> t.clips.fold(t) { acc, c -> TimelineOps.setVolume(acc, c.id, a.volume) } }; "Volumen ${(a.volume * 100).toInt()} %" }
+            AssistantAction.MuteOriginal -> { edit("Asistente: silenciar") { t -> t.clips.fold(t) { acc, c -> TimelineOps.setMuted(acc, c.id, true) } }; "Audio original silenciado" }
             is AssistantAction.SetFormat -> {
                 _state.update { it.copy(preset = when (a.format) { "vertical_720" -> ExportPreset.Vertical720; "horizontal_1080" -> ExportPreset.Horizontal1080; else -> ExportPreset.Vertical1080 }) }
                 a.describe()
             }
-            AssistantAction.AddSubtitles -> { val cues = transcribeToCues("es"); edit { TimelineOps.setSubtitles(it, cues) }; "${cues.size} subtítulos (revísalos)" }
+            AssistantAction.AddSubtitles -> { val cues = transcribeToCues("es"); edit("Asistente: subtítulos") { TimelineOps.setSubtitles(it, cues) }; "${cues.size} subtítulos (revísalos)" }
             is AssistantAction.SubtitleStyleChange -> {
-                edit { t ->
+                edit("Asistente: estilo de subtítulos") { t ->
                     val st = t.subtitleStyle
                     val (fg, bg) = when (a.style) { "rojo" -> 0xFFFFFFFFL to 0xFFE53935L; "negro" -> 0xFFFFFFFFL to 0xFF000000L; "blanco" -> 0xFF000000L to 0xFFFFFFFFL
                         "amarillo" -> 0xFF000000L to 0xFFFFD400L; else -> st.textColor to st.bgColor }
@@ -873,7 +944,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                 val start = (a.startSec * 1000).toLong()
                 if (start >= total) error("el video dura ${"%.1f".format(total / 1000.0)} s; el texto empieza después")
                 val y = when (a.position) { "top" -> 0.2f; "bottom" -> 0.6f; else -> 0.4f }
-                edit { TimelineOps.addText(it, TextOverlay(text = a.text, startMs = start, endMs = minOf((a.endSec * 1000).toLong(), total), yFraction = y)) }
+                edit("Asistente: texto") { TimelineOps.addText(it, TextOverlay(text = a.text, startMs = start, endMs = minOf((a.endSec * 1000).toLong(), total), yFraction = y)) }
                 "Texto \"${a.text}\""
             }
         }
@@ -893,21 +964,21 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     fun clearGenerated() = _state.update { it.copy(generated = null) }
 
     // ---------- Fase 4: color y plantillas ----------
-    fun setColor(c: com.primeraapp.vaistudio.core.ColorAdjust) = withSelected { t, id -> TimelineOps.setColor(t, id, c) }
-    fun setColorAll(c: com.primeraapp.vaistudio.core.ColorAdjust) = edit { TimelineOps.setColorAll(it, c) }
+    fun setColor(c: com.primeraapp.vaistudio.core.ColorAdjust) = withSelected("Color") { t, id -> TimelineOps.setColor(t, id, c) }
+    fun setColorAll(c: com.primeraapp.vaistudio.core.ColorAdjust) = edit("Color a todos") { TimelineOps.setColorAll(it, c) }
 
     fun applyTemplate(id: String, inputs: Map<String, String>): Boolean {
         val tpl = com.primeraapp.vaistudio.core.Templates.byId(id) ?: return false
         return try {
             val r = com.primeraapp.vaistudio.core.Templates.apply(_state.value.timeline, tpl, inputs)
-            edit { r.timeline }
+            edit("Plantilla") { r.timeline }
             _state.update { it.copy(preset = when (r.format) { "vertical_720" -> ExportPreset.Vertical720; "horizontal_1080" -> ExportPreset.Horizontal1080; else -> ExportPreset.Vertical1080 },
                 message = "Plantilla \"${tpl.name}\" aplicada. Revisa los textos en el Editor; puedes deshacer.") }
             true
         } catch (e: IllegalArgumentException) { showMessage(e.message ?: "No se pudo aplicar."); false }
     }
 
-    fun setFx(fx: com.primeraapp.vaistudio.core.ClipFx) = withSelected { t, id -> TimelineOps.setFx(t, id, fx) }
+    fun setFx(fx: com.primeraapp.vaistudio.core.ClipFx) = withSelected("Efectos") { t, id -> TimelineOps.setFx(t, id, fx) }
 
     // ---------- Edición automática (sin IA en la nube, todo en el teléfono) ----------
     private fun samplesFor(c: TimelineClip, idx: Int, n: Int): List<FrameSample> =
@@ -1065,7 +1136,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             var t = t
             if (t.subtitles.size < 3) {   // la IA elige por lo que se dice: si faltan los subtítulos, se generan ahora
                 val cues = Glossary.applyAll(transcribeToCues("es"), Glossary.parse(_state.value.glossary))
-                edit { tl -> TimelineOps.setSubtitles(tl, cues).let { r -> if (tl.subtitleStyle.isLegacyDefault) r.copy(subtitleStyle = SubtitleStyle()) else r } }
+                edit("Subtítulos") { tl -> TimelineOps.setSubtitles(tl, cues).let { r -> if (tl.subtitleStyle.isLegacyDefault) r.copy(subtitleStyle = SubtitleStyle()) else r } }
                 t = _state.value.timeline
                 if (t.subtitles.size < 3) error("No pude generar subtítulos suficientes (¿hay voz en el video?).")
             }
@@ -1149,12 +1220,12 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         }
         if (plan is AutoPlan.Reels) { createReelProjects(plan); return }
         when (plan) {
-            is AutoPlan.Scenes -> edit { t -> plan.cuts.fold(t) { acc, ms -> TimelineOps.splitAt(acc, ms) } }
-            is AutoPlan.Highlights -> edit { t0 -> plan.keepByClip.entries.fold(t0) { t, (id, k) -> TimelineOps.keepRanges(t, id, k) } }
+            is AutoPlan.Scenes -> edit("Dividir por escenas") { t -> plan.cuts.fold(t) { acc, ms -> TimelineOps.splitAt(acc, ms) } }
+            is AutoPlan.Highlights -> edit("Mejores momentos") { t0 -> plan.keepByClip.entries.fold(t0) { t, (id, k) -> TimelineOps.keepRanges(t, id, k) } }
             is AutoPlan.Reels -> Unit
-            is AutoPlan.Fillers -> edit { t0 -> TimelineOps.removeTimeRanges(t0, plan.cuts) }
-            is AutoPlan.Reframe -> edit { t0 -> plan.byClip.entries.fold(t0) { t, (id, x) -> TimelineOps.setReframe(t, id, x) } }
-            is AutoPlan.Color -> edit { t0 -> plan.byClip.entries.fold(t0) { t, (id, c) -> TimelineOps.setColor(t, id, c) } }
+            is AutoPlan.Fillers -> edit("Quitar muletillas") { t0 -> TimelineOps.removeTimeRanges(t0, plan.cuts) }
+            is AutoPlan.Reframe -> edit("Reencuadrar") { t0 -> plan.byClip.entries.fold(t0) { t, (id, x) -> TimelineOps.setReframe(t, id, x) } }
+            is AutoPlan.Color -> edit("Ajuste de color") { t0 -> plan.byClip.entries.fold(t0) { t, (id, c) -> TimelineOps.setColor(t, id, c) } }
         }
         _state.update { it.copy(autoPlan = null, selectedClipId = it.timeline.clips.firstOrNull()?.id, seekNonce = it.seekNonce + 1,
             playheadMs = it.playheadMs.coerceAtMost(it.timeline.totalMs), message = "Listo. Revisa el resultado en el Editor; puedes deshacer.") }
@@ -1183,7 +1254,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun applyUserTemplate(u: com.primeraapp.vaistudio.core.UserTemplate, texts: List<String>): Boolean = try {
         val r = com.primeraapp.vaistudio.core.Templates.applyUser(_state.value.timeline, u, texts)
-        edit { r.timeline }
+        edit("Plantilla propia") { r.timeline }
         _state.update { it.copy(preset = when (r.format) { "vertical_720" -> ExportPreset.Vertical720; "horizontal_1080" -> ExportPreset.Horizontal1080; else -> ExportPreset.Vertical1080 },
             message = "Plantilla \"${u.name}\" aplicada. Revisa los textos en el Editor; puedes deshacer.") }
         true
@@ -1202,10 +1273,10 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     fun crashLog(): String = CrashLog.read(app)
     fun clearCrashLog() = CrashLog.clear(app)
 
-    fun rotateSelected() = withSelected { t, id -> TimelineOps.rotate(t, id) }
-    fun flipSelected() = withSelected { t, id -> TimelineOps.toggleFlip(t, id) }
+    fun rotateSelected() = withSelected("Girar") { t, id -> TimelineOps.rotate(t, id) }
+    fun flipSelected() = withSelected("Espejo") { t, id -> TimelineOps.toggleFlip(t, id) }
 
-    fun setFrame(zoom: Float, panX: Float, panY: Float) = withSelected { t, id -> TimelineOps.setFrame(t, id, zoom, panX, panY) }
+    fun setFrame(zoom: Float, panX: Float, panY: Float) = withSelected("Encuadre") { t, id -> TimelineOps.setFrame(t, id, zoom, panX, panY) }
     /** Mover el cabezal arrastrando la línea de tiempo (no cambia la selección). */
     fun dragTimeline(deltaDp: Float, dpPerMs: Float) = _state.update { s ->
         val ms = com.primeraapp.vaistudio.core.ViewMath.dragPlayhead(s.playheadMs, deltaDp, dpPerMs, s.timeline.totalMs)
@@ -1230,11 +1301,11 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                 }
             }
             if (track == null) error("No pude leer suficientes cuadros de este video para analizarlo.")
-            edit { TimelineOps.setStab(it, c.id, track.first) }
+            edit("Estabilizar") { TimelineOps.setStab(it, c.id, track.first) }
             _state.update { it.copy(message = "Listo: reduje ≈${(track.second * 100).toInt()} % de la agitación estimada (acercamiento ${(track.first.zoom * 100 - 100).toInt()} % para esconder bordes). Se ve al exportar.") }
         }
     }
-    fun clearStab() = withSelected { t, id -> TimelineOps.setStab(t, id, null) }
+    fun clearStab() = withSelected("Quitar estabilización") { t, id -> TimelineOps.setStab(t, id, null) }
 
     private companion object {
         const val MAX_STAB_MS = 90_000L
@@ -1243,7 +1314,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         const val STAB_H = 54
     }
 
-    fun setDuckMusic(on: Boolean) = edit { TimelineOps.setDuckMusic(it, on) }
+    fun setDuckMusic(on: Boolean) = edit("Bajar música con voz") { TimelineOps.setDuckMusic(it, on) }
 
     /** Mide dónde hay voz en la línea de tiempo y arma la curva que baja la música. Dentro de [runTask]. */
     private suspend fun duckEnvelope(t: Timeline): FloatArray {

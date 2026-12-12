@@ -15,4 +15,10 @@ class MainActivity : ComponentActivity() {
         CrashLog.install(this)
         setContent { VaiTheme { AppRoot(vm) } }
     }
+
+    /** Al salir de la app (o cambiar a otra) se escribe ya lo pendiente, sin esperar al autoguardado. */
+    override fun onStop() {
+        vm.saveNow()
+        super.onStop()
+    }
 }

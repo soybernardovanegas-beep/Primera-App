@@ -14,6 +14,13 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.graphicsLayer
+import com.primeraapp.vaistudio.core.Severity
 import com.primeraapp.vaistudio.core.ViewMath
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -41,6 +48,7 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VolumeOff
@@ -139,6 +147,8 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
                 }
             }
         }
+        SaveStatus(state)
+        EditorDialogs(state, vm)
         state.message?.let {
             Card(colors = CardDefaults.cardColors(containerColor = VaiColors.GraphiteHigh)) {
                 Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -150,6 +160,8 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
 
         var grid by remember { mutableStateOf(false) }
         var subMenu by remember { mutableStateOf(false) }
+        var showHistory by remember { mutableStateOf(false) }
+        if (showHistory) HistoryDialog(state, vm) { showHistory = false }
         if (subMenu) AlertDialog(
             onDismissRequest = { subMenu = false },
             title = { Text("Subtítulos: forma y tamaño") },
@@ -225,12 +237,15 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Zoom", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
             Slider(ViewMath.sliderOf(state.dpPerSecond), { vm.setZoom(ViewMath.dpOf(it)) }, valueRange = ViewMath.sliderRange, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+            val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+            OutlinedButton(onClick = { vm.fitAll(screenW - 24f) }, enabled = state.timeline.clips.isNotEmpty()) { Text("Ver todo") }
         }
 
         // ---- Herramientas de clip ----
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Tool(Icons.AutoMirrored.Filled.Undo, "Deshacer", state.history.canUndo) { vm.undo() }
             Tool(Icons.AutoMirrored.Filled.Redo, "Rehacer", state.history.canRedo) { vm.redo() }
+            Tool(Icons.Filled.History, "Historial", state.history.canUndo || state.history.canRedo) { showHistory = true }
             Tool(Icons.Filled.ContentCut, "Dividir", state.timeline.clips.isNotEmpty()) { vm.split() }
             Tool(Icons.Filled.ContentCopy, "Duplicar", state.selected != null) { vm.duplicate() }
             Tool(Icons.Filled.Delete, "Eliminar", state.selected != null) { vm.remove() }
@@ -290,24 +305,7 @@ private fun TimelineStrip(state: EditorState, vm: ProjectViewModel) {
             var acc = 0L
             t.clips.forEachIndexed { i, c ->
                 val cs = acc; val ce = acc + c.durationMs; acc = ce
-                val vis = ViewMath.visible(cs, ce, start, viewMs) ?: return@forEachIndexed
-                val sel = c.id == state.selectedClipId
-                Box(
-                    Modifier.offset(x = ((vis.first - start) * dpPerMs).dp, y = 8.dp)
-                        .width(((vis.last + 1 - vis.first) * dpPerMs).dp).height(60.dp)
-                        .background(if (i % 2 == 0) Color(0xFF4C3A8F) else Color(0xFF2F4A8F), RoundedCornerShape(8.dp))
-                        .border(if (sel) BorderStroke(2.dp, VaiColors.TextPrimary) else BorderStroke(0.dp, Color.Transparent), RoundedCornerShape(8.dp))
-                        .padding(6.dp)
-                ) {
-                    Column {
-                        Text(c.name, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Clip)
-                        Text(buildString {
-                            append(c.durationMs.formatDuration())
-                            if (c.speed != 1f) append(" · ${c.speed}x")
-                            if (c.muted) append(" · mute")
-                        }, fontSize = 10.sp, color = VaiColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Clip)
-                    }
-                }
+                key(c.id) { ClipBlock(c, i, cs, ce, start, viewMs, dpPerMs, zoomNow, c.id == state.selectedClipId, vm) }
             }
             // Regla de tiempo: marcas que se desplazan con el video (se ve el movimiento aunque el clip sea uno solo)
             val stepS = listOf(1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600).firstOrNull { it * dpPerSecond >= 48f } ?: 3600
@@ -333,6 +331,126 @@ private fun TimelineStrip(state: EditorState, vm: ProjectViewModel) {
             Box(Modifier.offset(x = (widthDp / 2f).dp).width(2.dp).fillMaxHeight().background(VaiColors.Violet))
         }
     }
+}
+
+/**
+ * Bloque de un clip en la línea de tiempo. Mantén pulsado y arrastra para cambiarlo de lugar: al soltar cae donde quede su centro
+ * (un solo paso en «Deshacer»). Un toque normal sigue seleccionándolo y un arrastre normal sigue moviendo el tiempo.
+ */
+@Composable
+private fun ClipBlock(c: com.primeraapp.vaistudio.core.TimelineClip, i: Int, cs: Long, ce: Long, start: Long, viewMs: Long, dpPerMs: Float,
+                       zoomNow: androidx.compose.runtime.State<Float>, selected: Boolean, vm: ProjectViewModel) {
+    val density = LocalDensity.current.density
+    val haptic = LocalHapticFeedback.current
+    var dragMs by remember(c.id, cs) { mutableStateOf(0L) }
+    var dragging by remember(c.id, cs) { mutableStateOf(false) }
+    val startNow = rememberUpdatedState(start); val viewNow = rememberUpdatedState(viewMs)
+    val vis = ViewMath.visible(cs + dragMs, ce + dragMs, start, viewMs) ?: return
+    Box(
+        Modifier.offset(x = ((vis.first - start) * dpPerMs).dp, y = 8.dp)
+            .width(((vis.last + 1 - vis.first) * dpPerMs).dp).height(60.dp)
+            .zIndex(if (dragging) 2f else 0f)
+            .graphicsLayer { alpha = if (dragging) 0.8f else 1f }
+            .background(if (i % 2 == 0) Color(0xFF4C3A8F) else Color(0xFF2F4A8F), RoundedCornerShape(8.dp))
+            .border(if (selected || dragging) BorderStroke(2.dp, VaiColors.TextPrimary) else BorderStroke(0.dp, Color.Transparent), RoundedCornerShape(8.dp))
+            .pointerInput(c.id, cs) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { dragging = true; haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+                    onDragEnd = { val d = dragMs; dragging = false; dragMs = 0; vm.dropClip(c.id, d) },
+                    onDragCancel = { dragging = false; dragMs = 0 },
+                ) { change, drag ->
+                    change.consume()
+                    // el bloque no puede salirse de la parte visible mientras se arrastra (si no, se perdería el gesto)
+                    val lo = minOf(0L, startNow.value - ce + 200); val hi = maxOf(0L, startNow.value + viewNow.value - cs - 200)
+                    dragMs = (dragMs + (drag.x / density / (zoomNow.value / 1000f)).toLong()).coerceIn(lo, hi)
+                }
+            }
+            .padding(6.dp)
+    ) {
+        Column {
+            Text(c.name, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Clip)
+            Text(buildString {
+                append(c.durationMs.formatDuration())
+                if (c.speed != 1f) append(" · ${c.speed}x")
+                if (c.muted) append(" · mute")
+            }, fontSize = 10.sp, color = VaiColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Clip)
+        }
+    }
+}
+
+/** «Guardado hace 5 s» / «Guardando…» / error. El proyecto se guarda solo; esto solo lo hace visible. */
+@Composable
+private fun SaveStatus(state: EditorState) {
+    if (state.projectId == null) return
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(5_000); now = System.currentTimeMillis() } }
+    val (text, color) = when {
+        state.saveError != null -> "No pude guardar: ${state.saveError}. No cierres la app y avísame." to MaterialTheme.colorScheme.error
+        state.unsaved -> "Guardando…" to VaiColors.TextSecondary
+        state.savedAtMs != null -> {
+            val sec = ((now - state.savedAtMs) / 1000).coerceAtLeast(0)
+            ("Guardado " + when { sec < 10 -> "ahora"; sec < 60 -> "hace $sec s"; sec < 3600 -> "hace ${sec / 60} min"; else -> "hace ${sec / 3600} h" }) to VaiColors.TextSecondary
+        }
+        else -> return
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(state.projectName.ifBlank { "Proyecto" }, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = color)
+    }
+}
+
+/** Avisos que esperan una decisión: video repetido al importar y revisión antes de exportar. */
+@Composable
+private fun EditorDialogs(state: EditorState, vm: ProjectViewModel) {
+    if (state.duplicateImports.isNotEmpty()) AlertDialog(
+        onDismissRequest = { vm.resolveDuplicateImports(false) },
+        title = { Text("Ese video ya está en el proyecto") },
+        text = { Text(state.duplicateImports.joinToString("\n") { "• ${it.name} (${it.sourceDurationMs.formatDuration()})" } +
+            "\n\nSi lo agregas otra vez, el video durará más. ¿Quieres agregarlo de todos modos?") },
+        confirmButton = { TextButton(onClick = { vm.resolveDuplicateImports(true) }) { Text("Agregar otra vez") } },
+        dismissButton = { TextButton(onClick = { vm.resolveDuplicateImports(false) }) { Text("No agregar") } },
+    )
+    state.exportReview?.let { issues ->
+        AlertDialog(
+            onDismissRequest = { vm.resolveExportReview(false) },
+            title = { Text("Revisa antes de exportar") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    issues.forEach { Text((if (it.severity == Severity.WARN) "⚠ " else "ℹ ") + it.text, style = MaterialTheme.typography.bodyMedium) }
+                    Text("Duración total: ${state.timeline.totalMs.formatDuration()}", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.resolveExportReview(true) }) { Text("Exportar igual") } },
+            dismissButton = { TextButton(onClick = { vm.resolveExportReview(false) }) { Text("Volver a editar") } },
+        )
+    }
+}
+
+/** Lista de las últimas acciones (lo más nuevo arriba); tocar una vuelve a ese punto. Lo gris se puede rehacer. */
+@Composable
+private fun HistoryDialog(state: EditorState, vm: ProjectViewModel, onClose: () -> Unit) {
+    val entries = state.history.entries()
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Historial de cambios") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Toca una línea para volver a ese punto. Si haces un cambio nuevo, lo gris se pierde.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+                entries.take(40).forEach { e ->
+                    Row(Modifier.fillMaxWidth().clickable(enabled = e.offset != 0) { vm.jumpHistory(e.offset); onClose() }.padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (e.offset == 0) "●" else "○", color = if (e.offset == 0) VaiColors.Violet else VaiColors.TextSecondary)
+                        Spacer(Modifier.width(10.dp))
+                        Text(e.label + if (e.offset == 0) "  (ahora)" else "", Modifier.weight(1f),
+                            color = if (e.offset > 0) VaiColors.TextSecondary else VaiColors.TextPrimary,
+                            fontWeight = if (e.offset == 0) androidx.compose.ui.text.font.FontWeight.Bold else null)
+                    }
+                }
+                if (entries.size > 40) Text("Solo se muestran los 40 más recientes.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Cerrar") } },
+    )
 }
 
 /** Barra de música / voz en la línea de tiempo: se arrastra con el dedo; el cambio se guarda al soltar (un solo paso en «Deshacer»). */

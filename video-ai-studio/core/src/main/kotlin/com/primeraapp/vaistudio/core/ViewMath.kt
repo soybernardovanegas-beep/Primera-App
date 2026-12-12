@@ -23,6 +23,10 @@ object ViewMath {
     fun dpOf(slider: Float) = exp(slider).coerceIn(MIN_DP_PER_SEC, MAX_DP_PER_SEC)
     val sliderRange get() = ln(MIN_DP_PER_SEC)..ln(MAX_DP_PER_SEC)
 
+    /** Zoom con el que cabe todo el video en [widthDp] (con un 4 % de margen). Para el botón «Ver todo». */
+    fun fitDp(widthDp: Float, totalMs: Long): Float =
+        if (totalMs <= 0 || widthDp <= 0f) 60f else (widthDp * 0.96f / (totalMs / 1000f)).coerceIn(MIN_DP_PER_SEC, MAX_DP_PER_SEC)
+
     /** Cabezal tras arrastrar la línea de tiempo [deltaDp] (dedo a la derecha = retrocede en el tiempo). */
     fun dragPlayhead(playheadMs: Long, deltaDp: Float, dpPerMs: Float, totalMs: Long): Long =
         (playheadMs - (deltaDp / dpPerMs).toLong()).coerceIn(0, totalMs)

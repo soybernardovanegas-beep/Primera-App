@@ -194,6 +194,28 @@ object TimelineOps {
 
     fun add(t: Timeline, clip: TimelineClip) = t.copy(clips = t.clips + clip)
 
+    /** ¿Ya hay en la línea de tiempo un clip de este mismo archivo? (mismo Uri, o mismo nombre y misma duración). */
+    fun hasSource(t: Timeline, uri: String, name: String, sourceDurationMs: Long): Boolean =
+        t.clips.any { it.uri == uri || (it.name == name && it.sourceDurationMs == sourceDurationMs) }
+
+    /**
+     * Posición donde caería el clip [clipId] si se suelta tras arrastrarlo [deltaMs] en la línea de tiempo:
+     * cuenta cuántos de los OTROS clips tienen su centro antes del centro del clip arrastrado. Resultado válido para [move].
+     */
+    fun indexForDrop(t: Timeline, clipId: String, deltaMs: Long): Int {
+        val from = t.clips.indexOfFirst { it.id == clipId }
+        if (from < 0) return 0
+        val center = t.startOf(from) + t.clips[from].durationMs / 2 + deltaMs
+        var acc = 0L
+        var before = 0
+        t.clips.forEachIndexed { i, c ->
+            val mid = acc + c.durationMs / 2
+            acc += c.durationMs
+            if (i != from && mid < center) before++
+        }
+        return before
+    }
+
     /** Divide el clip que está bajo [positionMs]. Sin cambios si dejaría un fragmento muy corto. */
     fun splitAt(t: Timeline, positionMs: Long): Timeline {
         val loc = t.locate(positionMs) ?: return t
@@ -412,21 +434,52 @@ object TimelineOps {
         t.copy(clips = t.clips.map { if (it.id == id) f(it) else it })
 }
 
-/** Historial inmutable para deshacer/rehacer. */
+/** Una fila del historial visible. [offset]: 0 = estado actual, negativo = pasos para deshacer, positivo = pasos para rehacer. */
+data class HistoryEntry(val label: String, val offset: Int)
+
+/** Historial inmutable para deshacer/rehacer. Cada estado guarda el nombre de la acción que lo produjo. */
 data class History<T>(
     val present: T,
     val past: List<T> = emptyList(),
     val future: List<T> = emptyList(),
+    val presentLabel: String = "",
+    val pastLabels: List<String> = emptyList(),
+    val futureLabels: List<String> = emptyList(),
 ) {
     val canUndo get() = past.isNotEmpty()
     val canRedo get() = future.isNotEmpty()
 
-    fun push(next: T): History<T> =
-        if (next == present) this else History(next, (past + present).takeLast(100), emptyList())
+    fun push(next: T, label: String = ""): History<T> =
+        if (next == present) this
+        else History(next, (past + present).takeLast(MAX), emptyList(), label, (pastLabels + presentLabel).takeLast(MAX), emptyList())
 
     fun undo(): History<T> =
-        if (!canUndo) this else History(past.last(), past.dropLast(1), listOf(present) + future)
+        if (!canUndo) this
+        else History(past.last(), past.dropLast(1), listOf(present) + future,
+            pastLabels.lastOrNull().orEmpty(), pastLabels.dropLast(1), listOf(presentLabel) + futureLabels)
 
     fun redo(): History<T> =
-        if (!canRedo) this else History(future.first(), past + present, future.drop(1))
+        if (!canRedo) this
+        else History(future.first(), past + present, future.drop(1),
+            futureLabels.firstOrNull().orEmpty(), pastLabels + presentLabel, futureLabels.drop(1))
+
+    /** Salta a otro punto del historial (ver [HistoryEntry.offset]). Fuera de rango, no cambia nada. */
+    fun jump(offset: Int): History<T> {
+        var h = this
+        if (offset < 0) repeat(minOf(-offset, past.size)) { h = h.undo() }
+        else repeat(minOf(offset, future.size)) { h = h.redo() }
+        return h
+    }
+
+    /** Lista para mostrar: lo más nuevo primero; incluye lo que se puede rehacer. El primer estado se llama «Inicio». */
+    fun entries(): List<HistoryEntry> {
+        fun name(l: String) = l.ifBlank { "Cambio" }
+        val out = mutableListOf<HistoryEntry>()
+        for (k in future.indices.reversed()) out += HistoryEntry(name(futureLabels.getOrElse(k) { "" }), k + 1)
+        out += HistoryEntry(if (past.isEmpty() && presentLabel.isBlank()) "Inicio" else name(presentLabel), 0)
+        for (k in past.indices.reversed()) out += HistoryEntry(if (k == 0 && pastLabels.getOrElse(0) { "" }.isBlank()) "Inicio" else name(pastLabels.getOrElse(k) { "" }), -(past.size - k))
+        return out
+    }
+
+    companion object { const val MAX = 100 }
 }

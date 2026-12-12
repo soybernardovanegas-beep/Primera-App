@@ -41,3 +41,11 @@ IA → «Registro de fallos»: copia el texto (puede nombrar archivos del teléf
 6. **Muletillas:** activa "Incluir muletillas", genera subtítulos, toca "Quitar muletillas". El modelo puede no conservar los "eh": si no encuentra, es esperable.
 7. **Diagnóstico** (IA → Soporte): comparte el texto si algo tarda o falla.
 8. **Uso del equipo** (IA → Soporte): solo con el código de administrador (`ADMIN_CODE` en el servicio).
+
+## Lista de prueba: mejoras del editor (v23)
+1. **Video repetido:** importa dos veces el mismo video. Debe salir «Ese video ya está en el proyecto» con «Agregar otra vez» / «No agregar». Un video distinto no debe preguntar.
+2. **Autoguardado:** arriba del editor debe leerse «Guardando…» y luego «Guardado ahora / hace N s». Haz un cambio, sal de la app con el botón de inicio y ábrela: el cambio debe estar.
+3. **Revisión antes de exportar:** deja dos copias del mismo tramo (o silencia todos los clips sin música) y toca «Exportar MP4»: debe listar el aviso con «Exportar igual» / «Volver a editar». Un proyecto limpio exporta directo, sin preguntar.
+4. **Ver todo:** con un video largo, el botón junto al zoom debe mostrar toda la línea de tiempo.
+5. **Reordenar:** con 2 o más clips, mantén pulsado un bloque y arrástralo a otro lugar; al soltar debe quedar ahí (y «Deshacer» lo regresa en un solo paso). Un toque o un arrastre normal no deben mover clips.
+6. **Historial:** botón «Historial» en la barra de herramientas: lista las acciones por nombre; tocar una vuelve a ese punto.
