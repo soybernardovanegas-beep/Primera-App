@@ -49,3 +49,13 @@ IA → «Registro de fallos»: copia el texto (puede nombrar archivos del teléf
 4. **Ver todo:** con un video largo, el botón junto al zoom debe mostrar toda la línea de tiempo.
 5. **Reordenar:** con 2 o más clips, mantén pulsado un bloque y arrástralo a otro lugar; al soltar debe quedar ahí (y «Deshacer» lo regresa en un solo paso). Un toque o un arrastre normal no deben mover clips.
 6. **Historial:** botón «Historial» en la barra de herramientas: lista las acciones por nombre; tocar una vuelve a ese punto.
+
+## Lista de prueba: podcast largo con música (v24)
+Requiere el servicio de transcripción configurado y canciones en IA → «Mi música».
+1. IA → «Podcast largo: edición automática». Elige «Elegida por IA», deja «Quitar muletillas» apagado la primera vez y toca «Editar podcast completo». En un video de 1 h tarda varios minutos (transcribe por partes de 5 min).
+2. Al terminar, el mensaje debe decir cuánto se acortó, cuántos subtítulos y qué canciones eligió para intro y salida (con el motivo). Si dice que usó el orden de la biblioteca, lo explica.
+3. En el Editor, la línea de tiempo muestra dos barras naranja: «Intro · …» al inicio (8 s) y «Salida · …» al final (20 s). Dale play al inicio y al final.
+4. Exporta: ¿la intro suena sola al inicio y se va suave? ¿La salida baja cuando hablan y sube cuando el locutor calla? ¿Terminan justo con el video?
+5. «Solo música de intro y salida» cambia únicamente la música (reemplaza las anteriores).
+6. Si algo no te gusta: Editor → «Historial» y vuelve al punto anterior.
+No verificado en teléfono: el volumen real de la intro/salida y que la salida se oiga con claridad bajo la voz (ajustable desde el panel «Música y voz en off»).

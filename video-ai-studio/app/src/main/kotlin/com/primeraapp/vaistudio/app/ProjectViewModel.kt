@@ -44,6 +44,8 @@ import com.primeraapp.vaistudio.core.Timeline
 import com.primeraapp.vaistudio.core.TimelineClip
 import com.primeraapp.vaistudio.core.TimelineOps
 import com.primeraapp.vaistudio.core.ViewMath
+import com.primeraapp.vaistudio.core.PodcastMusic
+import com.primeraapp.vaistudio.core.MusicTrack
 import com.primeraapp.vaistudio.media.MediaImporter
 import com.primeraapp.vaistudio.video.ExportPreset
 import com.primeraapp.vaistudio.video.TimelineExporter
@@ -762,6 +764,91 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(seekNonce = it.seekNonce + 1, playheadMs = it.playheadMs.coerceAtMost(it.timeline.totalMs),
                 message = "Listo: quité ${"%.1f".format((before - it.timeline.totalMs) / 1000.0)} s de pausas y generé ${cues.size} subtítulos. Revísalos antes de exportar.") }
         }
+    }
+
+    /** Copia la canción de la biblioteca a la carpeta de audio del proyecto (nombre estable: varios proyectos comparten el archivo). */
+    private suspend fun stageMusic(m: com.primeraapp.vaistudio.core.MusicTrack): String? = withContext(Dispatchers.IO) {
+        val src = musicStore.file(m)
+        if (!src.exists()) return@withContext null
+        val dst = File(Files.audioDir(app), "lib_${m.id.take(8)}_${m.fileName}")
+        if (!dst.exists()) src.copyTo(dst)
+        Uri.fromFile(dst).toString()
+    }
+
+    /**
+     * Elige la música de intro y de salida de un podcast. [mode]: "ai" (la IA lee cómo empieza y cómo termina el episodio),
+     * "order" (las dos primeras canciones de tu biblioteca) o "none". Si la IA falla o faltan subtítulos, cae a "order" y lo dice.
+     */
+    private suspend fun pickPodcastMusic(mode: String, t: Timeline): Triple<Pair<MusicTrack?, MusicTrack?>, List<String>, String?> {
+        val none = Triple(null to null, emptyList<String>(), null as String?)
+        if (mode == "none") return none
+        val lib = withContext(Dispatchers.IO) { musicStore.list() }
+        if (lib.isEmpty()) return Triple(null to null, emptyList(), "Tu biblioteca de música está vacía: el podcast queda sin intro ni salida musical. Sube canciones en IA → Mi música.")
+        val order = com.primeraapp.vaistudio.core.MusicPicker.inOrder(lib, listOf(PodcastMusic.INTRO_MS, PodcastMusic.OUTRO_MS))
+        val byOrder = Triple(order[0] to order[1], emptyList<String>(), null as String?)
+        if (mode != "ai") return byOrder
+        if (t.subtitles.size < 3) return byOrder.copy(third = "Sin subtítulos no puedo elegir por el tema; usé tu biblioteca en orden.")
+        return try {
+            val picks = withContext(Dispatchers.IO) {
+                client().music(listOf(
+                    Triple("Intro del podcast", "Abre el episodio: debe invitar a escuchar y marcar el tono del tema", PodcastMusic.spokenAtStart(t)),
+                    Triple("Salida del podcast", "Cierra el episodio: despedida y agradecimiento; más calmada o inspiradora que la intro", PodcastMusic.spokenAtEnd(t)),
+                ), lib)
+            }
+            val by = picks.associateBy { it.reelIndex }
+            fun pick(i: Int) = by[i]?.let { p -> lib.firstOrNull { it.id == p.trackId } } ?: order[i]
+            Triple(pick(0) to pick(1), listOf(by[0]?.why.orEmpty(), by[1]?.why.orEmpty()), if (picks.size < 2) "La IA no eligió las dos; completé con tu biblioteca en orden." else null)
+        } catch (e: Exception) {
+            byOrder.copy(third = "No pude consultar a la IA para la música (${e.message}); usé tu biblioteca en orden.")
+        }
+    }
+
+    /** Pone la música de intro y salida en el proyecto actual. Devuelve el texto que se le cuenta al usuario. */
+    private suspend fun addPodcastMusic(mode: String): String {
+        val t = _state.value.timeline
+        if (t.totalMs < PodcastMusic.MIN_TOTAL_MS) return "El video dura menos de 45 s: no agregué intro ni salida musical."
+        _state.update { it.copy(busy = Busy("Eligiendo música de intro y salida…")) }
+        val (picks, why, note) = pickPodcastMusic(mode, t)
+        val (intro, outro) = picks
+        if (intro == null && outro == null) return note ?: "Sin música, como pediste."
+        val iu = intro?.let { stageMusic(it) }; val ou = outro?.let { stageMusic(it) }
+        if (iu == null && ou == null) return "No encontré los archivos de esas canciones en tu biblioteca. Vuelve a subirlas en IA → Mi música."
+        edit("Música de intro y salida") { PodcastMusic.apply(it, intro?.let { m -> iu?.let { u -> m to u } }, outro?.let { m -> ou?.let { u -> m to u } }) }
+        fun why(i: Int) = why.getOrNull(i)?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+        return "Música: intro «${intro?.name ?: "-"}»${why(0)}, salida «${outro?.name ?: "-"}»${why(1)}." + (note?.let { " $it" } ?: "")
+    }
+
+    /** Podcast largo, todo en uno: quita pausas (y muletillas si se pide), subtítulos estilo podcast, y música de intro y salida de tu biblioteca. */
+    fun podcastFull(lang: String, musicMode: String, removeFillers: Boolean) {
+        if (!requireClips()) return
+        runTask {
+            val before = _state.value.timeline.totalMs
+            _state.update { it.copy(busy = Busy("Analizando silencios…"), silencePlan = null) }
+            val plan = computeSilencePlan(_state.value.timeline, 0.5f, 600)
+            if (plan.cuts > 0) applyKeepRanges(plan)
+            val prevVerbatim = _state.value.verbatim
+            if (removeFillers) _state.update { it.copy(verbatim = true) }
+            val cues = try { Glossary.applyAll(transcribeToCues(lang), Glossary.parse(_state.value.glossary)) }
+                finally { _state.update { it.copy(verbatim = prevVerbatim) } }
+            edit("Subtítulos estilo podcast") { t -> TimelineOps.setSubtitleStyle(TimelineOps.setSubtitles(t, cues), t.subtitleStyle.copy(font = "podcast", shape = SubtitleShape.ROUNDED, textColor = 0xFFFFFFFF, bgColor = 0xB3000000, sizePx = 56, yFraction = 0.72f)) }
+            var fillerNote = ""
+            if (removeFillers) {
+                val ranges = Fillers.ranges(_state.value.timeline.subtitles)
+                if (ranges.isNotEmpty()) {
+                    edit("Quitar muletillas") { TimelineOps.removeTimeRanges(it, ranges) }
+                    fillerNote = " Quité ${ranges.size} muletilla(s)."
+                } else fillerNote = " No encontré muletillas sueltas (el modelo no siempre las conserva)."
+            }
+            val music = addPodcastMusic(musicMode)
+            _state.update { it.copy(seekNonce = it.seekNonce + 1, playheadMs = it.playheadMs.coerceAtMost(it.timeline.totalMs),
+                message = "Listo: de ${fmtMs(before)} quedó en ${fmtMs(it.timeline.totalMs)} (${"%.1f".format((before - it.timeline.totalMs) / 1000.0)} s menos), ${cues.size} subtítulos.$fillerNote $music Revisa todo y deshaz lo que no te guste desde «Historial».") }
+        }
+    }
+
+    /** Solo la música de intro y salida (el podcast ya está editado). Con "ai" solo se envía texto de los subtítulos. */
+    fun podcastMusicOnly(musicMode: String) {
+        if (!requireClips()) return
+        runTask { val msg = addPodcastMusic(musicMode); _state.update { it.copy(message = msg) } }
     }
 
     /** Exporta solo 10 s desde el cabezal (con subtítulos, color y efectos) para comprobar el resultado sin exportar todo. No incluye música ni voz en off. */

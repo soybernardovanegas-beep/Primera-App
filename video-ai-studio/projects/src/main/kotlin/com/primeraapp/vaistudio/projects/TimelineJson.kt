@@ -63,7 +63,7 @@ object TimelineJson {
         },
         tracks = o.optJSONArray("tracks").objects().map {
             AudioTrack(it.getString("id"), TrackKind.valueOf(it.getString("kind")), it.getString("uri"),
-                it.getString("name"), it.getLong("durationMs"), it.getLong("startMs"), it.getDouble("volume").toFloat(), it.optLong("trimStartMs", 0))
+                it.getString("name"), it.getLong("durationMs"), it.getLong("startMs"), it.getDouble("volume").toFloat(), it.optLong("trimStartMs", 0), it.optBoolean("duck", true))
         },
         texts = o.optJSONArray("texts").objects().map {
             TextOverlay(it.getString("id"), it.getString("text"), it.getLong("startMs"), it.getLong("endMs"),
@@ -94,7 +94,7 @@ object TimelineJson {
             .put("saturation", c.color.saturation.toDouble()).put("filter", c.color.filter.name).put("temperature", c.color.temperature.toDouble())) }
 
     private fun track(t: AudioTrack) = JSONObject().put("id", t.id).put("kind", t.kind.name).put("uri", t.uri)
-        .put("name", t.name).put("durationMs", t.durationMs).put("startMs", t.startMs).put("volume", t.volume.toDouble()).apply { if (t.trimStartMs != 0L) put("trimStartMs", t.trimStartMs) }
+        .put("name", t.name).put("durationMs", t.durationMs).put("startMs", t.startMs).put("volume", t.volume.toDouble()).apply { if (t.trimStartMs != 0L) put("trimStartMs", t.trimStartMs); if (!t.duck) put("duck", false) }
 
     private fun text(t: TextOverlay) = JSONObject().put("id", t.id).put("text", t.text).put("startMs", t.startMs)
         .put("endMs", t.endMs).put("sizePx", t.sizePx).put("yFraction", t.yFraction.toDouble())

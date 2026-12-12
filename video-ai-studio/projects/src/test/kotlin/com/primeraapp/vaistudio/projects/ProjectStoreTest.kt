@@ -124,4 +124,12 @@ class ProjectStoreTest {
         store.save("h1", "ok", sample(), null)
         assertFalse(store.load("h1")!!.fromBackup)
     }
+
+    @Test fun trackDuckFlagSurvivesAndOldProjectsDefaultToTrue() {
+        val t = Timeline(tracks = listOf(
+            AudioTrack("a", TrackKind.MUSIC, "u", "intro", 8_000, 0, 0.35f, 6_000, duck = false), AudioTrack("b", TrackKind.MUSIC, "u", "salida", 8_000)))
+        store.save("d1", "x", t, null)
+        val back = store.load("d1")!!.timeline.tracks
+        assertFalse(back[0].duck); assertEquals(6_000L, back[0].trimStartMs); assertTrue(back[1].duck)
+    }
 }

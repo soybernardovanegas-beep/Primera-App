@@ -115,3 +115,49 @@ class ImprovementsTest {
         assertEquals(60f, ViewMath.fitDp(360f, 0), 0f)
     }
 }
+
+class PodcastMusicTest {
+    private fun song(name: String, durMs: Long, hook: Long = 0) = MusicTrack(id = name, name = name, fileName = "$name.mp3", durationMs = durMs, hookMs = hook)
+    private fun podcast(totalMs: Long) = Timeline(listOf(TimelineClip(assetId = "a", uri = "content://v", name = "p.mp4", sourceDurationMs = totalMs)))
+
+    @Test fun introAtStartOutroAtTheEnd() {
+        val t = PodcastMusic.apply(podcast(600_000), song("A", 120_000) to "file:///a", song("B", 120_000) to "file:///b")
+        val intro = t.tracks.first { it.name.startsWith("Intro") }; val outro = t.tracks.first { it.name.startsWith("Salida") }
+        assertEquals(0L, intro.startMs); assertEquals(PodcastMusic.INTRO_MS, intro.durationMs); assertFalse(intro.duck)
+        assertEquals(580_000L, outro.startMs); assertEquals(PodcastMusic.OUTRO_MS, outro.durationMs); assertTrue(outro.duck)
+        assertEquals(600_000L, outro.startMs + outro.durationMs)        // termina justo con el video
+        assertTrue(t.duckMusic)
+    }
+
+    @Test fun skipsTheSongIntroOnlyWhenEnoughSongRemains() {
+        val t = PodcastMusic.apply(podcast(600_000), song("A", 60_000, hook = 6_000) to "u1", song("B", 22_000, hook = 6_000) to "u2")
+        assertEquals(6_000L, t.tracks.first { it.name.startsWith("Intro") }.trimStartMs)   // quedan 54 s >= 8 s
+        assertEquals(0L, t.tracks.first { it.name.startsWith("Salida") }.trimStartMs)      // quedarían 16 s < 20 s
+    }
+
+    @Test fun shortSongEndsExactlyAtTheEndOfTheVideo() {
+        val t = PodcastMusic.apply(podcast(300_000), null, song("corta", 12_000) to "u")
+        val o = t.tracks.single(); assertEquals(12_000L, o.durationMs); assertEquals(288_000L, o.startMs)
+    }
+
+    @Test fun tooShortVideoGetsNoMusic() {
+        val t = podcast(30_000); assertSame(t, PodcastMusic.apply(t, song("A", 60_000) to "u", song("B", 60_000) to "u2"))
+        assertTrue(PodcastMusic.apply(podcast(600_000), null, null).tracks.isEmpty())
+    }
+
+    @Test fun applyingAgainReplacesPodcastTracksButKeepsOthers() {
+        val voice = AudioTrack(kind = TrackKind.VOICE, uri = "v", name = "Voz en off", durationMs = 5_000)
+        var t = podcast(600_000).copy(tracks = listOf(voice))
+        t = PodcastMusic.apply(t, song("A", 60_000) to "u1", song("B", 60_000) to "u2")
+        t = PodcastMusic.apply(t, song("C", 60_000) to "u3", song("D", 60_000) to "u4")
+        assertEquals(3, t.tracks.size)
+        assertEquals(listOf("Voz en off", "Intro · C", "Salida · D"), t.tracks.map { it.name })
+    }
+
+    @Test fun spokenTextAtTheEdges() {
+        val cues = listOf(SubtitleCue(startMs = 1_000, endMs = 3_000, text = "hola a todos"), SubtitleCue(startMs = 300_000, endMs = 302_000, text = "mitad"),
+            SubtitleCue(startMs = 590_000, endMs = 598_000, text = "gracias por escuchar"))
+        val t = podcast(600_000).copy(subtitles = cues)
+        assertEquals("hola a todos", PodcastMusic.spokenAtStart(t)); assertEquals("gracias por escuchar", PodcastMusic.spokenAtEnd(t))
+    }
+}

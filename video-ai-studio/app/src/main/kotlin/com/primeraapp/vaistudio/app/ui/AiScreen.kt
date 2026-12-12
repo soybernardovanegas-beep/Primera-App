@@ -83,6 +83,7 @@ fun AiScreen(state: EditorState, vm: ProjectViewModel, onEditor: () -> Unit) {
         }
         if (!hasClips) Text("Importa un video en Inicio para usar estas herramientas.", color = VaiColors.TextSecondary)
 
+        PodcastPanel(state, vm, hasClips && idle, onEditor)
         SilencePanel(state, vm, hasClips && idle, onEditor)
         SubtitlesPanel(state, vm, hasClips && idle)
         MusicPanel(state, vm, idle)
@@ -96,6 +97,57 @@ fun AiScreen(state: EditorState, vm: ProjectViewModel, onEditor: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         }
     }
+}
+
+@Composable
+private fun PodcastPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean, onEditor: () -> Unit) {
+    var musicMode by remember { mutableStateOf("ai") }
+    var fillers by remember { mutableStateOf(false) }
+    var showConsent by remember { mutableStateOf(false) }
+    var lang by remember { mutableStateOf("es") }
+    val configured = state.transcribeUrl.isNotBlank() && state.transcribeToken.isNotBlank()
+    Panel("Podcast largo: edición automática") {
+        Text("Para el video grande de un podcast: quita las pausas, genera los subtítulos con estilo podcast y pone música de tu biblioteca al empezar (intro) y al terminar (salida). Todo se puede deshacer desde «Historial» en el Editor.",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Text("Música de intro y salida", style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("ai" to "Elegida por IA", "order" to "En orden", "none" to "Sin música").forEach { (k, n) ->
+                FilterChip(selected = musicMode == k, onClick = { musicMode = k }, label = { Text(n) })
+            }
+        }
+        Text(when (musicMode) {
+            "ai" -> "La IA lee cómo empieza y cómo termina el episodio y elige dos canciones distintas de tu biblioteca (solo recibe nombres, estilos y ese texto; nunca el audio de las canciones)."
+            "order" -> "Usa las dos primeras canciones de tu biblioteca, sin consultar a la IA."
+            else -> "No agrega música."
+        }, style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Text("Tu biblioteca: ${state.music.size} canción(es)" + if (state.music.isEmpty() && musicMode != "none") " — súbelas en «Mi música» más abajo." else "",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        FilterChip(selected = fillers, onClick = { fillers = !fillers }, label = { Text("Quitar muletillas (eh, mmm…)") })
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { if (configured) showConsent = true else vm.showMessage("Primero configura el servicio de transcripción: Subtítulos → «Servicio».") },
+                enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Editar podcast completo") }
+            OutlinedButton(onClick = { vm.podcastMusicOnly(musicMode); onEditor() }, enabled = enabled && musicMode != "none") { Text("Solo música de intro y salida") }
+        }
+        Text("Usa solo música que puedas usar comercialmente: revisa la licencia de cada canción. La intro suena 8 s al empezar y la salida 20 s al final, con entrada y salida suaves; la salida baja cuando hablan.",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+    }
+    if (showConsent) AlertDialog(
+        onDismissRequest = { showConsent = false },
+        title = { Text("Enviar audio a internet") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Para transcribir, el AUDIO de tu video (no las imágenes) se envía cifrado a tu servicio de transcripción:\n${state.transcribeUrl}\n\nEse servicio usa un modelo de Google. Si eliges música «por IA», también se envían los nombres de tus canciones y un fragmento de texto del inicio y del final. En un podcast largo tarda varios minutos. ¿Continuar?")
+                Text("Idioma del audio", style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("es" to "Español", "en" to "Inglés", "pt" to "Portugués", "fr" to "Francés", "auto" to "Detectar").forEach { (k, n) ->
+                        FilterChip(selected = lang == k, onClick = { lang = k }, label = { Text(n) })
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showConsent = false; vm.podcastFull(lang, musicMode, fillers); onEditor() }) { Text("Enviar y editar") } },
+        dismissButton = { TextButton(onClick = { showConsent = false }) { Text("Cancelar") } },
+    )
 }
 
 @Composable
