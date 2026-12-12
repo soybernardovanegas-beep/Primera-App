@@ -9,7 +9,15 @@ import com.primeraapp.vaistudio.audio.AudioCleaner
 import com.primeraapp.vaistudio.audio.PcmDecoder
 import android.media.MediaRecorder
 import android.os.Build
+import com.primeraapp.vaistudio.ai.TranscriptionClient
+import com.primeraapp.vaistudio.audio.CueAligner
+import com.primeraapp.vaistudio.audio.SilenceAnalyzer
+import com.primeraapp.vaistudio.audio.SilenceDetector
 import com.primeraapp.vaistudio.core.AudioOverride
+import com.primeraapp.vaistudio.core.Srt
+import com.primeraapp.vaistudio.core.SubtitleCue
+import com.primeraapp.vaistudio.core.SubtitleSplitter
+import com.primeraapp.vaistudio.core.SubtitleStyle
 import com.primeraapp.vaistudio.core.AudioTrack
 import com.primeraapp.vaistudio.core.TextOverlay
 import com.primeraapp.vaistudio.core.TrackKind
@@ -41,6 +49,15 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.coroutines.resume
 
+/** Propuesta de recorte de silencios: se muestra al usuario y solo se aplica si la aprueba. */
+data class SilencePlan(
+    val forTimeline: Timeline,
+    val keepByClip: Map<String, List<LongRange>>,   // en tiempo de la FUENTE
+    val cuts: Int,
+    val removedMs: Long,                             // en tiempo de la línea de tiempo
+    val unreliableClips: Int,
+)
+
 /** Tarea larga en curso (exportar, limpiar audio...). */
 data class Busy(val label: String, val progress: Float = -1f)
 
@@ -59,6 +76,9 @@ data class EditorState(
     val projectName: String = "",
     val projects: List<ProjectMeta> = emptyList(),
     val recording: Boolean = false,
+    val silencePlan: SilencePlan? = null,
+    val transcribeUrl: String = "",
+    val transcribeToken: String = "",
 ) {
     val timeline get() = history.present
     val selected: TimelineClip? get() = timeline.clips.firstOrNull { it.id == selectedClipId }
@@ -75,6 +95,11 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     private var recorder: MediaRecorder? = null
     private var recordFile: File? = null
     private var recordStartMs = 0L
+    private val prefs = app.getSharedPreferences("vai", android.content.Context.MODE_PRIVATE)
+
+    init {
+        _state.update { it.copy(transcribeUrl = prefs.getString("tUrl", "") ?: "", transcribeToken = prefs.getString("tToken", "") ?: "") }
+    }
 
     init {
         // Recuperar sesión: abre el proyecto más reciente y guarda automáticamente los cambios.
@@ -427,5 +452,115 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         runCatching { recorder?.stop() }; recorder?.release()
         super.onCleared()
+    }
+
+    // ---------- IA: silencios ----------
+    fun analyzeSilence(sensitivity: Float, minSilenceMs: Long) {
+        if (!requireClips()) return
+        val t = _state.value.timeline
+        runTask {
+            _state.update { it.copy(busy = Busy("Analizando silencios…"), silencePlan = null) }
+            val levelsByUri = HashMap<String, FloatArray>()
+            val uris = t.clips.map { it.uri }.distinct()
+            val params = SilenceDetector.Params(sensitivity, minSilenceMs)
+            val keepBy = LinkedHashMap<String, List<LongRange>>()
+            var cuts = 0; var removed = 0L; var unreliable = 0
+            withContext(Dispatchers.Default) {
+                for ((n, uri) in uris.withIndex()) {
+                    levelsByUri[uri] = try {
+                        SilenceAnalyzer.levels(app, Uri.parse(uri), { !job!!.isActive }) { p ->
+                            _state.update { s -> s.copy(busy = s.busy?.copy(progress = (n + p) / uris.size)) }
+                        }
+                    } catch (e: PcmDecoder.NoAudioException) { FloatArray(0) }
+                }
+            }
+            for (c in t.clips) {
+                val lv = SilenceAnalyzer.slice(levelsByUri[c.uri] ?: FloatArray(0), c.startMs, c.endMs)
+                val r = SilenceDetector.analyze(lv, SilenceAnalyzer.WINDOW_MS, params)
+                if (!r.reliable) { unreliable++; continue }
+                if (r.cuts.isEmpty()) continue
+                keepBy[c.id] = r.keep.map { (c.startMs + it.first)..(c.startMs + it.last) }
+                cuts += r.cuts.size
+                removed += (r.removedMs / c.speed).toLong()
+            }
+            _state.update { it.copy(silencePlan = SilencePlan(t, keepBy, cuts, removed, unreliable)) }
+        }
+    }
+
+    fun applySilencePlan() {
+        val plan = _state.value.silencePlan ?: return
+        if (_state.value.timeline != plan.forTimeline) {
+            _state.update { it.copy(silencePlan = null, message = "Cambiaste el video después de analizar. Analiza de nuevo.") }
+            return
+        }
+        edit { t0 -> plan.keepByClip.entries.fold(t0) { t, (id, keep) -> TimelineOps.keepRanges(t, id, keep) } }
+        _state.update { it.copy(silencePlan = null, selectedClipId = it.timeline.clips.firstOrNull()?.id, seekNonce = it.seekNonce + 1,
+            playheadMs = it.playheadMs.coerceAtMost(it.timeline.totalMs),
+            message = "Listo: quité ${"%.1f".format(plan.removedMs / 1000.0)} s de pausas. Puedes deshacer.") }
+    }
+
+    fun discardSilencePlan() = _state.update { it.copy(silencePlan = null) }
+
+    // ---------- IA: subtítulos ----------
+    fun saveTranscribeConfig(url: String, token: String) {
+        prefs.edit().putString("tUrl", url.trim()).putString("tToken", token.trim()).apply()
+        _state.update { it.copy(transcribeUrl = url.trim(), transcribeToken = token.trim()) }
+    }
+
+    /** Envía el AUDIO (no el video) al servicio configurado. La pantalla pide consentimiento antes de llamar. */
+    fun transcribe(lang: String = "es") {
+        if (!requireClips()) return
+        val s0 = _state.value
+        if (s0.transcribeUrl.isBlank() || s0.transcribeToken.isBlank()) { showMessage("Primero configura el servicio de transcripción."); return }
+        runTask {
+            val m4a = extractM4a()
+            try {
+                val total = _state.value.timeline.totalMs
+                _state.update { it.copy(busy = Busy("Transcribiendo…")) }
+                val raw = withContext(Dispatchers.IO) {
+                    TranscriptionClient(s0.transcribeUrl, s0.transcribeToken).transcribe(m4a, "audio/mp4", lang, total)
+                }
+                _state.update { it.copy(busy = Busy("Ajustando tiempos a la voz…")) }
+                val aligned = withContext(Dispatchers.Default) {
+                    val lv = runCatching { SilenceAnalyzer.levels(app, Uri.fromFile(m4a)) }.getOrDefault(FloatArray(0))
+                    val snapped = CueAligner.snap(raw.map { CueAligner.Span(it.startMs, it.endMs) }, lv, SilenceAnalyzer.WINDOW_MS)
+                    raw.mapIndexed { i, c -> c.copy(startMs = snapped[i].startMs, endMs = snapped[i].endMs) }
+                }
+                val cues = aligned.flatMap { c ->
+                    if (c.endMs - c.startMs > 6_000 || c.text.length > 64) SubtitleSplitter.split(c.text, c.startMs, c.endMs) else listOf(c)
+                }
+                if (cues.isEmpty()) error("No se detectó voz para transcribir.")
+                edit { TimelineOps.setSubtitles(it, cues) }
+                _state.update { it.copy(message = "${cues.size} subtítulos generados. Revísalos: la transcripción automática puede equivocarse.") }
+            } finally { m4a.delete() }
+        }
+    }
+
+    fun updateSubtitle(c: SubtitleCue) = edit { TimelineOps.updateSubtitle(it, c) }
+    fun removeSubtitle(id: String) = edit { TimelineOps.removeSubtitle(it, id) }
+    fun clearSubtitles() = edit { TimelineOps.setSubtitles(it, emptyList()) }
+    fun setSubtitleStyle(st: SubtitleStyle) = edit { TimelineOps.setSubtitleStyle(it, st) }
+    fun addSubtitleAtPlayhead(text: String) {
+        val s = _state.value.playheadMs
+        val e = (s + 2_500).coerceAtMost(_state.value.timeline.totalMs)
+        if (text.isBlank() || e <= s) return
+        edit { t -> TimelineOps.setSubtitles(t, t.subtitles + SubtitleCue(startMs = s, endMs = e, text = text.trim())) }
+    }
+
+    fun importSrt(uri: Uri) {
+        viewModelScope.launch {
+            val cues = withContext(Dispatchers.IO) {
+                runCatching { app.contentResolver.openInputStream(uri)!!.use { String(it.readBytes(), Charsets.UTF_8) } }.map { Srt.parse(it) }.getOrNull()
+            }
+            if (cues.isNullOrEmpty()) showMessage("No encontré subtítulos válidos en ese archivo.")
+            else { edit { TimelineOps.setSubtitles(it, cues) }; showMessage("${cues.size} subtítulos importados.") }
+        }
+    }
+
+    fun exportSrt() {
+        val t = _state.value.timeline
+        if (t.subtitles.isEmpty()) { showMessage("No hay subtítulos para exportar."); return }
+        val f = File(app.cacheDir, "subtitulos_${System.currentTimeMillis()}.srt").apply { writeText(Srt.format(t.subtitles)) }
+        _state.update { it.copy(result = ResultFile(f, "application/x-subrip", "Subtítulos (SRT)")) }
     }
 }

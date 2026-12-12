@@ -32,6 +32,8 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import com.primeraapp.vaistudio.core.Timeline
+import com.primeraapp.vaistudio.core.SubtitleCue
+import com.primeraapp.vaistudio.core.SubtitleStyle
 import com.primeraapp.vaistudio.core.TextOverlay
 import com.primeraapp.vaistudio.core.TimelineClip
 import java.io.File
@@ -105,9 +107,13 @@ class TimelineExporter(private val context: Context) {
             sequences += sb.addItem(item).build()
         }
         val compBuilder = Composition.Builder(sequences).experimentalSetForceAudioTrack(true)
-        if (timeline.texts.isNotEmpty()) {
+        if (timeline.texts.isNotEmpty() || timeline.subtitles.isNotEmpty()) {
             val scale = preset.width / 1080f
-            compBuilder.setEffects(Effects(emptyList(), listOf(OverlayEffect(timeline.texts.map { TimedText(it, scale) }))))
+            val overlays = mutableListOf<androidx.media3.effect.TextureOverlay>()
+            timeline.texts.forEach { overlays += TimedText(it, scale) }
+            // todos los subtítulos van en UN solo overlay (uno por frase cargaría la GPU en cada frame)
+            if (timeline.subtitles.isNotEmpty()) overlays += SubtitleOverlay(timeline.subtitles, timeline.subtitleStyle, scale)
+            compBuilder.setEffects(Effects(emptyList(), listOf(OverlayEffect(overlays))))
         }
         val composition = compBuilder.build()
 
@@ -238,4 +244,35 @@ internal class TimedText(private val o: TextOverlay, private val scale: Float) :
             lines.joinToString("\n")
         }
     }
+}
+
+/** Muestra el subtítulo activo; fuera de cualquier subtítulo se dibuja transparente. */
+internal class SubtitleOverlay(
+    cues: List<SubtitleCue>, private val style: SubtitleStyle, scale: Float,
+) : GlTextOverlay() {
+    private val sorted = cues.sortedBy { it.startMs }
+    private val texts = sorted.map { build(it.text, style, scale) }
+    private val blank = build(" ", style, scale)
+
+    private fun build(t: String, st: SubtitleStyle, scale: Float): SpannableString {
+        val s = SpannableString(TimedText.wrap(t, 26))
+        s.setSpan(AbsoluteSizeSpan((st.sizePx * scale).toInt().coerceAtLeast(12)), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        s.setSpan(ForegroundColorSpan(st.textColor.toInt()), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (Color.alpha(st.bgColor.toInt()) > 0) s.setSpan(BackgroundColorSpan(st.bgColor.toInt()), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return s
+    }
+
+    private fun indexAt(us: Long): Int {
+        val ms = us / 1000
+        return sorted.indexOfFirst { ms >= it.startMs && ms < it.endMs }
+    }
+
+    override fun getText(presentationTimeUs: Long): SpannableString =
+        indexAt(presentationTimeUs).let { if (it >= 0) texts[it] else blank }
+
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings =
+        OverlaySettings.Builder()
+            .setAlphaScale(if (indexAt(presentationTimeUs) >= 0) 1f else 0f)
+            .setBackgroundFrameAnchor(0f, 1f - 2f * style.yFraction)
+            .build()
 }

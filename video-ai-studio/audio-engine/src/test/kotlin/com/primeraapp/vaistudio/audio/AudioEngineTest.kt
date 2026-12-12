@@ -5,6 +5,7 @@ import kotlin.math.PI
 import kotlin.math.log10
 import kotlin.math.sin
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -108,5 +109,98 @@ class AudioEngineTest {
         val h = Wav.header(44100, 2, 1000)
         assertEquals("RIFF", String(h, 0, 4)); assertEquals("WAVE", String(h, 8, 4))
         assertEquals(44, h.size)
+    }
+
+    // ---- detector de silencios ----
+    /** 20 ms por ventana: voz a -20 dB (con variación) y pausas a -55 dB. */
+    private fun levels(vararg segs: Pair<Boolean, Int>): FloatArray {
+        val rnd = Random(7)
+        val l = ArrayList<Float>()
+        for ((voice, ms) in segs) repeat(ms / 20) { l.add(if (voice) -20f + rnd.nextFloat() * 6f - 3f else -55f + rnd.nextFloat() * 4f) }
+        return l.toFloatArray()
+    }
+
+    @Test fun silenceDetectorFindsLongPauses() {
+        // voz 2 s, pausa 1.5 s, voz 2 s, pausa 0.3 s, voz 1 s
+        val l = levels(true to 2000, false to 1500, true to 2000, false to 300, true to 1000)
+        val r = SilenceDetector.analyze(l, 20)
+        assertTrue(r.reliable)
+        assertEquals(1, r.cuts.size)                         // la pausa de 0.3 s no se corta
+        val cut = r.cuts[0]
+        assertTrue("el corte empieza tras el aire de 150 ms", kotlin.math.abs(cut.first - 2150) <= 40)
+        assertTrue(kotlin.math.abs(cut.last - 3350) <= 40)
+        assertEquals(2, r.keep.size)                          // voz+pausa corta unidas, y el bloque final
+        assertEquals(0L, r.keep.first().first)
+        assertEquals(l.size * 20L, r.keep.last().last)
+    }
+
+    @Test fun silenceDetectorTrimsLongLeadAndTail() {
+        val l = levels(false to 2000, true to 3000, false to 2500)
+        val r = SilenceDetector.analyze(l, 20)
+        assertEquals(2, r.cuts.size)
+        assertEquals(0L, r.cuts[0].first); assertEquals(l.size * 20L, r.cuts[1].last)
+    }
+
+    @Test fun silenceDetectorDoesNothingWhenNoClearVoice() {
+        val flat = FloatArray(500) { -30f + (it % 3) }
+        val r = SilenceDetector.analyze(flat, 20)
+        assertFalse(r.reliable); assertTrue(r.cuts.isEmpty())
+        assertTrue(SilenceDetector.analyze(FloatArray(3), 20).cuts.isEmpty())
+    }
+
+    @Test fun higherSensitivityCutsAtLeastAsMuch() {
+        // pausas con "aire" medio (respiración, -38 dB)
+        val rnd = Random(3)
+        val l = ArrayList<Float>()
+        repeat(4) { repeat(100) { l.add(-20f + rnd.nextFloat() * 4) }; repeat(60) { l.add(-38f + rnd.nextFloat() * 3) } }
+        repeat(100) { l.add(-60f) }
+        val a = SilenceDetector.analyze(l.toFloatArray(), 20, SilenceDetector.Params(sensitivity = 0.1f))
+        val b = SilenceDetector.analyze(l.toFloatArray(), 20, SilenceDetector.Params(sensitivity = 0.9f))
+        assertTrue(b.removedMs >= a.removedMs)
+    }
+
+    @Test fun longerMinSilenceKeepsMore() {
+        val l = levels(true to 2000, false to 800, true to 2000)
+        assertEquals(1, SilenceDetector.analyze(l, 20, SilenceDetector.Params(minSilenceMs = 600)).cuts.size)
+        assertEquals(0, SilenceDetector.analyze(l, 20, SilenceDetector.Params(minSilenceMs = 1500)).cuts.size)
+    }
+
+    // ---- ajuste de subtítulos a la voz ----
+    private fun realLevels(): FloatArray =
+        javaClass.getResource("/levels_tts.csv")!!.readText().split(',').map { it.toFloat() }.toFloatArray()
+
+    @Test fun cueAlignerFixesModelTimingsOnRealSpeech() {
+        // Audio real (voz sintética): frase A, pausa de 2 s, frase B. Medido con ffmpeg sobre los archivos
+        // originales: la voz de A termina en 5720 ms; la de B empieza en 8251 ms y termina en 13691 ms.
+        // Los tiempos de abajo son EXACTAMENTE los que devolvió gemini-3.5-flash-lite en la prueba real.
+        val fromModel = listOf(
+            CueAligner.Span(0, 2200), CueAligner.Span(2200, 5900), CueAligner.Span(7800, 11200), CueAligner.Span(11200, 13000),
+        )
+        val fixed = CueAligner.snap(fromModel, realLevels(), 20)
+        fun err(a: Long, truth: Long) = kotlin.math.abs(a - truth)
+        // fin de la frase A: el modelo falló 180 ms
+        assertTrue("fin A: antes ${err(5900, 5720)} ms, después ${err(fixed[1].endMs, 5720)} ms", err(fixed[1].endMs, 5720) <= 60)
+        // inicio de B: el modelo falló 451 ms
+        assertTrue("inicio B: antes ${err(7800, 8251)} ms, después ${err(fixed[2].startMs, 8251)} ms", err(fixed[2].startMs, 8251) <= 60)
+        // final de B: el modelo falló 691 ms
+        assertTrue("fin B: antes ${err(13000, 13691)} ms, después ${err(fixed[3].endMs, 13691)} ms", err(fixed[3].endMs, 13691) <= 80)
+        fixed.zipWithNext().forEach { (a, b) -> assertTrue(a.endMs <= b.startMs) }
+        assertTrue(fixed.all { it.endMs > it.startMs })
+    }
+
+    @Test fun cueAlignerKeepsTimesWhenNoNearbyBoundary() {
+        val l = FloatArray(500) { -20f + (it % 5) } // voz continua, sin pausas
+        val spans = listOf(CueAligner.Span(1000, 3000))
+        assertEquals(spans, CueAligner.snap(spans, l, 20))
+        assertEquals(spans, CueAligner.snap(spans, FloatArray(4), 20))
+    }
+
+    @Test fun cueAlignerDoesNotMoveFarther() {
+        val l = levels(false to 3000, true to 2000, false to 3000)    // voz entre 3.0 y 5.0 s
+        val r = CueAligner.snap(listOf(CueAligner.Span(3300, 4800)), l, 20, maxShiftMs = 500)[0]
+        assertTrue(r.startMs in 2900..3100)    // arranque a ~3.0 s, dentro del radio de 500 ms
+        assertTrue(r.endMs in 4900..5100)
+        val far = CueAligner.snap(listOf(CueAligner.Span(1000, 2000)), l, 20, maxShiftMs = 500)[0]
+        assertEquals(CueAligner.Span(1000, 2000), far)    // el arranque real está a 2 s de distancia: no se mueve
     }
 }

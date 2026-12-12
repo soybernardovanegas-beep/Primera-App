@@ -24,6 +24,7 @@ dependencies {
     implementation(project(":audio-engine"))
     implementation(project(":video-engine"))
     implementation(project(":projects"))
+    implementation(project(":ai-engine"))
     implementation(libs.kotlinx.coroutines.android)
     implementation(platform(libs.compose.bom))
     implementation(libs.androidx.core.ktx)

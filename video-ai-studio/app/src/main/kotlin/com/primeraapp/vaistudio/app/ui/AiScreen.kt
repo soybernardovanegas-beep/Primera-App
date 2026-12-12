@@ -1,0 +1,233 @@
+package com.primeraapp.vaistudio.app.ui
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.primeraapp.vaistudio.app.EditorState
+import com.primeraapp.vaistudio.app.ProjectViewModel
+import com.primeraapp.vaistudio.core.SubtitleCue
+import com.primeraapp.vaistudio.core.formatDuration
+import com.primeraapp.vaistudio.design.VaiColors
+
+@Composable
+fun AiScreen(state: EditorState, vm: ProjectViewModel, onEditor: () -> Unit) {
+    val hasClips = state.timeline.clips.isNotEmpty()
+    val idle = state.busy == null
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Herramientas IA", style = MaterialTheme.typography.headlineMedium)
+
+        state.busy?.let { b ->
+            Card(colors = CardDefaults.cardColors(containerColor = VaiColors.GraphiteHigh)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(b.label)
+                    if (b.progress in 0f..1f) LinearProgressIndicator(progress = { b.progress }, Modifier.fillMaxWidth()) else LinearProgressIndicator(Modifier.fillMaxWidth())
+                    TextButton(onClick = { vm.cancelTask() }) { Text("Cancelar") }
+                }
+            }
+        }
+        state.message?.let {
+            Card(colors = CardDefaults.cardColors(containerColor = VaiColors.GraphiteHigh)) {
+                Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(it, Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { vm.dismissMessage() }) { Text("OK") }
+                }
+            }
+        }
+        if (!hasClips) Text("Importa un video en Inicio para usar estas herramientas.", color = VaiColors.TextSecondary)
+
+        SilencePanel(state, vm, hasClips && idle, onEditor)
+        SubtitlesPanel(state, vm, hasClips && idle)
+
+        Panel("Aún no disponible") {
+            Text("Edición automática, mejora de video (estabilización, resolución), generador de guiones y el asistente por instrucciones llegan después. No hay botones falsos aquí.",
+                style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        }
+    }
+}
+
+@Composable
+private fun SilencePanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean, onEditor: () -> Unit) {
+    var sens by remember { mutableFloatStateOf(0.5f) }
+    var minMs by remember { mutableStateOf(600L) }
+    val plan = state.silencePlan
+    Panel("Eliminar silencios") {
+        Text("Detecta pausas largas en el audio de tus clips. Todo se calcula en tu teléfono. Primero ves cuánto quitaría y tú decides.",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Text("Sensibilidad ${(sens * 100).toInt()} %  (más alta = corta más)", style = MaterialTheme.typography.bodySmall)
+        Slider(sens, { sens = it })
+        Text("Pausa mínima a cortar", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(400L to "0,4 s", 600L to "0,6 s", 1000L to "1 s", 1500L to "1,5 s").forEach { (v, l) ->
+                FilterChip(selected = minMs == v, onClick = { minMs = v }, label = { Text(l) })
+            }
+        }
+        Button(onClick = { vm.analyzeSilence(sens, minMs) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Analizar silencios") }
+        if (plan != null) {
+            Card(colors = CardDefaults.cardColors(containerColor = VaiColors.GraphiteHigh)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (plan.cuts == 0) Text("No encontré pausas que cortar con estos ajustes.")
+                    else Text("Quitaría ${plan.cuts} pausa(s): ${"%.1f".format(plan.removedMs / 1000.0)} s de ${plan.forTimeline.totalMs.formatDuration()}.")
+                    if (plan.unreliableClips > 0) Text("${plan.unreliableClips} clip(s) no tienen una voz clara frente al fondo (música o ruido parejo) y no se tocaron.",
+                        style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (plan.cuts > 0) Button(onClick = { vm.applySilencePlan(); onEditor() }) { Text("Aplicar") }
+                        OutlinedButton(onClick = { vm.discardSilencePlan() }) { Text(if (plan.cuts > 0) "Descartar" else "Cerrar") }
+                    }
+                    if (plan.cuts > 0) Text("Después puedes deshacer desde el Editor.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubtitlesPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean) {
+    var showConfig by remember { mutableStateOf(false) }
+    var showConsent by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<SubtitleCue?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    val pickSrt = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> if (uri != null) vm.importSrt(uri) }
+    val cues = state.timeline.subtitles
+    val st = state.timeline.subtitleStyle
+
+    Panel("Subtítulos") {
+        Text("Se queman en el video al exportar. Puedes generarlos con IA, importar un .srt o escribirlos tú.",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                if (state.transcribeUrl.isBlank() || state.transcribeToken.isBlank()) showConfig = true else showConsent = true
+            }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Generar con IA") }
+            OutlinedButton(onClick = { showConfig = true }) { Text("Servicio") }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { pickSrt.launch(arrayOf("*/*")) }, enabled = enabled) { Text("Importar SRT") }
+            OutlinedButton(onClick = { vm.exportSrt() }, enabled = cues.isNotEmpty()) { Text("Exportar SRT") }
+            OutlinedButton(onClick = { adding = true }, enabled = enabled) { Text("Agregar en el cabezal") }
+            if (cues.isNotEmpty()) TextButton(onClick = { vm.clearSubtitles() }) { Text("Borrar todos") }
+        }
+        state.result?.takeIf { !it.isVideo && !it.isAudio }?.let { ResultActions(it) }
+
+        if (cues.isNotEmpty()) {
+            Text("Estilo", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                textStyles.forEach { (n, fg, bg) ->
+                    FilterChip(selected = st.textColor == fg && st.bgColor == bg, onClick = { vm.setSubtitleStyle(st.copy(textColor = fg, bgColor = bg)) }, label = { Text(n) })
+                }
+                listOf("Pequeño" to 46, "Medio" to 60, "Grande" to 78).forEach { (n, v) ->
+                    FilterChip(selected = st.sizePx == v, onClick = { vm.setSubtitleStyle(st.copy(sizePx = v)) }, label = { Text(n) })
+                }
+            }
+            Slider(st.yFraction, { vm.setSubtitleStyle(st.copy(yFraction = it)) }, valueRange = 0.14f..0.65f)
+            Text("${cues.size} subtítulo(s). Toca uno para editarlo.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+            cues.forEach { c ->
+                Row(Modifier.fillMaxWidth().clickable { editing = c }, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(c.text.replace("\n", " "), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("${c.startMs.formatDuration()} → ${c.endMs.formatDuration()}", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+                    }
+                    IconButton(onClick = { vm.removeSubtitle(c.id) }) { Icon(Icons.Filled.Delete, "Quitar") }
+                }
+            }
+        }
+    }
+
+    if (showConsent) AlertDialog(
+        onDismissRequest = { showConsent = false },
+        title = { Text("Enviar audio a internet") },
+        text = {
+            Text("Para transcribir, el AUDIO de tu video (no las imágenes) se envía cifrado a tu servicio de transcripción:\n${state.transcribeUrl}\n\nese servicio usa un modelo de Google para convertirlo en texto. ¿Continuar?")
+        },
+        confirmButton = { TextButton(onClick = { showConsent = false; vm.transcribe("es") }) { Text("Enviar y transcribir") } },
+        dismissButton = { TextButton(onClick = { showConsent = false }) { Text("Cancelar") } },
+    )
+    if (showConfig) ConfigDialog(state, onSave = { u, t -> vm.saveTranscribeConfig(u, t); showConfig = false }, onDismiss = { showConfig = false })
+    if (adding) CueDialog(null, defaultStart = state.playheadMs, onSave = { vm.addSubtitleAtPlayhead(it.text) ; adding = false }, onDismiss = { adding = false })
+    editing?.let { c -> CueDialog(c, defaultStart = c.startMs, onSave = { vm.updateSubtitle(it); editing = null }, onDismiss = { editing = null }) }
+}
+
+@Composable
+private fun ConfigDialog(state: EditorState, onSave: (String, String) -> Unit, onDismiss: () -> Unit) {
+    var url by remember { mutableStateOf(state.transcribeUrl) }
+    var token by remember { mutableStateOf(state.transcribeToken) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Servicio de transcripción") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text("La app no lleva ninguna clave de IA. Necesitas desplegar el servicio de la carpeta backend/ (ver su README) y poner aquí su dirección https y su código.",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(url, { url = it }, label = { Text("Dirección (https://...)") }, singleLine = true)
+                OutlinedTextField(token, { token = it }, label = { Text("Código (APP_TOKEN)") }, singleLine = true)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(url, token) }) { Text("Guardar") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+private fun CueDialog(cue: SubtitleCue?, defaultStart: Long, onSave: (SubtitleCue) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(cue?.text ?: "") }
+    var start by remember { mutableStateOf("%.2f".format((cue?.startMs ?: defaultStart) / 1000.0)) }
+    var end by remember { mutableStateOf("%.2f".format((cue?.endMs ?: (defaultStart + 2500)) / 1000.0)) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (cue == null) "Nuevo subtítulo" else "Editar subtítulo") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(text, { text = it }, label = { Text("Texto") }, maxLines = 3)
+                if (cue != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(start, { start = it }, label = { Text("Inicio (s)") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(end, { end = it }, label = { Text("Fin (s)") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = text.isNotBlank(), onClick = {
+                val s = ((start.replace(',', '.').toDoubleOrNull() ?: 0.0) * 1000).toLong().coerceAtLeast(0)
+                val e = ((end.replace(',', '.').toDoubleOrNull() ?: 0.0) * 1000).toLong()
+                onSave((cue ?: SubtitleCue(startMs = s, endMs = e, text = text)).copy(text = text.trim(), startMs = s, endMs = e))
+            }) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}

@@ -2,6 +2,8 @@ package com.primeraapp.vaistudio.projects
 
 import com.primeraapp.vaistudio.core.AudioOverride
 import com.primeraapp.vaistudio.core.AudioTrack
+import com.primeraapp.vaistudio.core.SubtitleCue
+import com.primeraapp.vaistudio.core.SubtitleStyle
 import com.primeraapp.vaistudio.core.TextOverlay
 import com.primeraapp.vaistudio.core.Timeline
 import com.primeraapp.vaistudio.core.TimelineClip
@@ -22,6 +24,8 @@ object TimelineJson {
         }
         put("tracks", JSONArray().also { a -> t.tracks.forEach { a.put(track(it)) } })
         put("texts", JSONArray().also { a -> t.texts.forEach { a.put(text(it)) } })
+        put("subtitles", JSONArray().also { a -> t.subtitles.forEach { a.put(JSONObject().put("id", it.id).put("startMs", it.startMs).put("endMs", it.endMs).put("text", it.text)) } })
+        put("subtitleStyle", t.subtitleStyle.let { JSONObject().put("sizePx", it.sizePx).put("yFraction", it.yFraction.toDouble()).put("textColor", it.textColor).put("bgColor", it.bgColor) })
     }
 
     fun fromJson(o: JSONObject): Timeline = Timeline(
@@ -45,6 +49,13 @@ object TimelineJson {
             TextOverlay(it.getString("id"), it.getString("text"), it.getLong("startMs"), it.getLong("endMs"),
                 it.getInt("sizePx"), it.getDouble("yFraction").toFloat(), it.getLong("textColor"), it.getLong("bgColor"))
         },
+        // proyectos guardados antes de la Fase 3 no tienen estos campos
+        subtitles = o.optJSONArray("subtitles").objects().map {
+            SubtitleCue(it.getString("id"), it.getLong("startMs"), it.getLong("endMs"), it.getString("text"))
+        },
+        subtitleStyle = o.optJSONObject("subtitleStyle")?.let {
+            SubtitleStyle(it.getInt("sizePx"), it.getDouble("yFraction").toFloat(), it.getLong("textColor"), it.getLong("bgColor"))
+        } ?: SubtitleStyle(),
     )
 
     private fun JSONArray?.objects(): List<JSONObject> =

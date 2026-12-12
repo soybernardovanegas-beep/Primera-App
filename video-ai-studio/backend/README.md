@@ -1,0 +1,17 @@
+# Servicio de transcripción
+
+La app **nunca** lleva la clave de Gemini. Este servicio la guarda y recibe el audio desde la app.
+
+```
+GEMINI_API_KEY=tu_clave APP_TOKEN=un_secreto_largo node server.mjs     # Node 18+, sin dependencias
+node --test                                                            # pruebas de normalización
+```
+
+- `POST /transcribe?lang=es&durationMs=...` con el audio como cuerpo (`Content-Type: audio/mp4`) y cabecera `x-app-token`.
+  Responde `{ "cues": [{ "startMs", "endMs", "text" }], "model": "..." }`.
+- Límite: 14 MB de audio (~14 min en AAC 128 kbps). Para videos más largos hay que dividir el audio.
+- Modelo por defecto `gemini-3.5-flash-lite` (variable `GEMINI_MODEL`). En la prueba hecha, el modelo más grande dio tiempos peores.
+- **Despliegue:** debe estar en HTTPS (Cloud Run, Fly.io, un VPS con Caddy...). La app rechaza http.
+- **Autenticación:** `APP_TOKEN` es un secreto compartido que se escribe en la app; sirve para uso personal. Para publicar la app hay que reemplazarlo por cuentas de usuario y límites por usuario (Fase 5), o cualquiera que extraiga el token gasta tu cuota.
+- **Costo** (medición real): 14 s de audio = 348 tokens de audio + ~110 de texto. Revisa la tarifa vigente de Gemini en ai.google.dev/pricing.
+- **Privacidad:** el audio se envía a Google. La app pide consentimiento explícito antes de cada envío.

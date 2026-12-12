@@ -147,6 +147,17 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
                 if (state.timeline.clips.isEmpty()) Text("Importa un video para previsualizarlo", color = VaiColors.TextSecondary)
                 else {
                     PreviewPlayer(state, vm, control) { playing = it }
+                    state.timeline.subtitles.firstOrNull { state.playheadMs >= it.startMs && state.playheadMs < it.endMs }?.let { c ->
+                        val st = state.timeline.subtitleStyle
+                        val sizeSp = st.sizePx * maxWidth.value / 1080f
+                        Text(
+                            c.text, fontSize = sizeSp.sp, lineHeight = (sizeSp * 1.2f).sp, color = Color(st.textColor.toInt()),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.align(Alignment.TopCenter)
+                                .offset(y = maxHeight * st.yFraction - (sizeSp * 1.2f * c.text.lines().size / 2).dp)
+                                .background(Color(st.bgColor.toInt())).padding(horizontal = 6.dp),
+                        )
+                    }
                     state.timeline.texts.filter { state.playheadMs in it.startMs..it.endMs }.forEach { o ->
                         val sizeSp = o.sizePx * maxWidth.value / 1080f
                         val lines = maxOf(1, (o.text.length + 21) / 22)
@@ -247,7 +258,7 @@ private fun TimelineStrip(state: EditorState, vm: ProjectViewModel) {
 }
 
 @Composable
-private fun Panel(title: String, content: @Composable () -> Unit) {
+internal fun Panel(title: String, content: @Composable () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = VaiColors.Graphite), shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
@@ -307,7 +318,7 @@ private fun AudioPanel(state: EditorState, vm: ProjectViewModel, onPickAudio: ()
             Slider(ov.volume, { vm.setOverrideVolume(it) }, valueRange = 0f..1.5f)
             TextButton(onClick = { vm.removeOverride() }) { Text("Volver al audio original") }
         }
-        state.result?.takeIf { !it.isVideo }?.let { ResultActions(it) }
+        state.result?.takeIf { it.isAudio }?.let { ResultActions(it) }
     }
 }
 
@@ -328,14 +339,14 @@ private fun ExportPanel(state: EditorState, vm: ProjectViewModel) {
 }
 
 @Composable
-private fun ResultActions(r: com.primeraapp.vaistudio.app.ResultFile) {
+internal fun ResultActions(r: com.primeraapp.vaistudio.app.ResultFile) {
     val context = LocalContext.current
     var note by remember(r) { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("${r.label} · ${"%.1f".format(r.sizeMb)} MB", style = MaterialTheme.typography.bodyMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = {
-                note = runCatching { Files.saveToGallery(context, r); "Guardado en ${if (r.isVideo) "Movies" else "Music"}/VideoAIStudio" }
+                note = runCatching { Files.saveToGallery(context, r); "Guardado en ${if (r.isVideo) "Movies" else if (r.isAudio) "Music" else "Descargas"}/VideoAIStudio" }
                     .getOrElse { "No pude guardar: ${it.message}" }
             }) { Text("Guardar") }
             OutlinedButton(onClick = {
@@ -347,7 +358,7 @@ private fun ResultActions(r: com.primeraapp.vaistudio.app.ResultFile) {
     }
 }
 
-private val textStyles = listOf(
+internal val textStyles = listOf(
     Triple("Amarillo", 0xFF000000L, 0xFFFFD400L),
     Triple("Rojo", 0xFFFFFFFFL, 0xFFE53935L),
     Triple("Negro", 0xFFFFFFFFL, 0xFF000000L),

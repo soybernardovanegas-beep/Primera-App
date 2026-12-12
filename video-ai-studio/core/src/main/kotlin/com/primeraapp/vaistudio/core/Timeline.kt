@@ -56,11 +56,29 @@ data class TextOverlay(
     val bgColor: Long = 0xFFFFD400,
 )
 
+/** Estilo único para todos los subtítulos. Colores ARGB. */
+data class SubtitleStyle(
+    val sizePx: Int = 60,
+    val yFraction: Float = 0.58f,
+    val textColor: Long = 0xFF000000,
+    val bgColor: Long = 0xFFFFD400,
+)
+
+/** Un subtítulo en tiempo de la línea de tiempo (ms). */
+data class SubtitleCue(
+    val id: String = UUID.randomUUID().toString(),
+    val startMs: Long,
+    val endMs: Long,
+    val text: String,
+)
+
 data class Timeline(
     val clips: List<TimelineClip> = emptyList(),
     val audioOverride: AudioOverride? = null,
     val tracks: List<AudioTrack> = emptyList(),
     val texts: List<TextOverlay> = emptyList(),
+    val subtitles: List<SubtitleCue> = emptyList(),
+    val subtitleStyle: SubtitleStyle = SubtitleStyle(),
 ) {
     val totalMs: Long get() = clips.sumOf { it.durationMs }
 
@@ -138,6 +156,57 @@ object TimelineOps {
         t.copy(tracks = t.tracks.map { if (it.id == id) it.copy(volume = v.coerceIn(0f, 2f)) else it })
     fun setTrackStart(t: Timeline, id: String, startMs: Long) =
         t.copy(tracks = t.tracks.map { if (it.id == id) it.copy(startMs = startMs.coerceIn(0, t.totalMs)) else it })
+
+    // ---- subtítulos ----
+    fun setSubtitles(t: Timeline, cues: List<SubtitleCue>) =
+        t.copy(subtitles = cues.filter { it.text.isNotBlank() && it.endMs > it.startMs }.sortedBy { it.startMs })
+    fun updateSubtitle(t: Timeline, cue: SubtitleCue) = setSubtitles(t, t.subtitles.map { if (it.id == cue.id) cue else it })
+    fun removeSubtitle(t: Timeline, id: String) = t.copy(subtitles = t.subtitles.filterNot { it.id == id })
+    fun setSubtitleStyle(t: Timeline, s: SubtitleStyle) = t.copy(subtitleStyle = s.copy(yFraction = safeY(s.yFraction)))
+
+    /**
+     * Reemplaza el clip [clipId] por solo los tramos [keep] (en tiempo de la FUENTE, ms), conservando
+     * velocidad, volumen y silencio. Los subtítulos y textos se reubican para seguir a su contenido.
+     */
+    fun keepRanges(t: Timeline, clipId: String, keep: List<LongRange>): Timeline {
+        val i = t.clips.indexOfFirst { it.id == clipId }
+        if (i < 0) return t
+        val c = t.clips[i]
+        val ranges = keep.map { it.first.coerceAtLeast(c.startMs)..it.last.coerceAtMost(c.endMs) }
+            .filter { it.last - it.first >= MIN_CLIP_MS }
+        if (ranges.isEmpty()) return remove(t, clipId)
+        val parts = ranges.map { c.copy(id = UUID.randomUUID().toString(), startMs = it.first, endMs = it.last) }
+        val clipStart = t.startOf(i)
+        val oldEnd = clipStart + c.durationMs
+        val shift = c.durationMs - parts.sumOf { it.durationMs }
+        // tiempo (en la timeline) donde cae un punto fuente antes de recortar
+        fun remap(ms: Long): Long = when {
+            ms <= clipStart -> ms
+            ms >= oldEnd -> ms - shift
+            else -> {
+                val src = c.startMs + ((ms - clipStart) * c.speed).toLong()
+                var acc = 0L
+                var out = clipStart
+                for ((k, r) in ranges.withIndex()) {
+                    if (src < r.first) { out = clipStart + acc; break }
+                    if (src <= r.last) { out = clipStart + acc + ((src - r.first) / c.speed).toLong(); break }
+                    acc += parts[k].durationMs
+                    out = clipStart + acc
+                }
+                out
+            }
+        }
+        val newClips = t.clips.toMutableList().apply { removeAt(i); addAll(i, parts) }
+        return t.copy(
+            clips = newClips,
+            subtitles = t.subtitles.mapNotNull { sc ->
+                val a = remap(sc.startMs); val b = remap(sc.endMs)
+                if (b - a >= 100) sc.copy(startMs = a, endMs = b) else null
+            },
+            texts = t.texts.map { tx -> tx.copy(startMs = remap(tx.startMs), endMs = remap(tx.endMs).coerceAtLeast(remap(tx.startMs) + MIN_TEXT_MS)) },
+            tracks = t.tracks.map { tr -> tr.copy(startMs = remap(tr.startMs)) },
+        )
+    }
 
     // ---- textos ----
     const val MIN_TEXT_MS = 300L

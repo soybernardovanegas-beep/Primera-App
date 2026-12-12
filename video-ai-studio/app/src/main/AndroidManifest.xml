@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- INTERNET solo se usa para enviar audio a TU servicio de transcripción, y únicamente tras tu confirmación. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Sin permisos de almacenamiento: los videos se eligen con el selector del sistema (SAF).
          RECORD_AUDIO se pide solo al grabar voz en off. CAMERA se añadirá cuando se grabe video. -->
     <application

@@ -1,0 +1,62 @@
+package com.primeraapp.vaistudio.ai
+
+import com.primeraapp.vaistudio.core.SubtitleCue
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+class TranscriptionException(message: String) : Exception(message)
+
+/**
+ * Cliente del servicio de transcripción propio (ver /backend). La app no habla nunca con Gemini
+ * directamente: así la clave API no está en el APK.
+ */
+class TranscriptionClient(
+    private val baseUrl: String,
+    private val token: String,
+    private val requireHttps: Boolean = true,
+) {
+    fun transcribe(audio: File, mime: String, lang: String, durationMs: Long): List<SubtitleCue> {
+        val base = baseUrl.trim().trimEnd('/')
+        if (base.isEmpty() || token.isBlank()) throw TranscriptionException("Configura la dirección y el código del servicio de transcripción.")
+        if (requireHttps && !base.startsWith("https://")) throw TranscriptionException("La dirección debe empezar con https:// (el audio viaja cifrado).")
+        if (audio.length() > MAX_BYTES) throw TranscriptionException("El audio pesa ${audio.length() / 1_048_576} MB; el máximo es ${MAX_BYTES / 1_048_576} MB (~14 min).")
+
+        val conn = URL("$base/transcribe?lang=$lang&durationMs=$durationMs").openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 180_000
+            conn.setRequestProperty("content-type", mime)
+            conn.setRequestProperty("x-app-token", token)
+            conn.setFixedLengthStreamingMode(audio.length())
+            audio.inputStream().use { i -> conn.outputStream.use { o -> i.copyTo(o) } }
+
+            val code = conn.responseCode
+            val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText().orEmpty()
+            if (code !in 200..299) throw TranscriptionException(
+                when (code) {
+                    401 -> "El código del servicio no es correcto."
+                    413 -> "El audio es demasiado grande para el servicio."
+                    else -> "El servicio respondió $code" + (runCatching { ": " + JSONObject(body).getString("error") }.getOrDefault(""))
+                }
+            )
+            val arr = JSONObject(body).getJSONArray("cues")
+            return (0 until arr.length()).map { arr.getJSONObject(it) }.map {
+                SubtitleCue(startMs = it.getLong("startMs"), endMs = it.getLong("endMs"), text = it.getString("text"))
+            }.filter { it.endMs > it.startMs && it.text.isNotBlank() }
+        } catch (e: TranscriptionException) {
+            throw e
+        } catch (e: java.io.IOException) {
+            throw TranscriptionException("No pude conectar con el servicio: ${e.message}")
+        } catch (e: org.json.JSONException) {
+            throw TranscriptionException("El servicio respondió algo inesperado.")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    companion object { const val MAX_BYTES = 14L * 1024 * 1024 }
+}

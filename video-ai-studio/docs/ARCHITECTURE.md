@@ -10,9 +10,10 @@ app            UI (Compose), navegación, ViewModels. Solo ensambla.
 design-system  Tema oscuro (carbón/grafito, violeta, azul eléctrico), formas redondeadas.
 core           Modelos puros: MediaAsset, Timeline/TimelineClip, TimelineOps (cortar, dividir, duplicar, mover, velocidad...), History (deshacer/rehacer).
 media-import   Importa videos con el selector del sistema (SAF) y lee metadatos. No carga el video en memoria.
-audio-engine   Decodificación a PCM, limpieza de audio (paso-alto + reducción de ruido espectral + nivelado) y escritura WAV. El DSP es Kotlin puro y tiene pruebas.
+audio-engine   Detector de silencios, ajuste de tiempos de subtítulos a la voz (CueAligner), decodificación a PCM, limpieza de audio (paso-alto + reducción de ruido espectral + nivelado) y escritura WAV. El DSP es Kotlin puro y tiene pruebas.
+ai-engine      Cliente HTTP del servicio de transcripción propio (nunca habla con Gemini directo: la clave no va en el APK).
 projects       Proyectos como JSON (un archivo por proyecto, escritura atómica): guardar, abrir, duplicar, renombrar, eliminar. Autoguardado y recuperación de sesión desde la app.
-video-engine   Exportación con Media3 Transformer: MP4 H.264/AAC con recorte, velocidad, volumen, audio de reemplazo; extracción de audio M4A.
+video-engine   Exportación (incluye textos y subtítulos quemados) con Media3 Transformer: MP4 H.264/AAC con recorte, velocidad, volumen, audio de reemplazo; extracción de audio M4A.
 ```
 
 Regla de dependencias: `app → {design-system, media-import, core}`, `media-import → core`.
@@ -50,9 +51,20 @@ El motor de edición (modelo de timeline + exportación) vivirá en módulos sin
 - **Exportar** MP4 H.264/AAC 720p/1080p vertical o 1080p horizontal, con progreso, cancelación y control de espacio.
 - **Proyectos:** autoguardado (800 ms tras el último cambio), abrir al iniciar el más reciente, duplicar, renombrar, eliminar (borra también los audios propios no usados por otros proyectos).
 
+**Fase 3, parte 1** (compila; 55 pruebas pasan; **sin probar en teléfono**):
+- **Eliminar silencios** (en el teléfono): analiza, muestra cuánto quitaría y solo aplica si el usuario aprueba; se puede deshacer. Reubica subtítulos, textos y pistas tras los cortes. Si no hay voz clara frente al fondo, no toca nada.
+- **Subtítulos:** generar con IA (vía `backend/`), importar/exportar SRT, editar texto y tiempos, estilo y posición, quemados en el MP4 con un solo overlay.
+- **Ajuste a la voz:** los modelos aciertan el texto pero fallan los tiempos; `CueAligner` los acerca al arranque/fin real de la voz.
+- **Backend** (`backend/`): Node sin dependencias; la clave de Gemini solo existe ahí. Probado de punta a punta con audio real (ver README).
+
+**Pendiente de la Fase 3:** edición automática, asistente por instrucciones, generador de guiones, subtítulos animados / palabras resaltadas, detección de idioma, mejora de video.
+
 **Pendiente de la Fase 2:** reproducir al revés, fundidos de audio, grabar video con la cámara.
 
 ## Límites conocidos
+- **Transcripción:** el texto fue correcto en la prueba, pero los tiempos del modelo fallaron entre 180 y 690 ms. `CueAligner` los corrige solo si hay silencio sostenido (≥160 ms) junto al borde; entre frases pegadas se queda con el tiempo del modelo. Medido sobre un audio sintético de 14 s; falta probar con voz humana y ruido real. Máx. ~14 min de audio por envío.
+- **Silencios:** probado con señales sintéticas y voz sintética; no con voz humana real con ruido ambiente. Si cortan de más o de menos, ajusta la sensibilidad.
+- La app envía **solo el audio** y únicamente tras un diálogo de confirmación. El código del servicio (`APP_TOKEN`) es un secreto compartido adecuado para uso personal, no para publicar la app.
 - **MP3 no se genera.** Android no trae codificador MP3 y FFmpeg/LAME añaden licencia GPL y ~20 MB. Se exporta M4A (AAC) o WAV.
 - La limpieza de audio es **sustracción espectral**: reduce ruido de fondo *constante* (ventilador, siseo, zumbido). No separa voces ni quita ruidos que cambian (tráfico, música). No es comparable a Adobe Podcast, que usa IA en la nube.
 - El audio mejorado externo debe venir del **audio extraído de este mismo video** (misma duración) para quedar sincronizado. Si cambias cortes después de extraer, hay que extraer de nuevo.

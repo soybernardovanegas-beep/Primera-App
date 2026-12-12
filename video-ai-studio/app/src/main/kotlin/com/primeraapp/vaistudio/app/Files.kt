@@ -11,15 +11,18 @@ import java.io.File
 /** Resultado de una exportación, listo para guardar o compartir. */
 data class ResultFile(val file: File, val mime: String, val label: String) {
     val isVideo get() = mime.startsWith("video")
+    val isAudio get() = mime.startsWith("audio")
     val sizeMb get() = file.length() / 1_048_576.0
 }
 
 object Files {
     /** Guarda en Movies/ o Music/ con MediaStore (no requiere permisos en Android 10+). */
     fun saveToGallery(context: Context, r: ResultFile): Uri {
-        val video = r.isVideo
-        val collection = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        val dir = if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_MUSIC
+        val (collection, dir) = when {
+            r.isVideo -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI to Environment.DIRECTORY_MOVIES
+            r.isAudio -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI to Environment.DIRECTORY_MUSIC
+            else -> MediaStore.Downloads.EXTERNAL_CONTENT_URI to Environment.DIRECTORY_DOWNLOADS
+        }
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, r.file.name)
             put(MediaStore.MediaColumns.MIME_TYPE, r.mime)
