@@ -17,6 +17,29 @@ data class ColorAdjust(
     fun clamped() = copy(brightness = brightness.coerceIn(-0.4f, 0.4f), contrast = contrast.coerceIn(-0.5f, 0.5f), saturation = saturation.coerceIn(-1f, 1f))
 }
 
+/** Entrada/salida suaves y zoom lento de un clip. Solo se ven en la exportación. */
+data class ClipFx(val fadeInMs: Long = 0, val fadeOutMs: Long = 0, val zoomEnd: Float = 1f) {
+    val isNone get() = fadeInMs == 0L && fadeOutMs == 0L && zoomEnd == 1f
+    fun clamped() = copy(fadeInMs = fadeInMs.coerceIn(0, 2000), fadeOutMs = fadeOutMs.coerceIn(0, 2000), zoomEnd = zoomEnd.coerceIn(1f, 1.5f))
+}
+
+/** Matemática de los efectos (pura, para poder probarla). t y dur en microsegundos del clip YA con velocidad aplicada. */
+object FxMath {
+    /** 0 = negro, 1 = normal. Los fundidos se acortan si el clip es más corto que ambos. */
+    fun brightness(tUs: Long, durUs: Long, fx: ClipFx): Float {
+        if (durUs <= 0) return 1f
+        val maxEach = durUs / 2
+        val fin = minOf(fx.fadeInMs * 1000, maxEach); val fout = minOf(fx.fadeOutMs * 1000, maxEach)
+        var f = 1f
+        if (fin > 0 && tUs < fin) f = minOf(f, (tUs.coerceAtLeast(0).toFloat() / fin))
+        if (fout > 0 && tUs > durUs - fout) f = minOf(f, ((durUs - tUs).coerceAtLeast(0).toFloat() / fout))
+        return f.coerceIn(0f, 1f)
+    }
+    /** Escala de 1 a zoomEnd, lineal en el tiempo. */
+    fun zoom(tUs: Long, durUs: Long, fx: ClipFx): Float =
+        if (durUs <= 0 || fx.zoomEnd <= 1f) 1f else 1f + (fx.zoomEnd - 1f) * (tUs.toFloat() / durUs).coerceIn(0f, 1f)
+}
+
 data class TimelineClip(
     val id: String = UUID.randomUUID().toString(),
     val assetId: String,
@@ -29,6 +52,7 @@ data class TimelineClip(
     val volume: Float = 1f,
     val muted: Boolean = false,
     val color: ColorAdjust = ColorAdjust(),
+    val fx: ClipFx = ClipFx(),
 ) {
     /** Duración del clip en la línea de tiempo (ya aplicada la velocidad). */
     val durationMs: Long get() = ((endMs - startMs) / speed).roundToLong()
@@ -162,6 +186,8 @@ object TimelineOps {
 
     fun setColor(t: Timeline, clipId: String, c: ColorAdjust) = update(t, clipId) { it.copy(color = c.clamped()) }
     fun setColorAll(t: Timeline, c: ColorAdjust) = t.copy(clips = t.clips.map { it.copy(color = c.clamped()) })
+
+    fun setFx(t: Timeline, clipId: String, fx: ClipFx) = update(t, clipId) { it.copy(fx = fx.clamped()) }
 
     fun setMuted(t: Timeline, clipId: String, muted: Boolean) =
         update(t, clipId) { it.copy(muted = muted) }

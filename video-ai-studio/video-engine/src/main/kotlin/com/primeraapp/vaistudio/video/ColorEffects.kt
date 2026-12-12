@@ -4,7 +4,11 @@ import androidx.media3.common.Effect
 import androidx.media3.effect.Brightness
 import androidx.media3.effect.Contrast
 import androidx.media3.effect.HslAdjustment
+import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.RgbAdjustment
+import androidx.media3.effect.RgbMatrix
+import com.primeraapp.vaistudio.core.ClipFx
+import com.primeraapp.vaistudio.core.FxMath
 import com.primeraapp.vaistudio.core.ColorAdjust
 import com.primeraapp.vaistudio.core.ColorFilter
 
@@ -21,6 +25,21 @@ object ColorEffects {
             ColorFilter.WARM -> list += RgbAdjustment.Builder().setRedScale(1.08f).setBlueScale(0.9f).build()
             ColorFilter.COOL -> list += RgbAdjustment.Builder().setRedScale(0.9f).setBlueScale(1.08f).build()
             else -> {}
+        }
+        return list
+    }
+
+    /** Fundidos y zoom del clip. [durUs] = duración del clip en la línea de tiempo (ya con velocidad). */
+    fun fx(fx: ClipFx, durUs: Long): List<Effect> {
+        if (fx.isNone) return emptyList()
+        val list = mutableListOf<Effect>()
+        if (fx.zoomEnd > 1f) list += MatrixTransformation { t ->
+            val z = FxMath.zoom(t, durUs, fx)
+            android.graphics.Matrix().apply { setScale(z, z) }
+        }
+        if (fx.fadeInMs > 0 || fx.fadeOutMs > 0) list += RgbMatrix { t, _ ->
+            val b = FxMath.brightness(t, durUs, fx)
+            floatArrayOf(b, 0f, 0f, 0f,  0f, b, 0f, 0f,  0f, 0f, b, 0f,  0f, 0f, 0f, 1f)
         }
         return list
     }

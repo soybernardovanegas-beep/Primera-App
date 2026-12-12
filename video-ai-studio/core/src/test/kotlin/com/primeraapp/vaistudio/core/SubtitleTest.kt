@@ -132,4 +132,24 @@ class SubtitleTest {
         assertEquals(2_000L, r.timeline.texts[0].endMs)
         assertTrue(Templates.apply(Timeline(listOf(clip(5000))), Templates.byId("demo_limpia")!!, emptyMap()).timeline.texts.isEmpty())
     }
+
+    @Test fun fadeMath() {
+        val fx = ClipFx(fadeInMs = 1000, fadeOutMs = 1000)
+        val dur = 10_000_000L
+        assertEquals(0f, FxMath.brightness(0, dur, fx)); assertEquals(0.5f, FxMath.brightness(500_000, dur, fx), 1e-4f)
+        assertEquals(1f, FxMath.brightness(5_000_000, dur, fx)); assertEquals(0.5f, FxMath.brightness(9_500_000, dur, fx), 1e-4f)
+        assertEquals(0f, FxMath.brightness(dur, dur, fx))
+        assertEquals(1f, FxMath.brightness(0, dur, ClipFx()))
+        // clip más corto que los dos fundidos: nunca pasa de lo posible y llega a 1 como máximo en el medio
+        val short = FxMath.brightness(500_000, 1_000_000, fx); assertTrue(short in 0.99f..1f)
+    }
+
+    @Test fun zoomMathAndClamp() {
+        val fx = ClipFx(zoomEnd = 1.2f)
+        assertEquals(1f, FxMath.zoom(0, 1000, fx)); assertEquals(1.1f, FxMath.zoom(500, 1000, fx), 1e-4f); assertEquals(1.2f, FxMath.zoom(5000, 1000, fx), 1e-4f)
+        assertEquals(1f, FxMath.zoom(500, 1000, ClipFx()))
+        val c = ClipFx(-5, 99999, 9f).clamped(); assertEquals(0L, c.fadeInMs); assertEquals(2000L, c.fadeOutMs); assertEquals(1.5f, c.zoomEnd)
+        val base = Timeline(listOf(clip(5000)))
+        assertEquals(ClipFx(fadeInMs = 500), TimelineOps.setFx(base, base.clips[0].id, ClipFx(fadeInMs = 500)).clips[0].fx)
+    }
 }

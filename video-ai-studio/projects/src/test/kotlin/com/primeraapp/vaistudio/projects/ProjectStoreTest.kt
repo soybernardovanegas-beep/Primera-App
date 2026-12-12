@@ -82,4 +82,10 @@ class ProjectStoreTest {
         val l = store.load("c")!!.timeline
         assertEquals(colored, l); assertTrue(l.clips[1].color.isNeutral)
     }
+
+    @Test fun fxRoundTrips() {
+        val t = sample(); val f = t.copy(clips = t.clips.map { it.copy(fx = com.primeraapp.vaistudio.core.ClipFx(500, 1000, 1.25f)) })
+        store.save("f", "F", f, null)
+        assertEquals(f, store.load("f")!!.timeline)
+    }
 }

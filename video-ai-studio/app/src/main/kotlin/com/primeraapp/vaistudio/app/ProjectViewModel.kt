@@ -704,4 +704,6 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             true
         } catch (e: IllegalArgumentException) { showMessage(e.message ?: "No se pudo aplicar."); false }
     }
+
+    fun setFx(fx: com.primeraapp.vaistudio.core.ClipFx) = withSelected { t, id -> TimelineOps.setFx(t, id, fx) }
 }

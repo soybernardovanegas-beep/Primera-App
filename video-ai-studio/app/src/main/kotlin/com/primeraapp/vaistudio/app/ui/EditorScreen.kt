@@ -200,7 +200,7 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
         }
         OutlinedButton(onClick = pickVideo, shape = RoundedCornerShape(16.dp)) { Text("Agregar videos") }
 
-        state.selected?.let { ClipPanel(it, vm); ColorPanel(it, vm) }
+        state.selected?.let { ClipPanel(it, vm); ColorPanel(it, vm); FxPanel(it, vm) }
         TextPanel(state, vm)
         TracksPanel(state, vm, onPickMusic = { pickMusic.launch(arrayOf("audio/*")) }, onRecord = onRecordClick)
         AudioPanel(state, vm) { pickAudio.launch(arrayOf("audio/*")) }
@@ -483,6 +483,26 @@ private fun ColorPanel(clip: com.primeraapp.vaistudio.core.TimelineClip, vm: Pro
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { vm.setColorAll(c) }) { Text("Aplicar a todos los clips") }
             if (!c.isNeutral) TextButton(onClick = { vm.setColor(com.primeraapp.vaistudio.core.ColorAdjust()) }) { Text("Restablecer") }
+        }
+    }
+}
+
+@Composable
+private fun FxPanel(clip: com.primeraapp.vaistudio.core.TimelineClip, vm: ProjectViewModel) {
+    val f = clip.fx
+    Panel("Entrada, salida y zoom") {
+        Text("Solo se ven en el video exportado (no en la vista previa).", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Text("Aparecer desde negro", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(0L, 300L, 600L, 1000L).forEach { v -> FilterChip(selected = f.fadeInMs == v, onClick = { vm.setFx(f.copy(fadeInMs = v)) }, label = { Text(if (v == 0L) "No" else "${v / 1000.0} s") }) }
+        }
+        Text("Desaparecer a negro", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(0L, 300L, 600L, 1000L).forEach { v -> FilterChip(selected = f.fadeOutMs == v, onClick = { vm.setFx(f.copy(fadeOutMs = v)) }, label = { Text(if (v == 0L) "No" else "${v / 1000.0} s") }) }
+        }
+        Text("Zoom lento hasta", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(1f, 1.1f, 1.2f, 1.35f).forEach { v -> FilterChip(selected = f.zoomEnd == v, onClick = { vm.setFx(f.copy(zoomEnd = v)) }, label = { Text(if (v == 1f) "No" else "${(v * 100).toInt()} %") }) }
         }
     }
 }

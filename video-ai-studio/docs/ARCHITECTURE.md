@@ -93,3 +93,8 @@ cd video-ai-studio
   - Los valores de los filtros cálido/frío son ajustes simples de rojo/azul, no LUTs profesionales.
 - **Plantillas** (`Templates`): "Anuncio con oferta", "Solo gancho", "Demostración limpia". Son recetas sobre TU video (textos en zona segura, estilo de subtítulos, formato). Piden los textos al usuario; no traen medios, música ni textos de ejemplo. Probadas en pruebas unitarias, no sobre video real.
 - **No hecho en la Fase 4:** estabilización (Media3 no la incluye; haría falta un algoritmo propio o una librería), efectos/transiciones, selección de plantillas por red social, plantillas guardadas por el usuario.
+
+## Fase 4, parte 2 (compila; 74 pruebas pasan; **sin probar en teléfono**)
+- **Entrada/salida y zoom por clip** (`ClipFx`): aparecer desde negro, desaparecer a negro (0,3–1 s) y zoom lento hasta 110–135 %. La matemática (`FxMath`) está probada con pruebas unitarias; los efectos de Media3 (`RgbMatrix`, `MatrixTransformation`) NO se han visto renderizados. Riesgo conocido: no verifiqué que el tiempo que Media3 entrega a estos efectos sea relativo al inicio de cada clip (lo supongo); si no lo fuera, los fundidos saldrían mal.
+- Solo en exportación; la vista previa no los muestra (el panel lo dice).
+- **Sigue sin hacerse en la Fase 4:** estabilización, transiciones entre clips (fundido cruzado: Media3 1.5.1 no lo trae), fundidos de audio, plantillas por red social y plantillas guardadas por el usuario.

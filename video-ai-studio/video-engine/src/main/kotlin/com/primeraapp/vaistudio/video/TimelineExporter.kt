@@ -185,6 +185,7 @@ class TimelineExporter(private val context: Context) {
         val video = mutableListOf<Effect>()
         video += ColorEffects.of(c.color)
         if (c.speed != 1f) video += SpeedChangeEffect(c.speed)
+        video += ColorEffects.fx(c.fx, c.durationMs * 1000)
         video += Presentation.createForWidthAndHeight(p.width, p.height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
         return EditedMediaItem.Builder(mediaItem(c))
             .setRemoveAudio(removeAudio || c.muted)
