@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.rememberUpdatedState
@@ -63,6 +64,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -290,17 +292,41 @@ private fun TimelineStrip(state: EditorState, vm: ProjectViewModel) {
             t.clips.forEach { c ->
                 val cs = acc; val ce = acc + c.durationMs; acc = ce
                 val vis = ViewMath.visible(cs, ce, start, viewMs) ?: return@forEach
-                Box(Modifier.offset(x = ((vis.first - start) * dpPerMs).dp, y = 72.dp).width(((vis.last + 1 - vis.first) * dpPerMs).dp).height(10.dp)
+                Box(Modifier.offset(x = ((vis.first - start) * dpPerMs).dp, y = 69.dp).width(((vis.last + 1 - vis.first) * dpPerMs).dp).height(10.dp)
                     .background(if (c.muted || t.audioOverride != null) Color(0xFF555566) else Color(0xFF2E7D5B), RoundedCornerShape(4.dp)))
             }
-            t.tracks.forEachIndexed { i, tr ->
-                val vis = ViewMath.visible(tr.startMs, tr.startMs + tr.durationMs, start, viewMs) ?: return@forEachIndexed
-                Box(Modifier.offset(x = ((vis.first - start) * dpPerMs).dp, y = 86.dp).width(((vis.last + 1 - vis.first) * dpPerMs).dp).height(12.dp)
-                    .background(if (tr.kind == TrackKind.MUSIC) Color(0xFFD9822B) else Color(0xFFC2415C), RoundedCornerShape(4.dp)))
-            }
+            t.tracks.forEach { tr -> key(tr.id) { TrackBar(tr, start, viewMs, dpPerMs, zoomNow, vm) } }
             Text(buildString { append("audio del video"); if (t.tracks.isNotEmpty()) append(" · ♪ música · 🎤 voz") }, fontSize = 9.sp,
-                color = VaiColors.TextSecondary, modifier = Modifier.offset(x = 6.dp, y = 98.dp))
+                color = VaiColors.TextSecondary, modifier = Modifier.offset(x = 6.dp, y = 100.dp))
             Box(Modifier.offset(x = (widthDp / 2f).dp).width(2.dp).fillMaxHeight().background(VaiColors.Violet))
+        }
+    }
+}
+
+/** Barra de música / voz en la línea de tiempo: se arrastra con el dedo; el cambio se guarda al soltar (un solo paso en «Deshacer»). */
+@Composable
+private fun TrackBar(tr: AudioTrack, start: Long, viewMs: Long, dpPerMs: Float, zoomNow: androidx.compose.runtime.State<Float>, vm: ProjectViewModel) {
+    val density = LocalDensity.current.density
+    var dragMs by remember(tr.id, tr.startMs) { mutableStateOf(0L) }
+    val s0 = (tr.startMs + dragMs).coerceAtLeast(0)
+    val vis = ViewMath.visible(s0, s0 + tr.durationMs, start, viewMs) ?: return
+    val color = if (tr.kind == TrackKind.MUSIC) Color(0xFFD9822B) else Color(0xFFC2415C)
+    Box(
+        Modifier.offset(x = ((vis.first - start) * dpPerMs).dp, y = 80.dp)
+            .width(((vis.last + 1 - vis.first) * dpPerMs).dp.coerceAtLeast(24.dp)).height(24.dp)
+            .pointerInput(tr.id, tr.startMs) {
+                detectDragGestures(
+                    onDragEnd = { vm.setTrackStart(tr.id, (tr.startMs + dragMs).coerceAtLeast(0)) },
+                    onDragCancel = { dragMs = 0 },
+                ) { change, drag ->
+                    change.consume()
+                    dragMs += (drag.x / density / (zoomNow.value / 1000f)).toLong()
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(Modifier.fillMaxWidth().height(14.dp).background(color, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp)) {
+            Text((if (tr.kind == TrackKind.MUSIC) "♪ " else "🎤 ") + tr.name, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
         }
     }
 }
@@ -320,7 +346,7 @@ private fun ClipPanel(clip: com.primeraapp.vaistudio.core.TimelineClip, vm: Proj
     Panel("Clip: ${clip.name}") {
         Text("Velocidad", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(0.5f, 0.75f, 1f, 1.5f, 2f, 3f).forEach { v ->
+            listOf(0.5f, 0.75f, 1f, 1.2f, 1.5f, 2f, 3f).forEach { v ->
                 FilterChip(selected = clip.speed == v, onClick = { vm.setSpeed(v) }, label = { Text("${v}x") })
             }
         }
