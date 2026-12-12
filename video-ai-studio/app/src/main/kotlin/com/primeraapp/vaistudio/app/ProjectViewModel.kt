@@ -299,10 +299,10 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun freeBytes() = app.cacheDir.usableSpace
 
     /** Extrae el audio del timeline (con velocidad/volumen aplicados) como M4A. */
-    private suspend fun extractM4a(): File {
+    private suspend fun extractM4a(t: Timeline = _state.value.timeline, label: String = "Extrayendo audio…"): File {
         val out = outFile("audio_${System.currentTimeMillis()}.m4a")
         val ex = TimelineExporter(app).also { exporter = it }
-        return runExporter(ex, "Extrayendo audio…") { cb -> ex.exportAudio(_state.value.timeline, out, cb) }
+        return runExporter(ex, label) { cb -> ex.exportAudio(t, out, cb) }
     }
 
     private suspend fun runExporter(
@@ -582,23 +582,31 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     /** Extrae el audio de la línea de tiempo, lo transcribe y ajusta los tiempos a la voz real. Dentro de [runTask]. */
     private suspend fun transcribeToCues(lang: String): List<SubtitleCue> {
         val cl = client()
-        val m4a = extractM4a()
-        try {
-            val total = _state.value.timeline.totalMs
-            _state.update { it.copy(busy = Busy("Transcribiendo…")) }
-            val raw = withContext(Dispatchers.IO) { cl.transcribe(m4a, "audio/mp4", lang, total) }
-            _state.update { it.copy(busy = Busy("Ajustando tiempos a la voz…")) }
-            val aligned = withContext(Dispatchers.Default) {
-                val lv = runCatching { SilenceAnalyzer.levels(app, Uri.fromFile(m4a)) }.getOrDefault(FloatArray(0))
-                val snapped = CueAligner.snap(raw.map { CueAligner.Span(it.startMs, it.endMs) }, lv, SilenceAnalyzer.WINDOW_MS)
-                raw.mapIndexed { i, c -> c.copy(startMs = snapped[i].startMs, endMs = snapped[i].endMs) }
-            }
-            val cues = aligned.flatMap { c ->
-                if (c.endMs - c.startMs > 6_000 || c.text.length > 64) SubtitleSplitter.split(c.text, c.startMs, c.endMs) else listOf(c)
-            }
-            if (cues.isEmpty()) error("No se detectó voz para transcribir.")
-            return cues
-        } finally { m4a.delete() }
+        val timeline = _state.value.timeline
+        val total = timeline.totalMs
+        // Los videos largos se transcriben por partes de 5 min (el servicio acepta ~14 MB por envío); los tiempos se corrigen con el inicio de cada parte.
+        val parts = (0 until ((total + CHUNK_MS - 1) / CHUNK_MS).toInt()).map { it * CHUNK_MS to minOf(total, (it + 1) * CHUNK_MS) }
+        val all = mutableListOf<SubtitleCue>()
+        for ((i, part) in parts.withIndex()) {
+            val (from, to) = part
+            val tag = if (parts.size > 1) " (parte ${i + 1} de ${parts.size})" else ""
+            val m4a = extractM4a(if (parts.size > 1) TimelineOps.slice(timeline, from, to) else timeline, "Extrayendo audio$tag…")
+            try {
+                _state.update { it.copy(busy = Busy("Transcribiendo$tag…")) }
+                val raw = withContext(Dispatchers.IO) { cl.transcribe(m4a, "audio/mp4", lang, to - from) }
+                _state.update { it.copy(busy = Busy("Ajustando tiempos a la voz$tag…")) }
+                val aligned = withContext(Dispatchers.Default) {
+                    val lv = runCatching { SilenceAnalyzer.levels(app, Uri.fromFile(m4a)) }.getOrDefault(FloatArray(0))
+                    val snapped = CueAligner.snap(raw.map { CueAligner.Span(it.startMs, it.endMs) }, lv, SilenceAnalyzer.WINDOW_MS)
+                    raw.mapIndexed { k, c -> c.copy(startMs = snapped[k].startMs, endMs = snapped[k].endMs) }
+                }
+                aligned.flatMap { c ->
+                    if (c.endMs - c.startMs > 6_000 || c.text.length > 64) SubtitleSplitter.split(c.text, c.startMs, c.endMs) else listOf(c)
+                }.forEach { all += it.copy(startMs = it.startMs + from, endMs = it.endMs + from) }
+            } finally { m4a.delete() }
+        }
+        if (all.isEmpty()) error("No se detectó voz para transcribir.")
+        return all
     }
 
     fun updateSubtitle(c: SubtitleCue) = edit { TimelineOps.updateSubtitle(it, c) }
@@ -901,6 +909,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val MAX_STAB_MS = 90_000L
+        const val CHUNK_MS = 5 * 60_000L
         const val STAB_W = 96
         const val STAB_H = 54
     }

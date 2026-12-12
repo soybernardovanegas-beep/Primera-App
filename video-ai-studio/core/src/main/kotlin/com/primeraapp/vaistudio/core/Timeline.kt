@@ -234,6 +234,21 @@ object TimelineOps {
     fun setTrackStart(t: Timeline, id: String, startMs: Long) =
         t.copy(tracks = t.tracks.map { if (it.id == id) it.copy(startMs = startMs.coerceIn(0, t.totalMs)) else it })
 
+    /** Solo los clips (con velocidad y recortes) entre [fromMs] y [toMs] de la línea de tiempo; sirve para procesar videos largos por partes. */
+    fun slice(t: Timeline, fromMs: Long, toMs: Long): Timeline {
+        val out = mutableListOf<TimelineClip>()
+        var acc = 0L
+        for (c in t.clips) {
+            val cs = acc; val ce = acc + c.durationMs; acc = ce
+            val a = maxOf(fromMs, cs); val b = minOf(toMs, ce)
+            if (b - a < 1) continue
+            val s0 = c.startMs + ((a - cs) * c.speed).roundToLong()
+            val e0 = if (b >= ce) c.endMs else c.startMs + ((b - cs) * c.speed).roundToLong()
+            out += c.copy(startMs = s0, endMs = e0.coerceAtLeast(s0 + 1))
+        }
+        return Timeline(clips = out)
+    }
+
     /** Deja el video con a lo sumo [maxMs]: quita clips enteros del final y recorta el último. Reajusta lo que quede fuera. */
     fun trimToDuration(t: Timeline, maxMs: Long): Timeline {
         if (maxMs <= 0 || t.totalMs <= maxMs) return t
