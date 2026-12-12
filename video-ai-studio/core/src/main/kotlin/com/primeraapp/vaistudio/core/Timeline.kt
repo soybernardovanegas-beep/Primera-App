@@ -126,7 +126,13 @@ data class SubtitleStyle(
     val highlightColor: Long = 0xFFE53935,
     /** Id de [SubtitleFonts]: tipografías del sistema Android (no se descarga nada ni se agrega ningún archivo). */
     val font: String = SubtitleFonts.DEFAULT,
-)
+    /** Forma del fondo del subtítulo. */
+    val shape: SubtitleShape = SubtitleShape.RECT,
+) {
+    companion object { const val MIN_SIZE = 30; const val MAX_SIZE = 130 }
+}
+
+enum class SubtitleShape(val label: String) { RECT("Rectángulo"), ROUNDED("Redondeado"), NONE("Sin fondo (con sombra)") }
 
 /** Tipografías disponibles en cualquier Android (familias del sistema). */
 object SubtitleFonts {

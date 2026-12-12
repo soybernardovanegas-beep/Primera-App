@@ -19,6 +19,9 @@ import com.primeraapp.vaistudio.audio.SilenceDetector
 import com.primeraapp.vaistudio.core.AudioOverride
 import com.primeraapp.vaistudio.core.Srt
 import com.primeraapp.vaistudio.core.SubtitleCue
+import com.primeraapp.vaistudio.core.SubtitleRetime
+import com.primeraapp.vaistudio.core.SubtitleShape
+import com.primeraapp.vaistudio.core.Glossary
 import com.primeraapp.vaistudio.core.SubtitleSplitter
 import com.primeraapp.vaistudio.core.SubtitleStyle
 import com.primeraapp.vaistudio.core.AudioTrack
@@ -109,6 +112,7 @@ data class EditorState(
     val userTemplates: List<com.primeraapp.vaistudio.core.UserTemplate> = emptyList(),
     val generated: GeneratedContent? = null,
     val transcribeUrl: String = "",
+    val glossary: String = "",
     val transcribeToken: String = "",
 ) {
     val timeline get() = history.present
@@ -129,7 +133,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("vai", android.content.Context.MODE_PRIVATE)
 
     init {
-        _state.update { it.copy(transcribeUrl = prefs.getString("tUrl", "") ?: "", transcribeToken = prefs.getString("tToken", "") ?: "") }
+        _state.update { it.copy(transcribeUrl = prefs.getString("tUrl", "") ?: "", transcribeToken = prefs.getString("tToken", "") ?: "", glossary = prefs.getString("glossary", "") ?: "") }
     }
 
     init { loadUserTemplates() }
@@ -233,7 +237,12 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
 
     // ---------- Edición ----------
     private fun edit(f: (Timeline) -> Timeline) = _state.update { s ->
-        val h = s.history.push(f(s.history.present))
+        val old = s.history.present
+        var new = f(old)
+        // los subtítulos siguen a lo que se dice cuando se corta, borra, mueve, recorta o cambia la velocidad
+        if (old.subtitles.isNotEmpty() && new.subtitles == old.subtitles && SubtitleRetime.clipsChanged(old, new))
+            new = new.copy(subtitles = SubtitleRetime.retime(old, new))
+        val h = s.history.push(new)
         s.copy(history = h, result = if (h === s.history) s.result else null)
     }
 
@@ -567,10 +576,64 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     fun transcribe(lang: String = "es") {
         if (!requireClips()) return
         runTask {
-            val cues = transcribeToCues(lang)
+            val cues = Glossary.applyAll(transcribeToCues(lang), Glossary.parse(_state.value.glossary))
             edit { TimelineOps.setSubtitles(it, cues) }
             _state.update { it.copy(message = "${cues.size} subtítulos generados. Revísalos: la transcripción automática puede equivocarse.") }
         }
+    }
+
+    fun setGlossary(text: String) { prefs.edit().putString("glossary", text).apply(); _state.update { it.copy(glossary = text) } }
+    fun applyGlossary() {
+        val rules = Glossary.parse(_state.value.glossary)
+        if (rules.isEmpty()) { showMessage("Escribe reglas del tipo «mal=bien», una por línea."); return }
+        edit { t -> t.copy(subtitles = Glossary.applyAll(t.subtitles, rules)) }
+        showMessage("Diccionario aplicado a los subtítulos.")
+    }
+
+    /** Silencios + subtítulos + estilo podcast, en un solo paso. El audio se envía a internet: la pantalla pide consentimiento antes. */
+    fun podcastOneStep(lang: String) {
+        if (!requireClips()) return
+        runTask {
+            val before = _state.value.timeline.totalMs
+            _state.update { it.copy(busy = Busy("Analizando silencios…"), silencePlan = null) }
+            val plan = computeSilencePlan(_state.value.timeline, 0.5f, 600)
+            if (plan.cuts > 0) applyKeepRanges(plan)
+            val cues = Glossary.applyAll(transcribeToCues(lang), Glossary.parse(_state.value.glossary))
+            edit { t -> TimelineOps.setSubtitleStyle(TimelineOps.setSubtitles(t, cues), t.subtitleStyle.copy(font = "podcast", shape = SubtitleShape.ROUNDED, textColor = 0xFFFFFFFF, bgColor = 0xB3000000, sizePx = 56, yFraction = 0.72f)) }
+            _state.update { it.copy(seekNonce = it.seekNonce + 1, playheadMs = it.playheadMs.coerceAtMost(it.timeline.totalMs),
+                message = "Listo: quité ${"%.1f".format((before - it.timeline.totalMs) / 1000.0)} s de pausas y generé ${cues.size} subtítulos. Revísalos antes de exportar.") }
+        }
+    }
+
+    /** Exporta solo 10 s desde el cabezal (con subtítulos, color y efectos) para comprobar el resultado sin exportar todo. No incluye música ni voz en off. */
+    fun previewExport() {
+        if (!requireClips()) return
+        val s = _state.value
+        val from = s.playheadMs.coerceIn(0, s.timeline.totalMs)
+        val to = minOf(s.timeline.totalMs, from + 10_000)
+        if (to - from < 500) { showMessage("Mueve el cabezal antes del final para probar."); return }
+        val len = to - from
+        val part = TimelineOps.slice(s.timeline, from, to).copy(
+            subtitleStyle = s.timeline.subtitleStyle,
+            subtitles = s.timeline.subtitles.filter { it.endMs > from && it.startMs < to }
+                .map { it.copy(startMs = (it.startMs - from).coerceAtLeast(0), endMs = minOf(it.endMs - from, len)) },
+            texts = s.timeline.texts.filter { it.endMs > from && it.startMs < to }
+                .map { it.copy(startMs = (it.startMs - from).coerceAtLeast(0), endMs = minOf(it.endMs - from, len)) },
+        )
+        runTask {
+            val out = outFile("prueba_${System.currentTimeMillis()}.mp4")
+            val ex = TimelineExporter(app).also { exporter = it }
+            val f = runExporter(ex, "Exportando 10 s de prueba…") { cb -> ex.exportVideo(part, s.preset, out, cb) }
+            _state.update { it.copy(result = ResultFile(f, "video/mp4", "Prueba de 10 s desde ${fmtMs(from)} (sin música ni voz en off)")) }
+        }
+    }
+
+    /** Guarda las ediciones (cortes, ajustes, subtítulos) como archivo para compartir o revisar. No incluye los videos ni se puede importar todavía. */
+    fun shareProject() {
+        val t = _state.value.timeline
+        if (t.clips.isEmpty()) { showMessage("No hay nada que guardar."); return }
+        val f = outFile("proyecto_${System.currentTimeMillis()}.json").apply { writeText(com.primeraapp.vaistudio.projects.TimelineJson.toJson(t).toString(2)) }
+        _state.update { it.copy(result = ResultFile(f, "application/json", "Proyecto (solo las ediciones, sin los videos)")) }
     }
 
     private fun client(): TranscriptionClient {

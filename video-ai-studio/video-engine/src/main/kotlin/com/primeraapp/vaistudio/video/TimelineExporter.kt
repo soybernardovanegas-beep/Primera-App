@@ -255,6 +255,26 @@ internal class TimedText(private val o: TextOverlay, private val scale: Float) :
 }
 
 /** Muestra el subtítulo activo; fuera de cualquier subtítulo se dibuja transparente. */
+/** Fondo redondeado por línea, centrado sobre cada renglón de texto. */
+internal class RoundedLineBackground(private val color: Int, private val textPx: Int, private val tf: android.graphics.Typeface) : android.text.style.LineBackgroundSpan {
+    override fun drawBackground(c: android.graphics.Canvas, p: android.graphics.Paint, left: Int, right: Int, top: Int, baseline: Int, bottom: Int,
+                                text: CharSequence, start: Int, end: Int, lnum: Int) {
+        val line = text.subSequence(start, end).toString().trimEnd()
+        if (line.isEmpty()) return
+        val m = android.graphics.Paint(p).apply { textSize = textPx.toFloat(); typeface = tf }
+        val w = m.measureText(line)
+        val pad = textPx * 0.28f
+        val cx = (left + right) / 2f
+        val paint = android.graphics.Paint().apply { this.color = this@RoundedLineBackground.color; isAntiAlias = true }
+        c.drawRoundRect(cx - w / 2 - pad, top.toFloat(), cx + w / 2 + pad, bottom.toFloat(), textPx * 0.32f, textPx * 0.32f, paint)
+    }
+}
+
+/** Sombra del texto para subtítulos sin fondo. */
+internal class ShadowStyle(private val r: Float) : android.text.style.CharacterStyle() {
+    override fun updateDrawState(tp: android.text.TextPaint) { tp.setShadowLayer(r, r / 3f, r / 3f, Color.BLACK) }
+}
+
 internal class SubtitleOverlay(
     cues: List<SubtitleCue>, private val style: SubtitleStyle, scale: Float,
 ) : GlTextOverlay() {
@@ -266,9 +286,20 @@ internal class SubtitleOverlay(
         val s = SpannableString(TimedText.wrap(t, 26))
         s.setSpan(AbsoluteSizeSpan((st.sizePx * scale).toInt().coerceAtLeast(12)), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         s.setSpan(ForegroundColorSpan(st.textColor.toInt()), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        if (Color.alpha(st.bgColor.toInt()) > 0) s.setSpan(BackgroundColorSpan(st.bgColor.toInt()), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val px = (st.sizePx * scale).toInt().coerceAtLeast(12)
         val f = com.primeraapp.vaistudio.core.SubtitleFonts.of(st.font)
-        s.setSpan(android.text.style.TypefaceSpan(android.graphics.Typeface.create(f.family, if (f.bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val tf = android.graphics.Typeface.create(f.family, if (f.bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        s.setSpan(android.text.style.TypefaceSpan(tf), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        // líneas centradas (como en la vista previa)
+        s.setSpan(android.text.style.AlignmentSpan.Standard(android.text.Layout.Alignment.ALIGN_CENTER), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        when (st.shape) {
+            com.primeraapp.vaistudio.core.SubtitleShape.RECT ->
+                if (Color.alpha(st.bgColor.toInt()) > 0) s.setSpan(BackgroundColorSpan(st.bgColor.toInt()), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            com.primeraapp.vaistudio.core.SubtitleShape.ROUNDED ->
+                if (Color.alpha(st.bgColor.toInt()) > 0) s.setSpan(RoundedLineBackground(st.bgColor.toInt(), px, tf), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            com.primeraapp.vaistudio.core.SubtitleShape.NONE ->
+                s.setSpan(ShadowStyle(px / 14f + 2f), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         return s
     }
 

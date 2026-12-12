@@ -147,3 +147,11 @@ Reporte del usuario con capturas: zoom 362 %, brillo, saturación y temperatura 
 ## Bajar la música cuando hay voz (Fase 4)
 - `Ducking` (core, puro y con pruebas): máscara de voz con umbral relativo (si no hay rango dinámico ≥ 12 dB, no hay voz), envolvente con retención 250 ms, ataque 80 ms, liberación 500 ms, ganancia 0,25 (≈ -12 dB).
 - `Timeline.duckMusic` (persistido). Al exportar, el VM mide niveles (`SilenceAnalyzer.levels`) de los clips no silenciados / audio de reemplazo / voces en off, y `DuckAudioProcessor` aplica la curva solo a pistas de música. Solo se oye en el video exportado.
+
+## Subtítulos: diseño, tramos, reubicación y diccionario
+- `SubtitleStyle` suma `font` (familias del sistema, `SubtitleFonts`) y `shape` (`RECT`, `ROUNDED`, `NONE` con sombra). Exportación: `RoundedLineBackground` (fondo por línea), `ShadowStyle`, `AlignmentSpan` centrado. Vista previa: `SubtitleSample`. Menú: `SubtitleDesignMenu` (en el Editor con «Aa» y en IA → Subtítulos). El fondo redondeado por línea y el centrado no están comprobados en dispositivo.
+- Transcripción por tramos de 5 min (`TimelineOps.slice`), con los tiempos desplazados al inicio de cada tramo.
+- `SubtitleRetime`: tras cualquier edición que cambie los clips, los subtítulos se reubican siguiendo el material de origen (los de partes borradas se quitan).
+- `Glossary`: reglas «mal=bien» guardadas en preferencias; se aplican tras transcribir.
+- «Probar 10 s desde aquí» (`previewExport`) exporta un tramo con subtítulos, color y efectos, sin música ni voz en off. «Compartir proyecto» guarda las ediciones como .json (sin videos; todavía no se importa).
+- «Podcast en 1 paso»: silencios (sensibilidad 50 %, pausa mínima 0,6 s) + transcripción + estilo podcast.

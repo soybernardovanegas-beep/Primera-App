@@ -130,6 +130,8 @@ private fun SilencePanel(state: EditorState, vm: ProjectViewModel, enabled: Bool
 private fun SubtitlesPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean) {
     var showConfig by remember { mutableStateOf(false) }
     var showConsent by remember { mutableStateOf(false) }
+    var oneStep by remember { mutableStateOf(false) }
+    var showGlossary by remember { mutableStateOf(false) }
     var lang by remember { mutableStateOf("es") }
     var editing by remember { mutableStateOf<SubtitleCue?>(null) }
     var adding by remember { mutableStateOf(false) }
@@ -145,6 +147,10 @@ private fun SubtitlesPanel(state: EditorState, vm: ProjectViewModel, enabled: Bo
                 if (state.transcribeUrl.isBlank() || state.transcribeToken.isBlank()) showConfig = true else showConsent = true
             }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Generar con IA") }
             OutlinedButton(onClick = { showConfig = true }) { Text("Servicio") }
+            OutlinedButton(onClick = {
+                if (state.transcribeUrl.isBlank() || state.transcribeToken.isBlank()) showConfig = true else { oneStep = true; showConsent = true }
+            }, enabled = enabled) { Text("Podcast en 1 paso") }
+            OutlinedButton(onClick = { showGlossary = true }) { Text("Diccionario") }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { pickSrt.launch(arrayOf("*/*")) }, enabled = enabled) { Text("Importar SRT") }
@@ -155,27 +161,7 @@ private fun SubtitlesPanel(state: EditorState, vm: ProjectViewModel, enabled: Bo
         state.result?.takeIf { !it.isVideo && !it.isAudio }?.let { ResultActions(it) }
 
         if (cues.isNotEmpty()) {
-            Text("Estilo", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                textStyles.forEach { (n, fg, bg) ->
-                    FilterChip(selected = st.textColor == fg && st.bgColor == bg, onClick = { vm.setSubtitleStyle(st.copy(textColor = fg, bgColor = bg)) }, label = { Text(n) })
-                }
-                listOf("Pequeño" to 46, "Medio" to 60, "Grande" to 78).forEach { (n, v) ->
-                    FilterChip(selected = st.sizePx == v, onClick = { vm.setSubtitleStyle(st.copy(sizePx = v)) }, label = { Text(n) })
-                }
-            }
-            Text("Tipo de letra", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                com.primeraapp.vaistudio.core.SubtitleFonts.all.forEach { f ->
-                    FilterChip(selected = st.font == f.id, onClick = { vm.setSubtitleStyle(st.copy(font = f.id)) }, label = { Text(f.label) })
-                }
-                // Receta para podcast: letra gruesa, blanca, sobre una franja negra translúcida
-                OutlinedButton(onClick = { vm.setSubtitleStyle(st.copy(font = "podcast", textColor = 0xFFFFFFFF, bgColor = 0xB3000000, sizePx = 56, yFraction = 0.72f)) }) { Text("Estilo podcast") }
-            }
-            Slider(st.yFraction, { vm.setSubtitleStyle(st.copy(yFraction = it)) }, valueRange = 0.14f..0.85f)
-            FilterChip(selected = st.highlight, onClick = { vm.setSubtitleStyle(st.copy(highlight = !st.highlight)) }, label = { Text("Resaltar palabra (aproximado)") })
-            if (st.highlight) Text("El resaltado reparte el tiempo del subtítulo entre sus palabras según su largo: no sigue la voz palabra por palabra y puede ir un poco adelantado o atrasado. Solo se ve en el video exportado.",
-                style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+            SubtitleDesignMenu(st) { vm.setSubtitleStyle(it) }
             Text("${cues.size} subtítulo(s). Toca uno para editarlo.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
             cues.forEach { c ->
                 Row(Modifier.fillMaxWidth().clickable { editing = c }, verticalAlignment = Alignment.CenterVertically) {
@@ -203,9 +189,24 @@ private fun SubtitlesPanel(state: EditorState, vm: ProjectViewModel, enabled: Bo
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { showConsent = false; vm.transcribe(lang) }) { Text("Enviar y transcribir") } },
-        dismissButton = { TextButton(onClick = { showConsent = false }) { Text("Cancelar") } },
+        confirmButton = { TextButton(onClick = { showConsent = false; if (oneStep) vm.podcastOneStep(lang) else vm.transcribe(lang); oneStep = false }) { Text("Enviar y transcribir") } },
+        dismissButton = { TextButton(onClick = { showConsent = false; oneStep = false }) { Text("Cancelar") } },
     )
+    if (showGlossary) {
+        var text by remember { mutableStateOf(state.glossary) }
+        AlertDialog(
+            onDismissRequest = { showGlossary = false },
+            title = { Text("Diccionario de correcciones") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Una regla por línea: «mal=bien». Ejemplo: dropy=Dropi. Se aplica sola al generar subtítulos y puedes aplicarla a los que ya tienes. Cambia palabras completas, sin importar mayúsculas.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(text, { text = it }, minLines = 4, maxLines = 8, label = { Text("Reglas") })
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.setGlossary(text); showGlossary = false }) { Text("Guardar") } },
+            dismissButton = { TextButton(onClick = { vm.setGlossary(text); vm.applyGlossary(); showGlossary = false }) { Text("Guardar y aplicar") } },
+        )
+    }
     if (showConfig) ConfigDialog(state, onSave = { u, t -> vm.saveTranscribeConfig(u, t); showConfig = false }, onDismiss = { showConfig = false })
     if (adding) CueDialog(null, defaultStart = state.playheadMs, onSave = { vm.addSubtitleAtPlayhead(it.text) ; adding = false }, onDismiss = { adding = false })
     editing?.let { c -> CueDialog(c, defaultStart = c.startMs, onSave = { vm.updateSubtitle(it); editing = null }, onDismiss = { editing = null }) }

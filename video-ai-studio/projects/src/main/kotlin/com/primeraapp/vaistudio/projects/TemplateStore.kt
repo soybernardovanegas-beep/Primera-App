@@ -28,7 +28,8 @@ class TemplateStore(private val file: File) {
 
     private fun json(t: UserTemplate) = JSONObject().put("id", t.id).put("name", t.name).put("format", t.format)
         .put("sub", JSONObject().put("sizePx", t.subtitleStyle.sizePx).put("y", t.subtitleStyle.yFraction.toDouble())
-            .put("fg", t.subtitleStyle.textColor).put("bg", t.subtitleStyle.bgColor))
+            .put("fg", t.subtitleStyle.textColor).put("bg", t.subtitleStyle.bgColor)
+            .put("font", t.subtitleStyle.font).put("shape", t.subtitleStyle.shape.name).put("hl", t.subtitleStyle.highlight).put("hlColor", t.subtitleStyle.highlightColor))
         .put("slots", JSONArray(t.slots.map { s -> JSONObject().put("label", s.label).put("fromEnd", s.fromEnd).put("offsetMs", s.offsetMs)
             .put("durationMs", s.durationMs).put("y", s.yFraction.toDouble()).put("fg", s.textColor).put("bg", s.bgColor).put("sizePx", s.sizePx) }))
 
@@ -38,6 +39,9 @@ class TemplateStore(private val file: File) {
             (0 until sl.length()).map { i -> sl.getJSONObject(i).let { s ->
                 TemplateSlot(s.getString("label"), s.getBoolean("fromEnd"), s.getLong("offsetMs"), s.getLong("durationMs"),
                     s.getDouble("y").toFloat(), s.getLong("fg"), s.getLong("bg"), s.optInt("sizePx", 64)) } },
-            SubtitleStyle(sub.getInt("sizePx"), sub.getDouble("y").toFloat(), sub.getLong("fg"), sub.getLong("bg")))
+            SubtitleStyle(sub.getInt("sizePx"), sub.getDouble("y").toFloat(), sub.getLong("fg"), sub.getLong("bg"),
+                sub.optBoolean("hl", false), sub.optLong("hlColor", 0xFFE53935),
+                sub.optString("font", com.primeraapp.vaistudio.core.SubtitleFonts.DEFAULT),
+                runCatching { com.primeraapp.vaistudio.core.SubtitleShape.valueOf(sub.optString("shape", "RECT")) }.getOrDefault(com.primeraapp.vaistudio.core.SubtitleShape.RECT)))
     }
 }

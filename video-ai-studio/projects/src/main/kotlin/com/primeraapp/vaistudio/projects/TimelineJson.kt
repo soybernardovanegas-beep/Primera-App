@@ -31,7 +31,7 @@ object TimelineJson {
         put("texts", JSONArray().also { a -> t.texts.forEach { a.put(text(it)) } })
         put("subtitles", JSONArray().also { a -> t.subtitles.forEach { a.put(JSONObject().put("id", it.id).put("startMs", it.startMs).put("endMs", it.endMs).put("text", it.text)) } })
         if (t.duckMusic) put("duckMusic", true)
-        put("subtitleStyle", t.subtitleStyle.let { JSONObject().put("sizePx", it.sizePx).put("yFraction", it.yFraction.toDouble()).put("textColor", it.textColor).put("bgColor", it.bgColor).put("highlight", it.highlight).put("highlightColor", it.highlightColor).put("font", it.font) })
+        put("subtitleStyle", t.subtitleStyle.let { JSONObject().put("sizePx", it.sizePx).put("yFraction", it.yFraction.toDouble()).put("textColor", it.textColor).put("bgColor", it.bgColor).put("highlight", it.highlight).put("highlightColor", it.highlightColor).put("font", it.font).put("shape", it.shape.name) })
     }
 
     fun fromJson(o: JSONObject): Timeline = Timeline(
@@ -74,7 +74,7 @@ object TimelineJson {
         },
         duckMusic = o.optBoolean("duckMusic", false),
         subtitleStyle = o.optJSONObject("subtitleStyle")?.let {
-            SubtitleStyle(it.getInt("sizePx"), it.getDouble("yFraction").toFloat(), it.getLong("textColor"), it.getLong("bgColor"), it.optBoolean("highlight", false), it.optLong("highlightColor", 0xFFE53935), it.optString("font", SubtitleFonts.DEFAULT))
+            SubtitleStyle(it.getInt("sizePx"), it.getDouble("yFraction").toFloat(), it.getLong("textColor"), it.getLong("bgColor"), it.optBoolean("highlight", false), it.optLong("highlightColor", 0xFFE53935), it.optString("font", SubtitleFonts.DEFAULT), runCatching { com.primeraapp.vaistudio.core.SubtitleShape.valueOf(it.optString("shape", "RECT")) }.getOrDefault(com.primeraapp.vaistudio.core.SubtitleShape.RECT))
         } ?: SubtitleStyle(),
     )
 

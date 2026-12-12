@@ -149,6 +149,13 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
         }
 
         var grid by remember { mutableStateOf(false) }
+        var subMenu by remember { mutableStateOf(false) }
+        if (subMenu) AlertDialog(
+            onDismissRequest = { subMenu = false },
+            title = { Text("Subtítulos: forma y tamaño") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { SubtitleDesignMenu(state.timeline.subtitleStyle) { vm.setSubtitleStyle(it) } } },
+            confirmButton = { TextButton(onClick = { subMenu = false }) { Text("Listo") } },
+        )
         // ---- Vista previa (con la proporción del formato de exportación) ----
         val ratio = state.preset.width.toFloat() / state.preset.height
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -180,16 +187,8 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
                     state.timeline.subtitles.firstOrNull { state.playheadMs >= it.startMs && state.playheadMs < it.endMs }?.let { c ->
                         val st = state.timeline.subtitleStyle
                         val sizeSp = st.sizePx * maxWidth.value / 1080f
-                        Text(
-                            c.text, fontSize = sizeSp.sp, lineHeight = (sizeSp * 1.2f).sp, color = Color(st.textColor.toInt()),
-                            fontFamily = com.primeraapp.vaistudio.core.SubtitleFonts.of(st.font).let { f ->
-                                androidx.compose.ui.text.font.FontFamily(android.graphics.Typeface.create(f.family, if (f.bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL))
-                            },
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            modifier = Modifier.align(Alignment.TopCenter)
-                                .offset(y = maxHeight * st.yFraction - (sizeSp * 1.2f * c.text.lines().size / 2).dp)
-                                .background(Color(st.bgColor.toInt())).padding(horizontal = 6.dp),
-                        )
+                        SubtitleSample(c.text, st, maxWidth.value, Modifier.align(Alignment.TopCenter)
+                            .offset(y = maxHeight * st.yFraction - (sizeSp * 1.2f * c.text.lines().size / 2).dp))
                     }
                     state.timeline.texts.filter { state.playheadMs in it.startMs..it.endMs }.forEach { o ->
                         val sizeSp = o.sizePx * maxWidth.value / 1080f
@@ -211,6 +210,7 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
             }
             Text("${state.playheadMs.formatDuration()} / ${state.timeline.totalMs.formatDuration()}")
             Spacer(Modifier.weight(1f))
+            OutlinedButton(onClick = { subMenu = true }) { Text("Aa") }
             FilterChip(selected = grid, onClick = { grid = !grid }, label = { Text("Cuadrícula") })
         }
         // Barra de posición: se mueve sola al reproducir; arrástrala para ir a cualquier punto del video.
@@ -444,7 +444,11 @@ private fun ExportPanel(state: EditorState, vm: ProjectViewModel) {
         Text("MP4 H.264 · 30 fps · tamaño estimado ~$est MB", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         Button(onClick = { vm.exportVideo() }, enabled = state.timeline.clips.isNotEmpty() && state.busy == null,
             shape = RoundedCornerShape(16.dp)) { Text("Exportar MP4") }
-        state.result?.takeIf { it.isVideo }?.let { ResultActions(it) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { vm.previewExport() }, enabled = state.timeline.clips.isNotEmpty() && state.busy == null) { Text("Probar 10 s desde aquí") }
+            OutlinedButton(onClick = { vm.shareProject() }, enabled = state.timeline.clips.isNotEmpty()) { Text("Compartir proyecto") }
+        }
+        state.result?.let { ResultActions(it) }
     }
 }
 
