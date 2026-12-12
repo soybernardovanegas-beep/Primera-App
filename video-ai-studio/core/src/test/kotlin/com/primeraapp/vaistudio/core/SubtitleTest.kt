@@ -184,4 +184,17 @@ class SubtitleTest {
         assertEquals(-1, WordTiming.activeWord("   ", 0, 1000, 10)); assertEquals(-1, WordTiming.activeWord("a", 5, 5, 5))
         assertEquals(1, WordTiming.activeWord("uno\ndos", 1000, 2000, 1900))      // saltos de línea cuentan como espacio
     }
+
+    @Test fun viewMathNeverNeedsHugeWidths() {
+        // 16 min a 400 dp/s: el ancho completo sería enorme, pero la ventana de un teléfono (360 dp) es siempre chica
+        val total = 974_900L
+        val view = ViewMath.viewMs(360f, 400f)
+        assertEquals(900L, view)
+        assertEquals(total - view, ViewMath.clampStart(10_000_000, view, total)); assertEquals(0L, ViewMath.clampStart(-5, view, total))
+        assertEquals(0L, ViewMath.clampStart(50, 20_000, 5_000))  // video más corto que la ventana
+        assertNull(ViewMath.visible(0, 1000, 5000, 900)); assertEquals(5000L until 5300L, ViewMath.visible(0, 5300, 5000, 900))
+        assertEquals(5200L until 5900L, ViewMath.visible(5200, 9000, 5000, 900))
+        assertEquals(40f, ViewMath.dpOf(ViewMath.sliderOf(40f)), 1e-3f)
+        assertEquals(ViewMath.MAX_DP_PER_SEC, ViewMath.dpOf(99f)); assertEquals(ViewMath.MIN_DP_PER_SEC, ViewMath.dpOf(-9f))
+    }
 }

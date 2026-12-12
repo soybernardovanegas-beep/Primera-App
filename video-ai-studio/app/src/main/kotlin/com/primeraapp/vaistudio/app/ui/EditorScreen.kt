@@ -9,11 +9,17 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.LaunchedEffect
+import com.primeraapp.vaistudio.core.ViewMath
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -183,7 +189,7 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
         TimelineStrip(state, vm)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Zoom", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
-            Slider(state.dpPerSecond, { vm.setZoom(it) }, valueRange = 20f..200f, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+            Slider(ViewMath.sliderOf(state.dpPerSecond), { vm.setZoom(ViewMath.dpOf(it)) }, valueRange = ViewMath.sliderRange, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
         }
 
         // ---- Herramientas de clip ----
@@ -219,43 +225,61 @@ private fun Tool(icon: ImageVector, label: String, enabled: Boolean, onClick: ()
 @Composable
 private fun TimelineStrip(state: EditorState, vm: ProjectViewModel) {
     val t = state.timeline
-    val density = LocalDensity.current
-    // Compose no admite anchos de más de ~262 000 px: con un video largo y mucho zoom la app se cerraba.
-    // Se limita el zoom para que la línea de tiempo nunca pase de ~150 000 px.
-    val maxDpPerMs = 150_000f / density.density / t.totalMs.coerceAtLeast(1L)
-    val dpPerMs = minOf(state.dpPerSecond / 1000f, maxDpPerMs)
-    val contentWidth = (t.totalMs * dpPerMs).dp + 24.dp
-    Box(
-        Modifier.fillMaxWidth().height(84.dp).background(VaiColors.Graphite, RoundedCornerShape(16.dp))
-            .horizontalScroll(rememberScrollState())
-    ) {
+    val density = LocalDensity.current.density
+    var viewStart by remember { mutableStateOf(0L) }
+    // Solo se dibuja la parte visible (no un ancho de minutos enteros): así el zoom no tiene límite ni se cierra la app.
+    BoxWithConstraints(Modifier.fillMaxWidth().height(84.dp).background(VaiColors.Graphite, RoundedCornerShape(16.dp)).clipToBounds()) {
+        val widthDp = maxWidth.value
+        val dpPerSecond = state.dpPerSecond.coerceIn(ViewMath.MIN_DP_PER_SEC, ViewMath.MAX_DP_PER_SEC)
+        val dpPerMs = dpPerSecond / 1000f
+        val viewMs = ViewMath.viewMs(widthDp, dpPerSecond)
+        val start = ViewMath.clampStart(viewStart, viewMs, t.totalMs)
+
+        // Si el cabezal sale de la vista (reproduciendo o al tocar), la vista lo sigue.
+        LaunchedEffect(state.playheadMs, viewMs) {
+            if (state.playheadMs < start || state.playheadMs > start + viewMs) viewStart = ViewMath.clampStart(state.playheadMs - viewMs / 5, viewMs, t.totalMs)
+        }
+
+        val cur = rememberUpdatedState(Triple(start, dpPerMs, ViewMath.clampStart(Long.MAX_VALUE / 4, viewMs, t.totalMs)))
+        val zoomNow = rememberUpdatedState(dpPerSecond)
         Box(
-            Modifier.width(contentWidth).fillMaxHeight().padding(vertical = 8.dp)
-                .pointerInput(dpPerMs) {
-                    detectTapGestures { off -> vm.tapTimeline((off.x / density.density / dpPerMs).toLong()) }
+            Modifier.fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures { off -> val (s0, d, _) = cur.value; vm.tapTimeline((s0 + off.x / density / d).toLong().coerceAtLeast(0)) }
+                }
+                .pointerInput(Unit) {
+                    // Arrastrar con un dedo mueve la vista; pellizcar acerca o aleja.
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        val (s0, d, maxStart) = cur.value
+                        viewStart = (s0 - pan.x / density / d).toLong().coerceIn(0, maxStart)
+                        if (zoom != 1f) vm.setZoom((zoomNow.value * zoom).coerceIn(ViewMath.MIN_DP_PER_SEC, ViewMath.MAX_DP_PER_SEC))
+                    }
                 }
         ) {
-            Row {
-                t.clips.forEachIndexed { i, c ->
-                    val sel = c.id == state.selectedClipId
-                    Box(
-                        Modifier.width((c.durationMs * dpPerMs).dp).fillMaxHeight()
-                            .background(if (i % 2 == 0) Color(0xFF4C3A8F) else Color(0xFF2F4A8F), RoundedCornerShape(8.dp))
-                            .border(if (sel) BorderStroke(2.dp, VaiColors.TextPrimary) else BorderStroke(0.dp, Color.Transparent), RoundedCornerShape(8.dp))
-                            .padding(6.dp)
-                    ) {
-                        Column {
-                            Text(c.name, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Clip)
-                            Text(buildString {
-                                append(c.durationMs.formatDuration())
-                                if (c.speed != 1f) append(" · ${c.speed}x")
-                                if (c.muted) append(" · mute")
-                            }, fontSize = 10.sp, color = VaiColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Clip)
-                        }
+            var acc = 0L
+            t.clips.forEachIndexed { i, c ->
+                val cs = acc; val ce = acc + c.durationMs; acc = ce
+                val vis = ViewMath.visible(cs, ce, start, viewMs) ?: return@forEachIndexed
+                val sel = c.id == state.selectedClipId
+                Box(
+                    Modifier.offset(x = ((vis.first - start) * dpPerMs).dp, y = 8.dp)
+                        .width(((vis.last + 1 - vis.first) * dpPerMs).dp).fillMaxHeight().padding(bottom = 16.dp)
+                        .background(if (i % 2 == 0) Color(0xFF4C3A8F) else Color(0xFF2F4A8F), RoundedCornerShape(8.dp))
+                        .border(if (sel) BorderStroke(2.dp, VaiColors.TextPrimary) else BorderStroke(0.dp, Color.Transparent), RoundedCornerShape(8.dp))
+                        .padding(6.dp)
+                ) {
+                    Column {
+                        Text(c.name, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Clip)
+                        Text(buildString {
+                            append(c.durationMs.formatDuration())
+                            if (c.speed != 1f) append(" · ${c.speed}x")
+                            if (c.muted) append(" · mute")
+                        }, fontSize = 10.sp, color = VaiColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Clip)
                     }
                 }
             }
-            Box(Modifier.offset(x = (state.playheadMs * dpPerMs).dp).width(2.dp).fillMaxHeight().background(VaiColors.Violet))
+            if (state.playheadMs in start..(start + viewMs))
+                Box(Modifier.offset(x = ((state.playheadMs - start) * dpPerMs).dp).width(2.dp).fillMaxHeight().background(VaiColors.Violet))
         }
     }
 }
