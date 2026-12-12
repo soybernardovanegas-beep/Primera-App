@@ -285,6 +285,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         if (i >= 0) edit { TimelineOps.move(it, id, i + delta) }
     }
     fun setSpeed(v: Float) = withSelected { t, id -> TimelineOps.setSpeed(t, id, v) }
+    fun setSpeedAll(v: Float) = edit { TimelineOps.setSpeedAll(it, v) }
     fun setVolume(v: Float) = withSelected { t, id -> TimelineOps.setVolume(t, id, v) }
     fun toggleMute() { val c = _state.value.selected ?: return; withSelected { t, id -> TimelineOps.setMuted(t, id, !c.muted) } }
     fun trim(startMs: Long, endMs: Long) = withSelected { t, id -> TimelineOps.trim(t, id, startMs, endMs) }

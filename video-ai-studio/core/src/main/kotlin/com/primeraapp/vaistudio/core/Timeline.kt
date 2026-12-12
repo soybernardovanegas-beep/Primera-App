@@ -227,6 +227,9 @@ object TimelineOps {
     fun setSpeed(t: Timeline, clipId: String, speed: Float) =
         update(t, clipId) { it.copy(speed = speed.coerceIn(MIN_SPEED, MAX_SPEED)) }
 
+    fun setSpeedAll(t: Timeline, speed: Float) =
+        t.copy(clips = t.clips.map { it.copy(speed = speed.coerceIn(MIN_SPEED, MAX_SPEED)) })
+
     fun setVolume(t: Timeline, clipId: String, volume: Float) =
         update(t, clipId) { it.copy(volume = volume.coerceIn(0f, 2f)) }
 

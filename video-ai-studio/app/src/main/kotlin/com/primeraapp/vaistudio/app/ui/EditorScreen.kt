@@ -243,7 +243,7 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
         if (state.timeline.clips.size == 1) Text("Las flechas «Mover» cambian el orden entre clips: con un solo clip no hay a dónde moverlo. Divide el clip o agrega otro. Para mover música o voz usa su panel «Música y voz en off».", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         OutlinedButton(onClick = pickVideo, shape = RoundedCornerShape(16.dp)) { Text("Agregar videos") }
 
-        state.selected?.let { ClipPanel(it, vm); FramePanel(it, vm); StabPanel(it, state, vm); ColorPanel(it, vm); FxPanel(it, vm) }
+        state.selected?.let { ClipPanel(it, state, vm); FramePanel(it, vm); StabPanel(it, state, vm); ColorPanel(it, vm); FxPanel(it, vm) }
         TextPanel(state, vm)
         TracksPanel(state, vm, onPickMusic = { pickMusic.launch(arrayOf("audio/*")) }, onRecord = onRecordClick)
         AudioPanel(state, vm) { pickAudio.launch(arrayOf("audio/*")) }
@@ -374,13 +374,16 @@ internal fun Panel(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ClipPanel(clip: com.primeraapp.vaistudio.core.TimelineClip, vm: ProjectViewModel) {
+private fun ClipPanel(clip: com.primeraapp.vaistudio.core.TimelineClip, state: EditorState, vm: ProjectViewModel) {
     Panel("Clip: ${clip.name}") {
-        Text("Velocidad", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Text("Velocidad (solo este corte; usa el botón de abajo para todos)", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0.5f, 0.75f, 1f, 1.2f, 1.5f, 2f, 3f).forEach { v ->
                 FilterChip(selected = clip.speed == v, onClick = { vm.setSpeed(v) }, label = { Text("${v}x") })
             }
+        }
+        if (state.timeline.clips.size > 1) OutlinedButton(onClick = { vm.setSpeedAll(clip.speed) }) {
+            Text("Aplicar ${clip.speed}x a los ${state.timeline.clips.size} cortes")
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = { vm.rotateSelected() }) { Text("Girar 90° (${clip.rotation}°)") }
