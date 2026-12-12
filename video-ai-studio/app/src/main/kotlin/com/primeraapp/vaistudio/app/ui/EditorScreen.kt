@@ -210,11 +210,13 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
             Tool(Icons.Filled.ContentCut, "Dividir", state.timeline.clips.isNotEmpty()) { vm.split() }
             Tool(Icons.Filled.ContentCopy, "Duplicar", state.selected != null) { vm.duplicate() }
             Tool(Icons.Filled.Delete, "Eliminar", state.selected != null) { vm.remove() }
-            Tool(Icons.AutoMirrored.Filled.ArrowBack, "Mover ←", state.selected != null) { vm.moveSelected(-1) }
-            Tool(Icons.AutoMirrored.Filled.ArrowForward, "Mover →", state.selected != null) { vm.moveSelected(1) }
+            val selIdx = state.timeline.clips.indexOfFirst { it.id == state.selectedClipId }
+            Tool(Icons.AutoMirrored.Filled.ArrowBack, "Mover ←", selIdx > 0) { vm.moveSelected(-1) }
+            Tool(Icons.AutoMirrored.Filled.ArrowForward, "Mover →", selIdx >= 0 && selIdx < state.timeline.clips.lastIndex) { vm.moveSelected(1) }
             Tool(if (state.selected?.muted == true) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
                 if (state.selected?.muted == true) "Con sonido" else "Silenciar", state.selected != null) { vm.toggleMute() }
         }
+        if (state.timeline.clips.size == 1) Text("Las flechas «Mover» cambian el orden entre clips: con un solo clip no hay a dónde moverlo. Divide el clip o agrega otro. Para mover música o voz usa su panel «Música y voz en off».", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         OutlinedButton(onClick = pickVideo, shape = RoundedCornerShape(16.dp)) { Text("Agregar videos") }
 
         state.selected?.let { ClipPanel(it, vm); FramePanel(it, vm); StabPanel(it, state, vm); ColorPanel(it, vm); FxPanel(it, vm) }
@@ -239,7 +241,7 @@ private fun TimelineStrip(state: EditorState, vm: ProjectViewModel) {
     val density = LocalDensity.current.density
     // El cabezal está FIJO en el centro: arrastras la línea de tiempo y el video avanza o retrocede (como en CapCut).
     // Solo se dibuja la parte visible, así el zoom no tiene límite ni se cierra la app con videos largos.
-    BoxWithConstraints(Modifier.fillMaxWidth().height(84.dp).background(VaiColors.Graphite, RoundedCornerShape(16.dp)).clipToBounds()) {
+    BoxWithConstraints(Modifier.fillMaxWidth().height(112.dp).background(VaiColors.Graphite, RoundedCornerShape(16.dp)).clipToBounds()) {
         val widthDp = maxWidth.value
         val dpPerSecond = state.dpPerSecond.coerceIn(ViewMath.MIN_DP_PER_SEC, ViewMath.MAX_DP_PER_SEC)
         val dpPerMs = dpPerSecond / 1000f
@@ -268,7 +270,7 @@ private fun TimelineStrip(state: EditorState, vm: ProjectViewModel) {
                 val sel = c.id == state.selectedClipId
                 Box(
                     Modifier.offset(x = ((vis.first - start) * dpPerMs).dp, y = 8.dp)
-                        .width(((vis.last + 1 - vis.first) * dpPerMs).dp).fillMaxHeight().padding(bottom = 16.dp)
+                        .width(((vis.last + 1 - vis.first) * dpPerMs).dp).height(60.dp)
                         .background(if (i % 2 == 0) Color(0xFF4C3A8F) else Color(0xFF2F4A8F), RoundedCornerShape(8.dp))
                         .border(if (sel) BorderStroke(2.dp, VaiColors.TextPrimary) else BorderStroke(0.dp, Color.Transparent), RoundedCornerShape(8.dp))
                         .padding(6.dp)
@@ -283,6 +285,21 @@ private fun TimelineStrip(state: EditorState, vm: ProjectViewModel) {
                     }
                 }
             }
+            // Carril de audio: el sonido del video (verde; gris si está silenciado) y las pistas de música / voz en off en su posición
+            acc = 0L
+            t.clips.forEach { c ->
+                val cs = acc; val ce = acc + c.durationMs; acc = ce
+                val vis = ViewMath.visible(cs, ce, start, viewMs) ?: return@forEach
+                Box(Modifier.offset(x = ((vis.first - start) * dpPerMs).dp, y = 72.dp).width(((vis.last + 1 - vis.first) * dpPerMs).dp).height(10.dp)
+                    .background(if (c.muted || t.audioOverride != null) Color(0xFF555566) else Color(0xFF2E7D5B), RoundedCornerShape(4.dp)))
+            }
+            t.tracks.forEachIndexed { i, tr ->
+                val vis = ViewMath.visible(tr.startMs, tr.startMs + tr.durationMs, start, viewMs) ?: return@forEachIndexed
+                Box(Modifier.offset(x = ((vis.first - start) * dpPerMs).dp, y = 86.dp).width(((vis.last + 1 - vis.first) * dpPerMs).dp).height(12.dp)
+                    .background(if (tr.kind == TrackKind.MUSIC) Color(0xFFD9822B) else Color(0xFFC2415C), RoundedCornerShape(4.dp)))
+            }
+            Text(buildString { append("audio del video"); if (t.tracks.isNotEmpty()) append(" · ♪ música · 🎤 voz") }, fontSize = 9.sp,
+                color = VaiColors.TextSecondary, modifier = Modifier.offset(x = 6.dp, y = 98.dp))
             Box(Modifier.offset(x = (widthDp / 2f).dp).width(2.dp).fillMaxHeight().background(VaiColors.Violet))
         }
     }
@@ -474,7 +491,7 @@ private fun TextDialog(initial: TextOverlay, isNew: Boolean, onSave: (TextOverla
 @Composable
 private fun TracksPanel(state: EditorState, vm: ProjectViewModel, onPickMusic: () -> Unit, onRecord: () -> Unit) {
     Panel("Música y voz en off") {
-        state.timeline.tracks.forEach { t -> TrackRow(t, vm) }
+        state.timeline.tracks.forEach { t -> TrackRow(t, state.playheadMs, vm) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onPickMusic, enabled = state.busy == null && !state.recording) { Text("Agregar música") }
             Button(onClick = onRecord, enabled = state.timeline.clips.isNotEmpty() && state.busy == null,
@@ -490,7 +507,7 @@ private fun TracksPanel(state: EditorState, vm: ProjectViewModel, onPickMusic: (
 }
 
 @Composable
-private fun TrackRow(t: AudioTrack, vm: ProjectViewModel) {
+private fun TrackRow(t: AudioTrack, playheadMs: Long, vm: ProjectViewModel) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -501,6 +518,13 @@ private fun TrackRow(t: AudioTrack, vm: ProjectViewModel) {
             IconButton(onClick = { vm.removeTrack(t.id) }) { Icon(Icons.Filled.Delete, "Quitar pista") }
         }
         Slider(t.volume, { vm.setTrackVolume(t.id, it) }, valueRange = 0f..1.5f)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { vm.setTrackStart(t.id, t.startMs - 1000) }, enabled = t.startMs > 0) { Text("← 1 s") }
+            OutlinedButton(onClick = { vm.setTrackStart(t.id, t.startMs - 100) }, enabled = t.startMs > 0) { Text("← 0,1 s") }
+            OutlinedButton(onClick = { vm.setTrackStart(t.id, t.startMs + 100) }) { Text("0,1 s →") }
+            OutlinedButton(onClick = { vm.setTrackStart(t.id, t.startMs + 1000) }) { Text("1 s →") }
+            OutlinedButton(onClick = { vm.setTrackStart(t.id, playheadMs) }) { Text("Empezar en el cabezal") }
+        }
     }
 }
 
