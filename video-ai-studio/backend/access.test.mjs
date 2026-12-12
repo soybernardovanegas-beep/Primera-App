@@ -44,3 +44,13 @@ test('config: ACCESS_CODES, APP_TOKEN y errores', () => {
   assert.throws(() => loadConfig({ ACCESS_CODES: '{"corto":{}}' }), /8 caracteres/);
   assert.throws(() => loadConfig({ ACCESS_CODES: '[]' }), /objeto/);
 });
+
+test('peek informa el uso sin gastarlo y no filtra a desconocidos', () => {
+  const a = createAccess(cfg);
+  a.check('codigo-ana-123', 'transcribe');
+  const u = a.peek('codigo-ana-123');
+  assert.equal(u.name, 'Ana'); assert.deepEqual(u.kinds.transcribe, { limit: 2, used: 1, remaining: 1 });
+  assert.equal(a.peek('codigo-ana-123').kinds.transcribe.used, 1);   // consultar no gasta
+  assert.equal(u.kinds.generate.limit, 100);
+  assert.equal(a.peek('nope'), null); assert.equal(a.peek(undefined), null);
+});

@@ -64,6 +64,10 @@ http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x');
     if (req.method === 'GET' && url.pathname === '/health') return send(200, { ok: true });
+    if (req.method === 'GET' && url.pathname === '/usage') {
+      const u = access.peek(req.headers['x-app-token']);
+      return u ? send(200, u) : send(401, { error: 'no autorizado' });
+    }
     if (req.method !== 'POST' || !['/transcribe', '/assistant', '/generate'].includes(url.pathname)) return send(404, { error: 'no encontrado' });
     const kind = url.pathname.slice(1);
     const code = req.headers['x-app-token'];

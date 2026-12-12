@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,6 +80,7 @@ fun AiScreen(state: EditorState, vm: ProjectViewModel, onEditor: () -> Unit) {
         SilencePanel(state, vm, hasClips && idle, onEditor)
         SubtitlesPanel(state, vm, hasClips && idle)
         AutoPanel(state, vm, hasClips && idle, onEditor)
+        SupportPanel(state, vm)
         AssistantPanel(state, vm, hasClips && idle)
         GeneratorPanel(state, vm, idle)
 
@@ -343,6 +345,33 @@ private fun AutoPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean
                         if (!plan.isEmpty) Button(onClick = { vm.applyAutoPlan(); onEditor() }) { Text("Aplicar") }
                         OutlinedButton(onClick = { vm.discardAutoPlan() }) { Text(if (plan.isEmpty) "Cerrar" else "Descartar") }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SupportPanel(state: EditorState, vm: ProjectViewModel) {
+    val ctx = LocalContext.current
+    var log by remember { mutableStateOf<String?>(null) }
+    Panel("Soporte") {
+        Text("Tu uso diario del servicio de IA y el registro de fallos de la app. Nada se envía solo: tú decides si compartes el registro.",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        OutlinedButton(onClick = { vm.refreshUsage() }) { Text("Ver mi uso de hoy") }
+        state.usageText?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        OutlinedButton(onClick = { log = vm.crashLog() }) { Text("Ver registro de fallos") }
+        log?.let { l ->
+            if (l.isBlank()) Text("No hay fallos registrados.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+            else {
+                Text("${l.length} caracteres. Puede mencionar nombres de archivos de tu teléfono: revísalo antes de compartir.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(android.content.Intent.EXTRA_SUBJECT, "Fallos de Video AI Studio").putExtra(android.content.Intent.EXTRA_TEXT, l.takeLast(20_000))
+                        ctx.startActivity(android.content.Intent.createChooser(i, "Compartir registro"))
+                    }) { Text("Compartir") }
+                    OutlinedButton(onClick = { vm.clearCrashLog(); log = "" }) { Text("Borrar") }
                 }
             }
         }

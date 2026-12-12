@@ -67,6 +67,23 @@ class TranscriptionClient(
     fun generate(idea: String, lang: String = "es"): GeneratedContent =
         ContentParser.parse(postJson("/generate", JSONObject().put("idea", idea).put("lang", lang)))
 
+    /** Uso de hoy de esta persona (no gasta nada). */
+    fun usage(): Usage {
+        val base = checkConfig()
+        val conn = URL("$base/usage").openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 15_000; conn.readTimeout = 20_000
+            conn.setRequestProperty("x-app-token", token)
+            val code = conn.responseCode
+            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText().orEmpty()
+            if (code !in 200..299) throw TranscriptionException(describeError(code, text))
+            return Usage.parse(JSONObject(text))
+        } catch (e: TranscriptionException) { throw e
+        } catch (e: java.io.IOException) { throw TranscriptionException("No pude conectar con el servicio: ${e.message}")
+        } catch (e: org.json.JSONException) { throw TranscriptionException("El servicio respondió algo inesperado.")
+        } finally { conn.disconnect() }
+    }
+
     private fun postJson(path: String, body: JSONObject): JSONObject {
         val base = checkConfig()
         val bytes = body.toString().toByteArray()

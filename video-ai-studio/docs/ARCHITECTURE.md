@@ -112,3 +112,8 @@ Hecho: límites por persona en el servidor, build de lanzamiento reducido y firm
 - **Plantilla "YouTube horizontal con título"** (formato 1080p horizontal).
 - **Mis plantillas** (`Templates.capture/applyUser`, `TemplateStore`): guarda los textos (posición, color, tamaño, tiempos desde el inicio o desde el final) y el estilo de subtítulos del video abierto; al usarla escribes textos nuevos y se adapta a la duración del otro video. Se guardan en un archivo del teléfono; un archivo o entrada dañada se ignora.
 - **Sigue sin hacerse:** estabilización de video, transición de fundido cruzado real entre clips (con los fundidos a negro de cada clip se logra un "fundido por negro", no un cruce), plantillas con medios o música propios.
+
+## Fase 5 (uso interno) + corrección
+- **Uso diario** (`GET /usage`, botón "Ver mi uso de hoy"): cada persona ve cuánto le queda; consultar no gasta. Probado (15 pruebas de Node, 1 de Android).
+- **Registro local de fallos** (`CrashLog`, `CrashReport`): la app guarda en el teléfono el rastro de cada cierre inesperado; en Herramientas IA → Soporte se ve y se comparte a mano. No hay analítica ni envío automático.
+- **Corrección:** la línea de tiempo del Editor se cerraba con zoom alto en videos largos (Compose no admite anchos de más de ~262 000 px). Ahora el zoom se limita para no pasar de ~150 000 px. **Es una hipótesis**: el reporte fue "se cierra al usar el zoom" sin registro del error (la versión que falló no tenía registro de fallos). Si el zoom lento del panel de clip (el de exportación) era el que fallaba, esta corrección no lo arregla.

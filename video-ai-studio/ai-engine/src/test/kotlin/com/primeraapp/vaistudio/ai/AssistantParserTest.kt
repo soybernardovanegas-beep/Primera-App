@@ -45,4 +45,12 @@ class AssistantParserTest {
             SubtitleStyleChange("rojo", "grande"), AddText("Hola", 1.0, 3.0, "top")).forEach { assertTrue(it.describe().isNotBlank()) }
         assertTrue(AddText("Hola", 1.0, 3.0, "top").describe().contains("arriba"))
     }
+
+    @Test fun usageParsesLimitsAndUnlimited() {
+        val u = Usage.parse(JSONObject("""{"name":"Ana","day":"2026-12-12","kinds":{"transcribe":{"limit":30,"used":4,"remaining":26},"assistant":{"limit":null,"used":7,"remaining":null},"generate":{"limit":0,"used":0,"remaining":0}}}"""))
+        assertEquals(3, u.items.size)
+        assertEquals(26, u.items[0].remaining); assertNull(u.items[1].limit)
+        val d = u.describe()
+        assertTrue(d.contains("4 de 30 (quedan 26)")); assertTrue(d.contains("7 hoy (sin límite)"))
+    }
 }

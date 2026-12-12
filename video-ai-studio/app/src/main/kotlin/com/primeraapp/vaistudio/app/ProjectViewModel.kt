@@ -105,6 +105,7 @@ data class EditorState(
     val silencePlan: SilencePlan? = null,
     val assistantPlan: AssistantPlan? = null,
     val autoPlan: AutoPlan? = null,
+    val usageText: String? = null,
     val userTemplates: List<com.primeraapp.vaistudio.core.UserTemplate> = emptyList(),
     val generated: GeneratedContent? = null,
     val transcribeUrl: String = "",
@@ -837,4 +838,17 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             message = "Plantilla \"${u.name}\" aplicada. Revisa los textos en el Editor; puedes deshacer.") }
         true
     } catch (e: IllegalArgumentException) { showMessage(e.message ?: "No se pudo aplicar."); false }
+
+    // ---------- soporte ----------
+    fun refreshUsage() {
+        val s = _state.value
+        if (s.transcribeUrl.isBlank() || s.transcribeToken.isBlank()) { showMessage("Primero configura el servicio (dirección y código)."); return }
+        viewModelScope.launch {
+            val text = try { withContext(Dispatchers.IO) { TranscriptionClient(s.transcribeUrl, s.transcribeToken).usage().let { "${it.name.ifBlank { "Tu uso" }} hoy:\n${it.describe()}" } } }
+            catch (e: Exception) { e.message ?: "No pude consultar el uso." }
+            _state.update { it.copy(usageText = text) }
+        }
+    }
+    fun crashLog(): String = CrashLog.read(app)
+    fun clearCrashLog() = CrashLog.clear(app)
 }

@@ -219,8 +219,11 @@ private fun Tool(icon: ImageVector, label: String, enabled: Boolean, onClick: ()
 @Composable
 private fun TimelineStrip(state: EditorState, vm: ProjectViewModel) {
     val t = state.timeline
-    val dpPerMs = state.dpPerSecond / 1000f
     val density = LocalDensity.current
+    // Compose no admite anchos de más de ~262 000 px: con un video largo y mucho zoom la app se cerraba.
+    // Se limita el zoom para que la línea de tiempo nunca pase de ~150 000 px.
+    val maxDpPerMs = 150_000f / density.density / t.totalMs.coerceAtLeast(1L)
+    val dpPerMs = minOf(state.dpPerSecond / 1000f, maxDpPerMs)
     val contentWidth = (t.totalMs * dpPerMs).dp + 24.dp
     Box(
         Modifier.fillMaxWidth().height(84.dp).background(VaiColors.Graphite, RoundedCornerShape(16.dp))

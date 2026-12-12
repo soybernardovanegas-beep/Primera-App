@@ -28,6 +28,20 @@ export function createAccess(config, now = () => new Date()) {
       used.set(key, n + 1);
       return { ok: true, name: cfg.name || 'sin nombre', remaining: limit === null ? null : limit - n - 1 };
     },
+    /** Consulta cuánto le queda a una persona hoy, sin gastar nada. */
+    peek(code) {
+      if (typeof code !== 'string' || !code) return null;
+      const hit = entries.find(([c]) => same(c, code));
+      if (!hit) return null;
+      const [c, cfg] = hit;
+      const out = { name: cfg.name || 'sin nombre', day: day(), kinds: {} };
+      for (const kind of KINDS) {
+        const limit = (cfg.limits && kind in cfg.limits) ? cfg.limits[kind] : DEFAULT_LIMITS[kind];
+        const n = used.get(`${c}|${day()}|${kind}`) ?? 0;
+        out.kinds[kind] = { limit, used: n, remaining: limit === null ? null : Math.max(0, limit - n) };
+      }
+      return out;
+    },
     /** Devuelve el uso si el servicio falla (no cobra intentos que no dieron resultado). */
     refund(code, kind) {
       const hit = entries.find(([c]) => same(c, code));
