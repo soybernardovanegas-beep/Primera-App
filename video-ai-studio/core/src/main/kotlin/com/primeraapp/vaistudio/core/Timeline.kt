@@ -67,6 +67,8 @@ data class TimelineClip(
     val muted: Boolean = false,
     val color: ColorAdjust = ColorAdjust(),
     val fx: ClipFx = ClipFx(),
+    val rotation: Int = 0,       // 0, 90, 180 o 270 grados (sentido contrario al reloj)
+    val flipH: Boolean = false,  // espejo horizontal
 ) {
     /** Duración del clip en la línea de tiempo (ya aplicada la velocidad). */
     val durationMs: Long get() = ((endMs - startMs) / speed).roundToLong()
@@ -203,6 +205,9 @@ object TimelineOps {
 
     fun setColor(t: Timeline, clipId: String, c: ColorAdjust) = update(t, clipId) { it.copy(color = c.clamped()) }
     fun setColorAll(t: Timeline, c: ColorAdjust) = t.copy(clips = t.clips.map { it.copy(color = c.clamped()) })
+
+    fun rotate(t: Timeline, clipId: String) = update(t, clipId) { it.copy(rotation = (it.rotation + 90) % 360) }
+    fun toggleFlip(t: Timeline, clipId: String) = update(t, clipId) { it.copy(flipH = !it.flipH) }
 
     fun setFx(t: Timeline, clipId: String, fx: ClipFx) = update(t, clipId) { it.copy(fx = fx.clamped()) }
 

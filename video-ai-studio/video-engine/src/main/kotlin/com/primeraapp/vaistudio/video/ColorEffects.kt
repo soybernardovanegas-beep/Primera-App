@@ -7,6 +7,8 @@ import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.RgbAdjustment
 import androidx.media3.effect.RgbMatrix
+import androidx.media3.effect.ScaleAndRotateTransformation
+import com.primeraapp.vaistudio.core.TimelineClip
 import com.primeraapp.vaistudio.core.ClipFx
 import com.primeraapp.vaistudio.core.FxMath
 import com.primeraapp.vaistudio.core.ColorAdjust
@@ -42,5 +44,11 @@ object ColorEffects {
             floatArrayOf(b, 0f, 0f, 0f,  0f, b, 0f, 0f,  0f, 0f, b, 0f,  0f, 0f, 0f, 1f)
         }
         return list
+    }
+
+    /** Giro y espejo del clip. Sin cambios → lista vacía. */
+    fun geometry(c: TimelineClip): List<Effect> {
+        if (c.rotation == 0 && !c.flipH) return emptyList()
+        return listOf(ScaleAndRotateTransformation.Builder().setRotationDegrees(c.rotation.toFloat()).setScale(if (c.flipH) -1f else 1f, 1f).build())
     }
 }

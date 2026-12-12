@@ -94,4 +94,11 @@ class ProjectStoreTest {
         store.save("h", "H", t, null); assertEquals(t, store.load("h")!!.timeline)
         assertFalse(store.load("h")!!.timeline.subtitleStyle.copy(highlight = false).highlight)
     }
+
+    @Test fun rotationAndFlipRoundTrip() {
+        val t = sample(); val r = t.copy(clips = t.clips.mapIndexed { i, c -> if (i == 0) c.copy(rotation = 270, flipH = true) else c })
+        store.save("r", "R", r, null)
+        val l = store.load("r")!!.timeline
+        assertEquals(r, l); assertEquals(0, l.clips[1].rotation)
+    }
 }

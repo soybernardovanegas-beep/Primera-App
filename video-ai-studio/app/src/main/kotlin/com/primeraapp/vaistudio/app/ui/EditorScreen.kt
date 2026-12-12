@@ -303,6 +303,10 @@ private fun ClipPanel(clip: com.primeraapp.vaistudio.core.TimelineClip, vm: Proj
                 FilterChip(selected = clip.speed == v, onClick = { vm.setSpeed(v) }, label = { Text("${v}x") })
             }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { vm.rotateSelected() }) { Text("Girar 90° (${clip.rotation}°)") }
+            FilterChip(selected = clip.flipH, onClick = { vm.flipSelected() }, label = { Text("Espejo") })
+        }
         Text("Volumen ${(clip.volume * 100).toInt()} %", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         Slider(clip.volume, { vm.setVolume(it) }, valueRange = 0f..2f)
 

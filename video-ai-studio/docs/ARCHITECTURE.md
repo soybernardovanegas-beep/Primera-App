@@ -124,3 +124,7 @@ Hecho: límites por persona en el servidor, build de lanzamiento reducido y firm
 
 ## Línea de tiempo con ventana visible
 `TimelineStrip` ya no crea un contenedor del ancho de todo el video: dibuja solo lo que cabe en pantalla (`ViewMath`). Arrastrar con un dedo mueve la vista, pellizcar acerca o aleja, el control de zoom es logarítmico (1–400 dp/s) y la vista sigue al cabezal. Sin tope de zoom ni de duración. La matemática está probada; los gestos y el dibujo, no (solo se vieron en una captura del usuario con la versión anterior).
+
+## Fase 4, parte 4: girar y espejo
+- Por clip: "Girar 90°" (0/90/180/270) y "Espejo" (horizontal), en la vista previa y al exportar (`ScaleAndRotateTransformation`). Probado: ciclo de giro, conservación al dividir y guardado (pruebas unitarias). **No visto en un teléfono**; riesgo: en la vista previa el giro puede interactuar con la rotación que ya traiga el video; la exportación es la referencia.
+- Lo que sigue sin hacerse de la Fase 4: estabilización y fundido cruzado real entre clips (Media3 1.5.1 no los trae).

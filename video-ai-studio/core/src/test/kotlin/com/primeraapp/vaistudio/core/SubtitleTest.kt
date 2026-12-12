@@ -197,4 +197,17 @@ class SubtitleTest {
         assertEquals(40f, ViewMath.dpOf(ViewMath.sliderOf(40f)), 1e-3f)
         assertEquals(ViewMath.MAX_DP_PER_SEC, ViewMath.dpOf(99f)); assertEquals(ViewMath.MIN_DP_PER_SEC, ViewMath.dpOf(-9f))
     }
+
+    @Test fun rotateCyclesAndFlipToggles() {
+        val base = Timeline(listOf(clip(5000), clip(5000)))
+        val id = base.clips[0].id
+        var t = base
+        repeat(5) { t = TimelineOps.rotate(t, id) }
+        assertEquals(90, t.clips[0].rotation); assertEquals(0, t.clips[1].rotation)
+        t = TimelineOps.rotate(TimelineOps.rotate(TimelineOps.rotate(t, id), id), id); assertEquals(0, t.clips[0].rotation)
+        assertTrue(TimelineOps.toggleFlip(t, id).clips[0].flipH); assertFalse(TimelineOps.toggleFlip(TimelineOps.toggleFlip(t, id), id).clips[0].flipH)
+        // se conserva al dividir
+        val split = TimelineOps.splitAt(TimelineOps.rotate(base, id), 2000)
+        assertTrue(split.clips.take(2).all { it.rotation == 90 })
+    }
 }

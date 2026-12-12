@@ -851,4 +851,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     }
     fun crashLog(): String = CrashLog.read(app)
     fun clearCrashLog() = CrashLog.clear(app)
+
+    fun rotateSelected() = withSelected { t, id -> TimelineOps.rotate(t, id) }
+    fun flipSelected() = withSelected { t, id -> TimelineOps.toggleFlip(t, id) }
 }
