@@ -372,7 +372,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                 }
             }
             if (lite > 0) _state.update { it.copy(message = when (lite) {
-                1 -> "La exportación falló con el estilo completo de subtítulos, así que exporté con subtítulos simples (rectángulo, sin sombra)."
+                1 -> "La exportación falló con el estilo completo de subtítulos, así que exporté con el método simple de subtítulos (rectángulo, sin sombra, sin letra especial)."
                 2 -> "Exporté SIN subtítulos ni textos en pantalla: el teléfono falló al dibujarlos."
                 else -> "Exporté en modo básico: sin subtítulos, color, zoom, giro ni estabilización. El teléfono falló al procesar esos efectos."
             }) }

@@ -16,6 +16,7 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.audio.SonicAudioProcessor
+import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
@@ -77,7 +78,7 @@ class TimelineExporter(private val context: Context) {
 
     /** MP4 H.264 + AAC. Si hay audio de reemplazo, se usa en lugar del original de los clips. */
     /**
-     * [lite]: modo de rescate tras un fallo de procesamiento de imagen. 0 = todo; 1 = subtítulos simples (sin fondo redondeado, sombra ni centrado);
+     * [lite]: modo de rescate tras un fallo de procesamiento de imagen. 0 = todo; 1 = subtítulos con el método simple de texto (sin fondo redondeado, sombra ni centrado);
      * 2 = sin subtítulos ni textos; 3 = además sin efectos de color, zoom, giro ni estabilización.
      */
     /** [duck]: ganancia de la música por ventana de 20 ms (ver `Ducking`), o null para no bajarla. */
@@ -118,7 +119,8 @@ class TimelineExporter(private val context: Context) {
             val overlays = mutableListOf<androidx.media3.effect.TextureOverlay>()
             timeline.texts.forEach { overlays += TimedText(it, scale) }
             // todos los subtítulos van en UN solo overlay (uno por frase cargaría la GPU en cada frame)
-            if (timeline.subtitles.isNotEmpty()) overlays += SubtitleOverlay(timeline.subtitles, timeline.subtitleStyle, scale, simple = lite >= 1)
+            if (timeline.subtitles.isNotEmpty()) overlays += if (lite == 0) SubtitleBitmapOverlay(timeline.subtitles, timeline.subtitleStyle, preset.width, preset.height)
+                else SubtitleOverlay(timeline.subtitles, timeline.subtitleStyle, scale, simple = true)
             compBuilder.setEffects(Effects(emptyList(), listOf(OverlayEffect(overlays))))
         }
         val composition = compBuilder.build()
@@ -265,6 +267,62 @@ internal class TimedText(private val o: TextOverlay, private val scale: Float) :
 
 /** Muestra el subtítulo activo; fuera de cualquier subtítulo se dibuja transparente. */
 /** Fondo redondeado por línea, centrado sobre cada renglón de texto. */
+/**
+ * Subtítulos dibujados por nosotros en un bitmap del tamaño EXACTO del cuadro (siempre el mismo tamaño, transparente salvo el texto).
+ * Evita que el texto cambie de tamaño de textura en cada subtítulo y dibuja forma, letra y sombra igual que la vista previa.
+ */
+internal class SubtitleBitmapOverlay(cues: List<SubtitleCue>, private val st: SubtitleStyle, private val w: Int, private val h: Int) : BitmapOverlay() {
+    private val sorted = cues.sortedBy { it.startMs }
+    private val k = w / 1080f
+    private val blank: android.graphics.Bitmap by lazy { android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888) }
+    private var key = Long.MIN_VALUE
+    private var current: android.graphics.Bitmap? = null
+
+    override fun getBitmap(presentationTimeUs: Long): android.graphics.Bitmap {
+        val ms = presentationTimeUs / 1000
+        val i = sorted.indexOfFirst { ms >= it.startMs && ms < it.endMs }
+        if (i < 0) return blank
+        val word = if (st.highlight) WordTiming.activeWord(sorted[i].text, sorted[i].startMs, sorted[i].endMs, ms) else -1
+        val kk = i * 1000L + (word + 1)
+        if (kk != key || current == null) { current = render(sorted[i], word); key = kk }
+        return current!!
+    }
+
+    private fun render(cue: SubtitleCue, word: Int): android.graphics.Bitmap {
+        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        val px = (st.sizePx * k).coerceAtLeast(12f)
+        val f = com.primeraapp.vaistudio.core.SubtitleFonts.of(st.font)
+        val tf = android.graphics.Typeface.create(f.family, if (f.bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        val paint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = px; typeface = tf; color = st.textColor.toInt()
+            if (st.shape == com.primeraapp.vaistudio.core.SubtitleShape.NONE) setShadowLayer(px / 14f + 2f, px / 42f, px / 42f, Color.BLACK)
+        }
+        val sp = SpannableString(TimedText.wrap(cue.text, 26))
+        if (word >= 0) Regex("\\S+").findAll(sp.toString()).toList().getOrNull(word)?.let { m ->
+            sp.setSpan(ForegroundColorSpan(0xFFFFFFFF.toInt()), m.range.first, m.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sp.setSpan(BackgroundColorSpan(st.highlightColor.toInt()), m.range.first, m.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val maxW = (w * 0.86f).toInt().coerceAtLeast(1)
+        val layout = android.text.StaticLayout.Builder.obtain(sp, 0, sp.length, paint, maxW).setAlignment(android.text.Layout.Alignment.ALIGN_CENTER).build()
+        val x0 = (w - layout.width) / 2f
+        val top = (h * st.yFraction - layout.height / 2f).coerceIn(0f, (h - layout.height).toFloat().coerceAtLeast(0f))
+        c.save(); c.translate(x0, top)
+        if (st.shape != com.primeraapp.vaistudio.core.SubtitleShape.NONE && Color.alpha(st.bgColor.toInt()) > 0) {
+            val bg = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = st.bgColor.toInt() }
+            val pad = px * 0.28f
+            for (n in 0 until layout.lineCount) {
+                val l = layout.getLineLeft(n) - pad; val r = layout.getLineRight(n) + pad
+                if (st.shape == com.primeraapp.vaistudio.core.SubtitleShape.ROUNDED) c.drawRoundRect(l, layout.getLineTop(n).toFloat(), r, layout.getLineBottom(n).toFloat(), px * 0.32f, px * 0.32f, bg)
+                else c.drawRect(l, layout.getLineTop(n).toFloat(), r, layout.getLineBottom(n).toFloat(), bg)
+            }
+        }
+        layout.draw(c)
+        c.restore()
+        return bmp
+    }
+}
+
 internal class RoundedLineBackground(private val color: Int, private val textPx: Int, private val tf: android.graphics.Typeface) : android.text.style.LineBackgroundSpan {
     override fun drawBackground(c: android.graphics.Canvas, p: android.graphics.Paint, left: Int, right: Int, top: Int, baseline: Int, bottom: Int,
                                 text: CharSequence, start: Int, end: Int, lnum: Int) {
