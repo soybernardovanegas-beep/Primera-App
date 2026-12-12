@@ -57,6 +57,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RangeSlider
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -147,6 +148,7 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
             }
         }
 
+        var grid by remember { mutableStateOf(false) }
         // ---- Vista previa (con la proporción del formato de exportación) ----
         val ratio = state.preset.width.toFloat() / state.preset.height
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -166,6 +168,15 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
                             vm.setFrame(z, if (z > 1f) c.panX - 2f * pan.x / (wPx * k) else 0f, if (z > 1f) c.panY - 2f * pan.y / (hPx * k) else 0f)
                         }
                     })
+                    if (grid) {
+                        val gc = Color.White.copy(alpha = 0.55f); val gc2 = Color.White.copy(alpha = 0.25f)
+                        listOf(1, 2).forEach { k ->
+                            Box(Modifier.offset(x = maxWidth * k / 3).width(1.dp).fillMaxHeight().background(gc))
+                            Box(Modifier.offset(y = maxHeight * k / 3).height(1.dp).fillMaxWidth().background(gc))
+                        }
+                        Box(Modifier.offset(x = maxWidth / 2).width(1.dp).fillMaxHeight().background(gc2))
+                        Box(Modifier.offset(y = maxHeight / 2).height(1.dp).fillMaxWidth().background(gc2))
+                    }
                     state.timeline.subtitles.firstOrNull { state.playheadMs >= it.startMs && state.playheadMs < it.endMs }?.let { c ->
                         val st = state.timeline.subtitleStyle
                         val sizeSp = st.sizePx * maxWidth.value / 1080f
@@ -196,7 +207,15 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
                 Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pausa" else "Reproducir")
             }
             Text("${state.playheadMs.formatDuration()} / ${state.timeline.totalMs.formatDuration()}")
+            Spacer(Modifier.weight(1f))
+            FilterChip(selected = grid, onClick = { grid = !grid }, label = { Text("Cuadrícula") })
         }
+        // Barra de posición: se mueve sola al reproducir; arrástrala para ir a cualquier punto del video.
+        if (state.timeline.totalMs > 0) Slider(
+            value = state.playheadMs.coerceIn(0, state.timeline.totalMs).toFloat(),
+            onValueChange = { vm.tapTimeline(it.toLong()) },
+            valueRange = 0f..state.timeline.totalMs.toFloat(),
+        )
 
         // ---- Timeline ----
         TimelineStrip(state, vm)
@@ -286,6 +305,16 @@ private fun TimelineStrip(state: EditorState, vm: ProjectViewModel) {
                         }, fontSize = 10.sp, color = VaiColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Clip)
                     }
                 }
+            }
+            // Regla de tiempo: marcas que se desplazan con el video (se ve el movimiento aunque el clip sea uno solo)
+            val stepS = listOf(1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600).firstOrNull { it * dpPerSecond >= 48f } ?: 3600
+            val firstTick = ((maxOf(start, 0L) / 1000 + stepS - 1) / stepS) * stepS
+            var tk = firstTick
+            while (tk * 1000 <= minOf(start + viewMs, t.totalMs)) {
+                Box(Modifier.offset(x = ((tk * 1000 - start) * dpPerMs).dp, y = 8.dp).width(1.dp).height(60.dp).background(Color.White.copy(alpha = 0.22f)))
+                Text("%d:%02d".format(tk / 60, tk % 60), fontSize = 9.sp, color = Color.White.copy(alpha = 0.7f),
+                    modifier = Modifier.offset(x = ((tk * 1000 - start) * dpPerMs + 3).dp, y = 52.dp))
+                tk += stepS
             }
             // Carril de audio: el sonido del video (verde; gris si está silenciado) y las pistas de música / voz en off en su posición
             acc = 0L
