@@ -28,7 +28,7 @@ async function transcribe(audio, mime, lang, durationMs) {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': KEY },
     body: JSON.stringify({
-      contents: [{ parts: [{ text: PROMPT(LANGS[lang] || LANGS.es) }, { inline_data: { mime_type: mime, data: audio.toString('base64') } }] }],
+      contents: [{ parts: [{ text: PROMPT(lang === 'auto' ? null : (LANGS[lang] || LANGS.es)) }, { inline_data: { mime_type: mime, data: audio.toString('base64') } }] }],
       generationConfig: {
         temperature: 0, responseMimeType: 'application/json',
         responseSchema: { type: 'ARRAY', items: { type: 'OBJECT', properties: { start: { type: 'NUMBER' }, end: { type: 'NUMBER' }, text: { type: 'STRING' } }, required: ['start', 'end', 'text'] } },

@@ -30,6 +30,10 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import com.primeraapp.vaistudio.core.AutoEdit
+import com.primeraapp.vaistudio.core.FrameSample
+import com.primeraapp.vaistudio.core.formatDuration
+import com.primeraapp.vaistudio.video.FrameSampler
 import com.primeraapp.vaistudio.core.History
 import com.primeraapp.vaistudio.core.Timeline
 import com.primeraapp.vaistudio.core.TimelineClip
@@ -61,6 +65,25 @@ data class SilencePlan(
     val unreliableClips: Int,
 )
 
+/** Propuesta de edición automática: se muestra al usuario y solo se aplica si la aprueba. */
+sealed interface AutoPlan {
+    val forTimeline: Timeline
+    val summary: String
+    val isEmpty: Boolean
+    data class Scenes(override val forTimeline: Timeline, val cuts: List<Long>) : AutoPlan {
+        override val summary get() = "Encontré ${cuts.size} cambio(s) de escena. Dividiría el video en ${cuts.size + forTimeline.clips.size} clips."
+        override val isEmpty get() = cuts.isEmpty()
+    }
+    data class Highlights(override val forTimeline: Timeline, val keepByClip: Map<String, List<LongRange>>, val keptMs: Long) : AutoPlan {
+        override val summary get() = "Dejaría ${"%.1f".format(keptMs / 1000.0)} s de ${forTimeline.totalMs.formatDuration()}: los tramos con más movimiento y sonido."
+        override val isEmpty get() = keepByClip.isEmpty()
+    }
+    data class Color(override val forTimeline: Timeline, val byClip: Map<String, com.primeraapp.vaistudio.core.ColorAdjust>) : AutoPlan {
+        override val summary get() = "Ajustaría el color de ${byClip.size} clip(s) (brillo/contraste suaves)."
+        override val isEmpty get() = byClip.isEmpty()
+    }
+}
+
 /** Tarea larga en curso (exportar, limpiar audio...). */
 data class Busy(val label: String, val progress: Float = -1f)
 
@@ -81,6 +104,7 @@ data class EditorState(
     val recording: Boolean = false,
     val silencePlan: SilencePlan? = null,
     val assistantPlan: AssistantPlan? = null,
+    val autoPlan: AutoPlan? = null,
     val generated: GeneratedContent? = null,
     val transcribeUrl: String = "",
     val transcribeToken: String = "",
@@ -706,4 +730,79 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun setFx(fx: com.primeraapp.vaistudio.core.ClipFx) = withSelected { t, id -> TimelineOps.setFx(t, id, fx) }
+
+    // ---------- Edición automática (sin IA en la nube, todo en el teléfono) ----------
+    private fun samplesFor(c: TimelineClip, idx: Int, n: Int): List<FrameSample> =
+        FrameSampler.sample(app, Uri.parse(c.uri), c.startMs, c.endMs, cancelled = { !job!!.isActive }) { p ->
+            _state.update { s -> s.copy(busy = s.busy?.copy(progress = (idx + p) / n)) }
+        }
+
+    private fun autoTask(label: String, f: suspend (Timeline) -> AutoPlan) {
+        if (!requireClips()) return
+        val t = _state.value.timeline
+        runTask {
+            _state.update { it.copy(busy = Busy(label), autoPlan = null) }
+            val plan = withContext(Dispatchers.Default) { f(t) }
+            _state.update { it.copy(autoPlan = plan) }
+        }
+    }
+
+    fun analyzeScenes() = autoTask("Buscando cambios de escena…") { t ->
+        val byClip = HashMap<String, List<Long>>()
+        t.clips.forEachIndexed { i, c ->
+            val cuts = AutoEdit.sceneCuts(samplesFor(c, i, t.clips.size), c.startMs, c.endMs)
+            if (cuts.isNotEmpty()) byClip[c.id] = cuts
+        }
+        AutoPlan.Scenes(t, AutoEdit.cutsToTimeline(t, byClip))
+    }
+
+    fun analyzeAutoColor() = autoTask("Analizando color…") { t ->
+        val out = LinkedHashMap<String, com.primeraapp.vaistudio.core.ColorAdjust>()
+        t.clips.forEachIndexed { i, c ->
+            val sug = AutoEdit.suggestColor(samplesFor(c, i, t.clips.size))
+            if (!sug.isNeutral && sug != c.color) out[c.id] = sug
+        }
+        AutoPlan.Color(t, out)
+    }
+
+    /** Mejores momentos: reparte [targetSec] entre los clips según su duración y elige los tramos más activos de cada uno. */
+    fun analyzeHighlights(targetSec: Int) = autoTask("Buscando mejores momentos…") { t ->
+        val total = t.totalMs
+        val levels = HashMap<String, FloatArray>()
+        val keep = LinkedHashMap<String, List<LongRange>>()
+        var kept = 0L
+        t.clips.forEachIndexed { i, c ->
+            val targetClip = (targetSec * 1000L * c.durationMs / total.coerceAtLeast(1))
+            val srcTarget = (targetClip * c.speed).toLong()
+            val span = c.endMs - c.startMs
+            if (span <= srcTarget) { kept += c.durationMs; return@forEachIndexed }
+            val samples = samplesFor(c, i, t.clips.size)
+            val lv = levels.getOrPut(c.uri) {
+                try { SilenceAnalyzer.levels(app, Uri.parse(c.uri), { !job!!.isActive }) } catch (e: PcmDecoder.NoAudioException) { FloatArray(0) }
+            }
+            val audio = AutoEdit.audioBins(SilenceAnalyzer.slice(lv, c.startMs, c.endMs), SilenceAnalyzer.WINDOW_MS)
+            val motion = AutoEdit.motionBins(samples, c.startMs, span)
+            val ranges = AutoEdit.highlights(motion, audio, span, srcTarget)
+            if (ranges.isEmpty()) { kept += c.durationMs; return@forEachIndexed }
+            keep[c.id] = ranges.map { (c.startMs + it.first)..(c.startMs + it.last) }
+            kept += (ranges.sumOf { it.last - it.first + 1 } / c.speed).toLong()
+        }
+        AutoPlan.Highlights(t, keep, kept)
+    }
+
+    fun applyAutoPlan() {
+        val plan = _state.value.autoPlan ?: return
+        if (_state.value.timeline != plan.forTimeline) {
+            _state.update { it.copy(autoPlan = null, message = "Cambiaste el video después de analizar. Analiza de nuevo.") }
+            return
+        }
+        when (plan) {
+            is AutoPlan.Scenes -> edit { t -> plan.cuts.fold(t) { acc, ms -> TimelineOps.splitAt(acc, ms) } }
+            is AutoPlan.Highlights -> edit { t0 -> plan.keepByClip.entries.fold(t0) { t, (id, k) -> TimelineOps.keepRanges(t, id, k) } }
+            is AutoPlan.Color -> edit { t0 -> plan.byClip.entries.fold(t0) { t, (id, c) -> TimelineOps.setColor(t, id, c) } }
+        }
+        _state.update { it.copy(autoPlan = null, selectedClipId = it.timeline.clips.firstOrNull()?.id, seekNonce = it.seekNonce + 1,
+            playheadMs = it.playheadMs.coerceAtMost(it.timeline.totalMs), message = "Listo. Revisa el resultado en el Editor; puedes deshacer.") }
+    }
+    fun discardAutoPlan() = _state.update { it.copy(autoPlan = null) }
 }

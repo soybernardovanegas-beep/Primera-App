@@ -78,11 +78,12 @@ fun AiScreen(state: EditorState, vm: ProjectViewModel, onEditor: () -> Unit) {
 
         SilencePanel(state, vm, hasClips && idle, onEditor)
         SubtitlesPanel(state, vm, hasClips && idle)
+        AutoPanel(state, vm, hasClips && idle, onEditor)
         AssistantPanel(state, vm, hasClips && idle)
         GeneratorPanel(state, vm, idle)
 
         Panel("Aún no disponible") {
-            Text("Edición automática (detectar escenas, mejores momentos, sugerir música), subtítulos animados palabra por palabra y mejora de video (estabilización, resolución) llegan después. No hay botones falsos aquí.",
+            Text("Sugerir música (no incluyo música: tendrías que traer la tuya), subtítulos animados palabra por palabra y mejora de video (estabilización, resolución) llegan después. No hay botones falsos aquí.",
                 style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         }
     }
@@ -127,6 +128,7 @@ private fun SilencePanel(state: EditorState, vm: ProjectViewModel, enabled: Bool
 private fun SubtitlesPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean) {
     var showConfig by remember { mutableStateOf(false) }
     var showConsent by remember { mutableStateOf(false) }
+    var lang by remember { mutableStateOf("es") }
     var editing by remember { mutableStateOf<SubtitleCue?>(null) }
     var adding by remember { mutableStateOf(false) }
     val pickSrt = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> if (uri != null) vm.importSrt(uri) }
@@ -178,9 +180,17 @@ private fun SubtitlesPanel(state: EditorState, vm: ProjectViewModel, enabled: Bo
         onDismissRequest = { showConsent = false },
         title = { Text("Enviar audio a internet") },
         text = {
-            Text("Para transcribir, el AUDIO de tu video (no las imágenes) se envía cifrado a tu servicio de transcripción:\n${state.transcribeUrl}\n\nese servicio usa un modelo de Google para convertirlo en texto. ¿Continuar?")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Para transcribir, el AUDIO de tu video (no las imágenes) se envía cifrado a tu servicio de transcripción:\n${state.transcribeUrl}\n\nese servicio usa un modelo de Google para convertirlo en texto. ¿Continuar?")
+                Text("Idioma del audio", style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("es" to "Español", "en" to "Inglés", "pt" to "Portugués", "fr" to "Francés", "auto" to "Detectar").forEach { (k, n) ->
+                        FilterChip(selected = lang == k, onClick = { lang = k }, label = { Text(n) })
+                    }
+                }
+            }
         },
-        confirmButton = { TextButton(onClick = { showConsent = false; vm.transcribe("es") }) { Text("Enviar y transcribir") } },
+        confirmButton = { TextButton(onClick = { showConsent = false; vm.transcribe(lang) }) { Text("Enviar y transcribir") } },
         dismissButton = { TextButton(onClick = { showConsent = false }) { Text("Cancelar") } },
     )
     if (showConfig) ConfigDialog(state, onSave = { u, t -> vm.saveTranscribeConfig(u, t); showConfig = false }, onDismiss = { showConfig = false })
@@ -307,6 +317,34 @@ private fun GeneratorPanel(state: EditorState, vm: ProjectViewModel, enabled: Bo
             block("Descripción", listOfNotNull(g.description.takeIf { it.isNotBlank() }))
             block("Hashtags", listOfNotNull(g.hashtags.takeIf { it.isNotEmpty() }?.joinToString(" ") { "#$it" }))
             TextButton(onClick = { vm.clearGenerated() }) { Text("Cerrar resultados") }
+        }
+    }
+}
+
+@Composable
+private fun AutoPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean, onEditor: () -> Unit) {
+    var target by remember { mutableStateOf(30) }
+    val plan = state.autoPlan
+    Panel("Edición automática") {
+        Text("Todo se calcula en tu teléfono, sin enviar nada. NO es inteligencia artificial: mira cambios de imagen, movimiento, volumen y brillo, así que no entiende qué pasa en el video. Siempre ves la propuesta antes de aplicarla. Tarda unos segundos por cada minuto de video.",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Button(onClick = { vm.analyzeScenes() }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Dividir por escenas") }
+        Text("Resumen de mejores momentos (duración objetivo)", style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(15, 30, 45, 60).forEach { v -> FilterChip(selected = target == v, onClick = { target = v }, label = { Text("$v s") }) }
+        }
+        Button(onClick = { vm.analyzeHighlights(target) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Buscar mejores momentos") }
+        Button(onClick = { vm.analyzeAutoColor() }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Mejorar color automáticamente") }
+        if (plan != null) {
+            Card(colors = CardDefaults.cardColors(containerColor = VaiColors.GraphiteHigh)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(if (plan.isEmpty) "No encontré nada que cambiar con este video." else plan.summary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!plan.isEmpty) Button(onClick = { vm.applyAutoPlan(); onEditor() }) { Text("Aplicar") }
+                        OutlinedButton(onClick = { vm.discardAutoPlan() }) { Text(if (plan.isEmpty) "Cerrar" else "Descartar") }
+                    }
+                }
+            }
         }
     }
 }

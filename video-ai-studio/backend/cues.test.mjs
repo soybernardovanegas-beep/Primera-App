@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeCues } from './cues.mjs';
+import { normalizeCues, PROMPT } from './cues.mjs';
 
 test('convierte a ms, ordena y quita solapes', () => {
   const c = normalizeCues([{ start: 3, end: 5, text: 'b' }, { start: 0.5, end: 3.5, text: ' a ' }]);
@@ -13,4 +13,9 @@ test('descarta basura y corrige tiempos inválidos', () => {
 test('recorta a la duración y no es arreglo', () => {
   assert.deepEqual(normalizeCues([{ start: 1, end: 99, text: 'a' }, { start: 50, end: 51, text: 'fuera' }], 10_000), [{ startMs: 1000, endMs: 10000, text: 'a' }]);
   assert.deepEqual(normalizeCues({ a: 1 }), []);
+});
+
+test('PROMPT: idioma fijo o detección automática', () => {
+  assert.match(PROMPT('inglés'), /en inglés/);
+  assert.match(PROMPT(null), /MISMO idioma/);
 });

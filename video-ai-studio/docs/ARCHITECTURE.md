@@ -101,3 +101,8 @@ cd video-ai-studio
 
 ## Fase 5 (parcial)
 Hecho: límites por persona en el servidor, build de lanzamiento reducido y firmable, borrador de privacidad. Pendiente y por qué: ver `docs/LANZAMIENTO.md` (cuentas, cobros, analítica y publicación necesitan decisiones y cuentas del dueño).
+
+## Fase 3, parte 3 (compila; 83 pruebas Android + 14 de Node pasan; **sin probar en teléfono**)
+- **Edición automática SIN IA en la nube** (`AutoEdit`, todo en el teléfono, con propuesta que el usuario aprueba): dividir por escenas, resumen de mejores momentos (15–60 s) y mejora automática de color. Son heurísticas sobre miniaturas 32×18 (una cada ≥0,5 s), volumen y brillo; no entienden el contenido. La lógica está probada con datos sintéticos (8 pruebas); **`FrameSampler` (extraer fotogramas con `MediaMetadataRetriever`) y los umbrales con video real no se han probado**: los umbrales (cambio de escena ≥0,10 de diferencia media y 4×MAD) son un primer ajuste y habrá que calibrarlos con videos reales. Precisión de los cortes ≈ ±0,25 s; tarda del orden de décimas de segundo por muestra.
+- **Detección de idioma** de la transcripción ("Detectar" en el diálogo de subtítulos): probado en vivo con voz sintética en inglés (transcribió bien) y, para contrastar, con idioma fijo "es" sobre ese mismo audio devolvió vacío. Si no sabes el idioma, usa "Detectar". No se probó con audio humano real ni con idiomas mezclados.
+- **No hecho:** música sugerida (no hay música libre incluida; el usuario debe traer la suya), subtítulos animados palabra por palabra (Gemini no da tiempos por palabra fiables; repartirlos por proporción de letras sería inventar precisión), mejora de video (estabilización, aumento de resolución).

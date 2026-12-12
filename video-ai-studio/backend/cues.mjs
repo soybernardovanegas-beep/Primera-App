@@ -16,5 +16,5 @@ export function normalizeCues(raw, durationMs = Infinity) {
   return cues.filter((c) => c.endMs - c.startMs >= 100);
 }
 
-export const PROMPT = (lang) => `Transcribe el audio en ${lang}. Devuelve SOLO un arreglo JSON de subtítulos con "start" y "end" en segundos (decimales) y "text".
+export const PROMPT = (lang) => `Transcribe el audio ${lang ? `en ${lang}` : 'en el MISMO idioma en que se habla (detéctalo tú; si cambia de idioma, sigue cada tramo en su idioma)'}. Devuelve SOLO un arreglo JSON de subtítulos con "start" y "end" en segundos (decimales) y "text".
 Reglas: cada subtítulo dura máximo 6 segundos y tiene máximo 2 líneas de ~32 caracteres; los tiempos deben coincidir con cuando se dice cada frase; usa puntuación y mayúsculas correctas; no inventes ni traduzcas nada; si algo no se entiende, omítelo; si no hay voz devuelve [].`;
