@@ -578,9 +578,17 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         if (!requireClips()) return
         runTask {
             val cues = Glossary.applyAll(transcribeToCues(lang), Glossary.parse(_state.value.glossary))
-            edit { TimelineOps.setSubtitles(it, cues) }
+            edit { t -> TimelineOps.setSubtitles(t, cues).let { r -> if (t.subtitleStyle.isLegacyDefault) r.copy(subtitleStyle = SubtitleStyle()) else r } }
             _state.update { it.copy(message = "${cues.size} subtítulos generados. Revísalos: la transcripción automática puede equivocarse.") }
         }
+    }
+
+    /** Parte los subtítulos largos en bloques de máximo 2 líneas (~44 letras) repartiendo su tiempo. */
+    fun shortenSubtitles() {
+        edit { t -> TimelineOps.setSubtitles(t, t.subtitles.flatMap { c ->
+            if (c.endMs - c.startMs > 5_000 || c.text.length > 44) SubtitleSplitter.split(c.text, c.startMs, c.endMs, maxChars = 22) else listOf(c)
+        }) }
+        showMessage("Subtítulos acortados a 2 líneas como máximo.")
     }
 
     fun setGlossary(text: String) { prefs.edit().putString("glossary", text).apply(); _state.update { it.copy(glossary = text) } }
@@ -665,7 +673,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                     raw.mapIndexed { k, c -> c.copy(startMs = snapped[k].startMs, endMs = snapped[k].endMs) }
                 }
                 aligned.flatMap { c ->
-                    if (c.endMs - c.startMs > 6_000 || c.text.length > 64) SubtitleSplitter.split(c.text, c.startMs, c.endMs) else listOf(c)
+                    if (c.endMs - c.startMs > 5_000 || c.text.length > 44) SubtitleSplitter.split(c.text, c.startMs, c.endMs, maxChars = 22) else listOf(c)
                 }.forEach { all += it.copy(startMs = it.startMs + from, endMs = it.endMs + from) }
             } finally { m4a.delete() }
         }

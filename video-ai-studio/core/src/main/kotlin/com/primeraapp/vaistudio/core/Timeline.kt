@@ -117,18 +117,20 @@ data class TextOverlay(
 
 /** Estilo único para todos los subtítulos. Colores ARGB. */
 data class SubtitleStyle(
-    val sizePx: Int = 60,
-    val yFraction: Float = 0.58f,
-    val textColor: Long = 0xFF000000,
-    val bgColor: Long = 0xFFFFD400,
+    val sizePx: Int = 56,
+    val yFraction: Float = 0.72f,
+    val textColor: Long = 0xFFFFFFFF,
+    val bgColor: Long = 0xB3000000,
     /** Resalta la palabra que se está diciendo (tiempos APROXIMADOS: reparto por longitud de palabra dentro de cada subtítulo). */
     val highlight: Boolean = false,
     val highlightColor: Long = 0xFFE53935,
     /** Id de [SubtitleFonts]: tipografías del sistema Android (no se descarga nada ni se agrega ningún archivo). */
-    val font: String = SubtitleFonts.DEFAULT,
+    val font: String = "podcast",
     /** Forma del fondo del subtítulo. */
-    val shape: SubtitleShape = SubtitleShape.RECT,
+    val shape: SubtitleShape = SubtitleShape.ROUNDED,
 ) {
+    /** El estilo que traía la app antes (amarillo sólido, a media pantalla, sobre la cara): se reemplaza solo al generar subtítulos. */
+    val isLegacyDefault get() = sizePx == 60 && yFraction == 0.58f && textColor == 0xFF000000 && bgColor == 0xFFFFD400 && shape == SubtitleShape.RECT
     companion object { const val MIN_SIZE = 30; const val MAX_SIZE = 130 }
 }
 

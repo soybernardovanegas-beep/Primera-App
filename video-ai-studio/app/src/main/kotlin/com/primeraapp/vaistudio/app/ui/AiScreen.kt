@@ -156,6 +156,7 @@ private fun SubtitlesPanel(state: EditorState, vm: ProjectViewModel, enabled: Bo
             OutlinedButton(onClick = { pickSrt.launch(arrayOf("*/*")) }, enabled = enabled) { Text("Importar SRT") }
             OutlinedButton(onClick = { vm.exportSrt() }, enabled = cues.isNotEmpty()) { Text("Exportar SRT") }
             OutlinedButton(onClick = { adding = true }, enabled = enabled) { Text("Agregar en el cabezal") }
+            if (cues.isNotEmpty()) OutlinedButton(onClick = { vm.shortenSubtitles() }) { Text("Acortar líneas") }
             if (cues.isNotEmpty()) TextButton(onClick = { vm.clearSubtitles() }) { Text("Borrar todos") }
         }
         state.result?.takeIf { !it.isVideo && !it.isAudio }?.let { ResultActions(it) }
