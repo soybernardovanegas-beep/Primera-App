@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Sin permisos de almacenamiento: los videos se eligen con el selector del sistema (SAF).
+         CAMERA y RECORD_AUDIO se añadirán en la fase que grabe, pidiéndolos en el momento de uso. -->
+    <application
+        android:allowBackup="false"
+        android:label="Video AI Studio"
+        android:theme="@style/Theme.Vai">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
