@@ -109,7 +109,7 @@ fun PreviewPlayer(state: EditorState, vm: ProjectViewModel, control: PlayerContr
 
     // Sigue el cabezal y aplica velocidad / volumen del clip actual.
     LaunchedEffect(Unit) {
-        var lastLook = Triple(com.primeraapp.vaistudio.core.ColorAdjust(), 0, false)
+        var pendingLook = Look(); var appliedLook = Look(); var pendingSince = 0L
         while (true) {
             delay(50)
             val st = s.value
@@ -117,12 +117,20 @@ fun PreviewPlayer(state: EditorState, vm: ProjectViewModel, control: PlayerContr
             val idx = video.currentMediaItemIndex
             val clip = clips.getOrNull(idx) ?: continue
             if (video.playbackParameters.speed != clip.speed) video.setPlaybackSpeed(clip.speed)
-            // Color: ExoPlayer aplica los efectos a todo el reproductor, así que se cambian al cambiar de clip o de ajuste.
-            // Solo se toca si hay algún ajuste (o si lo había), para no alterar el camino normal.
-            val look = Triple(clip.color, clip.rotation, clip.flipH)
-            if (look != lastLook) {
-                lastLook = look
-                runCatching { video.setVideoEffects(com.primeraapp.vaistudio.video.ColorEffects.of(clip.color) + com.primeraapp.vaistudio.video.ColorEffects.geometry(clip)) }
+            // Color, giro y zoom: ExoPlayer aplica los efectos a todo el reproductor, así que se cambian al cambiar de clip
+            // o de ajuste. Se espera a que el ajuste se quede quieto (0,3 s) para no reiniciar la reproducción mientras mueves un control.
+            val look = Look(clip.color, clip.rotation, clip.flipH, clip.zoom, clip.panX, clip.panY)
+            if (look != pendingLook) { pendingLook = look; pendingSince = System.currentTimeMillis() }
+            if (pendingLook != appliedLook && System.currentTimeMillis() - pendingSince >= 300) {
+                appliedLook = pendingLook
+                try {
+                    val pos = video.currentPosition; val i = video.currentMediaItemIndex
+                    video.setVideoEffects(com.primeraapp.vaistudio.video.ColorEffects.of(clip.color) + com.primeraapp.vaistudio.video.ColorEffects.geometry(clip))
+                    video.prepare()            // los efectos nuevos se aplican al preparar de nuevo; se vuelve al mismo punto
+                    video.seekTo(i, pos)
+                } catch (e: Throwable) {
+                    vm.showMessage("La vista previa no pudo mostrar el efecto (${e.message ?: e.javaClass.simpleName}). El video exportado sí lo aplica.")
+                }
             }
             val ov = st.timeline.audioOverride
             video.volume = if (ov != null || clip.muted) 0f else clip.volume.coerceAtMost(1f)
@@ -141,3 +149,9 @@ fun PreviewPlayer(state: EditorState, vm: ProjectViewModel, control: PlayerContr
         modifier = Modifier.fillMaxSize(),
     )
 }
+
+/** Todo lo que cambia cómo se ve la imagen de un clip en la vista previa. */
+private data class Look(
+    val color: com.primeraapp.vaistudio.core.ColorAdjust = com.primeraapp.vaistudio.core.ColorAdjust(),
+    val rotation: Int = 0, val flipH: Boolean = false, val zoom: Float = 1f, val panX: Float = 0f, val panY: Float = 0f,
+)

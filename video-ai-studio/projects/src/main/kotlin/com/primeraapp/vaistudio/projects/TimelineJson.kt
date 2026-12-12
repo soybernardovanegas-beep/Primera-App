@@ -41,9 +41,10 @@ object TimelineJson {
                 muted = it.getBoolean("muted"),
                 color = it.optJSONObject("color")?.let { c ->
                     ColorAdjust(c.optDouble("brightness", 0.0).toFloat(), c.optDouble("contrast", 0.0).toFloat(), c.optDouble("saturation", 0.0).toFloat(),
-                        runCatching { ColorFilter.valueOf(c.optString("filter", "NONE")) }.getOrDefault(ColorFilter.NONE)).clamped()
+                        runCatching { ColorFilter.valueOf(c.optString("filter", "NONE")) }.getOrDefault(ColorFilter.NONE), c.optDouble("temperature", 0.0).toFloat()).clamped()
                 } ?: ColorAdjust(),
                 rotation = (it.optInt("rotation", 0) / 90 * 90).mod(360), flipH = it.optBoolean("flipH", false),
+                zoom = it.optDouble("zoom", 1.0).toFloat().coerceIn(1f, 4f), panX = it.optDouble("panX", 0.0).toFloat().coerceIn(-1f, 1f), panY = it.optDouble("panY", 0.0).toFloat().coerceIn(-1f, 1f),
                 fx = it.optJSONObject("fx")?.let { f -> ClipFx(f.optLong("fadeInMs", 0), f.optLong("fadeOutMs", 0), f.optDouble("zoomEnd", 1.0).toFloat()).clamped() } ?: ClipFx(),
             )
         },
@@ -73,10 +74,10 @@ object TimelineJson {
     private fun clip(c: TimelineClip) = JSONObject().put("id", c.id).put("assetId", c.assetId).put("uri", c.uri)
         .put("name", c.name).put("sourceDurationMs", c.sourceDurationMs).put("startMs", c.startMs)
         .put("endMs", c.endMs).put("speed", c.speed.toDouble()).put("volume", c.volume.toDouble()).put("muted", c.muted)
-        .apply { if (c.rotation != 0) put("rotation", c.rotation); if (c.flipH) put("flipH", true) }
+        .apply { if (c.rotation != 0) put("rotation", c.rotation); if (c.flipH) put("flipH", true); if (c.zoom != 1f) put("zoom", c.zoom.toDouble()).put("panX", c.panX.toDouble()).put("panY", c.panY.toDouble()) }
         .apply { if (!c.fx.isNone) put("fx", JSONObject().put("fadeInMs", c.fx.fadeInMs).put("fadeOutMs", c.fx.fadeOutMs).put("zoomEnd", c.fx.zoomEnd.toDouble())) }
         .apply { if (!c.color.isNeutral) put("color", JSONObject().put("brightness", c.color.brightness.toDouble()).put("contrast", c.color.contrast.toDouble())
-            .put("saturation", c.color.saturation.toDouble()).put("filter", c.color.filter.name)) }
+            .put("saturation", c.color.saturation.toDouble()).put("filter", c.color.filter.name).put("temperature", c.color.temperature.toDouble())) }
 
     private fun track(t: AudioTrack) = JSONObject().put("id", t.id).put("kind", t.kind.name).put("uri", t.uri)
         .put("name", t.name).put("durationMs", t.durationMs).put("startMs", t.startMs).put("volume", t.volume.toDouble())

@@ -128,3 +128,10 @@ Hecho: límites por persona en el servidor, build de lanzamiento reducido y firm
 ## Fase 4, parte 4: girar y espejo
 - Por clip: "Girar 90°" (0/90/180/270) y "Espejo" (horizontal), en la vista previa y al exportar (`ScaleAndRotateTransformation`). Probado: ciclo de giro, conservación al dividir y guardado (pruebas unitarias). **No visto en un teléfono**; riesgo: en la vista previa el giro puede interactuar con la rotación que ya traiga el video; la exportación es la referencia.
 - Lo que sigue sin hacerse de la Fase 4: estabilización y fundido cruzado real entre clips (Media3 1.5.1 no los trae).
+
+## Correcciones tras la primera prueba en teléfono
+Reporte del usuario: la barra de tiempo no iba hacia atrás, quería zoom a la IMAGEN (no a la línea de tiempo) y el color/temperatura no se notaba.
+- **Línea de tiempo con cabezal fijo en el centro:** se arrastra la línea (derecha = atrás, izquierda = adelante) y el video se mueve; pellizcar cambia el zoom de la línea. Antes la vista volvía a seguir al cabezal y deshacía el arrastre durante la reproducción. Matemática probada (`ViewMath.dragPlayhead`); gestos no vistos en teléfono.
+- **Zoom a la imagen** (`zoom` 100–400 %, `panX`, `panY` por clip): panel "Zoom a la imagen" y pellizco/arrastre sobre la vista previa; en la exportación va como `MatrixTransformation` fija. No confundir con el "zoom lento" de exportación (`ClipFx.zoomEnd`).
+- **Temperatura** (cálida/fría, -100..100) como control continuo, además de los filtros.
+- **Color en la vista previa:** no se ha verificado que ExoPlayer 1.5.1 muestre los efectos al cambiarlos en caliente. Ahora se espera 0,3 s a que el ajuste se quede quieto, se aplican y se vuelve a preparar el reproductor en el mismo punto; si falla, la app lo dice en un mensaje en vez de callar. La exportación es la referencia, pero tampoco se ha visto en un video real.

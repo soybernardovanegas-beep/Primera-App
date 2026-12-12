@@ -210,4 +210,21 @@ class SubtitleTest {
         val split = TimelineOps.splitAt(TimelineOps.rotate(base, id), 2000)
         assertTrue(split.clips.take(2).all { it.rotation == 90 })
     }
+
+    @Test fun frameZoomClampsAndTemperatureCountsAsAdjustment() {
+        val base = Timeline(listOf(clip(5000))); val id = base.clips[0].id
+        val f = TimelineOps.setFrame(base, id, 9f, -3f, 0.5f).clips[0]
+        assertEquals(4f, f.zoom); assertEquals(-1f, f.panX); assertEquals(0.5f, f.panY)
+        assertEquals(1f, TimelineOps.setFrame(base, id, 0.2f, 0f, 0f).clips[0].zoom)
+        assertFalse(ColorAdjust(temperature = 0.4f).isNeutral); assertEquals(1f, ColorAdjust(temperature = 7f).clamped().temperature)
+        assertEquals(4f, TimelineOps.splitAt(TimelineOps.setFrame(base, id, 4f, 0f, 0f), 2000).clips[1].zoom)  // se conserva al dividir
+    }
+
+    @Test fun draggingTimelineMovesPlayheadBothWays() {
+        val d = 0.06f // dp por ms
+        assertEquals(9_000L, ViewMath.dragPlayhead(10_000, 60f, d, 100_000))   // dedo a la derecha: retrocede 1 s
+        assertEquals(11_000L, ViewMath.dragPlayhead(10_000, -60f, d, 100_000)) // dedo a la izquierda: avanza
+        assertEquals(0L, ViewMath.dragPlayhead(500, 600f, d, 100_000)); assertEquals(100_000L, ViewMath.dragPlayhead(99_900, -600f, d, 100_000))
+        assertEquals(-3_000L, ViewMath.startCentered(0, 6_000)); assertEquals(7_000L, ViewMath.startCentered(10_000, 6_000))
+    }
 }

@@ -153,6 +153,17 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
                 if (state.timeline.clips.isEmpty()) Text("Importa un video para previsualizarlo", color = VaiColors.TextSecondary)
                 else {
                     PreviewPlayer(state, vm, control) { playing = it }
+                    // Pellizcar = zoom a la imagen del clip actual; arrastrar = moverla (solo con zoom > 1).
+                    val clipNow = rememberUpdatedState(state.selected)
+                    val wPx = constraints.maxWidth.toFloat(); val hPx = constraints.maxHeight.toFloat()
+                    Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val c = clipNow.value ?: return@detectTransformGestures
+                            val z = (c.zoom * zoom).coerceIn(1f, 4f)
+                            val k = (z - 1f).coerceAtLeast(0.05f)
+                            vm.setFrame(z, if (z > 1f) c.panX - 2f * pan.x / (wPx * k) else 0f, if (z > 1f) c.panY - 2f * pan.y / (hPx * k) else 0f)
+                        }
+                    })
                     state.timeline.subtitles.firstOrNull { state.playheadMs >= it.startMs && state.playheadMs < it.endMs }?.let { c ->
                         val st = state.timeline.subtitleStyle
                         val sizeSp = st.sizePx * maxWidth.value / 1080f
@@ -206,7 +217,7 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
         }
         OutlinedButton(onClick = pickVideo, shape = RoundedCornerShape(16.dp)) { Text("Agregar videos") }
 
-        state.selected?.let { ClipPanel(it, vm); ColorPanel(it, vm); FxPanel(it, vm) }
+        state.selected?.let { ClipPanel(it, vm); FramePanel(it, vm); ColorPanel(it, vm); FxPanel(it, vm) }
         TextPanel(state, vm)
         TracksPanel(state, vm, onPickMusic = { pickMusic.launch(arrayOf("audio/*")) }, onRecord = onRecordClick)
         AudioPanel(state, vm) { pickAudio.launch(arrayOf("audio/*")) }
@@ -226,32 +237,26 @@ private fun Tool(icon: ImageVector, label: String, enabled: Boolean, onClick: ()
 private fun TimelineStrip(state: EditorState, vm: ProjectViewModel) {
     val t = state.timeline
     val density = LocalDensity.current.density
-    var viewStart by remember { mutableStateOf(0L) }
-    // Solo se dibuja la parte visible (no un ancho de minutos enteros): así el zoom no tiene límite ni se cierra la app.
+    // El cabezal está FIJO en el centro: arrastras la línea de tiempo y el video avanza o retrocede (como en CapCut).
+    // Solo se dibuja la parte visible, así el zoom no tiene límite ni se cierra la app con videos largos.
     BoxWithConstraints(Modifier.fillMaxWidth().height(84.dp).background(VaiColors.Graphite, RoundedCornerShape(16.dp)).clipToBounds()) {
         val widthDp = maxWidth.value
         val dpPerSecond = state.dpPerSecond.coerceIn(ViewMath.MIN_DP_PER_SEC, ViewMath.MAX_DP_PER_SEC)
         val dpPerMs = dpPerSecond / 1000f
         val viewMs = ViewMath.viewMs(widthDp, dpPerSecond)
-        val start = ViewMath.clampStart(viewStart, viewMs, t.totalMs)
+        val start = ViewMath.startCentered(state.playheadMs, viewMs)
 
-        // Si el cabezal sale de la vista (reproduciendo o al tocar), la vista lo sigue.
-        LaunchedEffect(state.playheadMs, viewMs) {
-            if (state.playheadMs < start || state.playheadMs > start + viewMs) viewStart = ViewMath.clampStart(state.playheadMs - viewMs / 5, viewMs, t.totalMs)
-        }
-
-        val cur = rememberUpdatedState(Triple(start, dpPerMs, ViewMath.clampStart(Long.MAX_VALUE / 4, viewMs, t.totalMs)))
         val zoomNow = rememberUpdatedState(dpPerSecond)
+        val startNow = rememberUpdatedState(start)
         Box(
             Modifier.fillMaxSize()
                 .pointerInput(Unit) {
-                    detectTapGestures { off -> val (s0, d, _) = cur.value; vm.tapTimeline((s0 + off.x / density / d).toLong().coerceAtLeast(0)) }
+                    detectTapGestures { off -> vm.tapTimeline((startNow.value + off.x / density / (zoomNow.value / 1000f)).toLong()) }
                 }
                 .pointerInput(Unit) {
-                    // Arrastrar con un dedo mueve la vista; pellizcar acerca o aleja.
+                    // Un dedo: mueve el tiempo (a la derecha = hacia atrás, a la izquierda = hacia adelante). Pellizco: zoom.
                     detectTransformGestures { _, pan, zoom, _ ->
-                        val (s0, d, maxStart) = cur.value
-                        viewStart = (s0 - pan.x / density / d).toLong().coerceIn(0, maxStart)
+                        if (pan.x != 0f) vm.dragTimeline(pan.x / density, zoomNow.value / 1000f)
                         if (zoom != 1f) vm.setZoom((zoomNow.value * zoom).coerceIn(ViewMath.MIN_DP_PER_SEC, ViewMath.MAX_DP_PER_SEC))
                     }
                 }
@@ -278,8 +283,7 @@ private fun TimelineStrip(state: EditorState, vm: ProjectViewModel) {
                     }
                 }
             }
-            if (state.playheadMs in start..(start + viewMs))
-                Box(Modifier.offset(x = ((state.playheadMs - start) * dpPerMs).dp).width(2.dp).fillMaxHeight().background(VaiColors.Violet))
+            Box(Modifier.offset(x = (widthDp / 2f).dp).width(2.dp).fillMaxHeight().background(VaiColors.Violet))
         }
     }
 }
@@ -506,6 +510,8 @@ private fun ColorPanel(clip: com.primeraapp.vaistudio.core.TimelineClip, vm: Pro
         Slider(c.contrast, { vm.setColor(c.copy(contrast = it)) }, valueRange = -0.5f..0.5f)
         Text("Saturación ${(c.saturation * 100).toInt()}", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         Slider(c.saturation, { vm.setColor(c.copy(saturation = it)) }, valueRange = -1f..1f)
+        Text("Temperatura ${if (c.temperature > 0) "cálida" else if (c.temperature < 0) "fría" else ""} ${(c.temperature * 100).toInt()}", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Slider(c.temperature, { vm.setColor(c.copy(temperature = it)) }, valueRange = -1f..1f)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             com.primeraapp.vaistudio.core.ColorFilter.values().forEach { f ->
                 FilterChip(selected = c.filter == f, onClick = { vm.setColor(c.copy(filter = f)) }, label = { Text(f.label) })
@@ -534,6 +540,23 @@ private fun FxPanel(clip: com.primeraapp.vaistudio.core.TimelineClip, vm: Projec
         Text("Zoom lento hasta", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(1f, 1.1f, 1.2f, 1.35f).forEach { v -> FilterChip(selected = f.zoomEnd == v, onClick = { vm.setFx(f.copy(zoomEnd = v)) }, label = { Text(if (v == 1f) "No" else "${(v * 100).toInt()} %") }) }
+        }
+    }
+}
+
+@Composable
+private fun FramePanel(clip: com.primeraapp.vaistudio.core.TimelineClip, vm: ProjectViewModel) {
+    Panel("Zoom a la imagen") {
+        Text("Acerca la imagen del video (también puedes pellizcar sobre la vista previa y arrastrar con un dedo para moverla). Se ve en la vista previa y en el video exportado.",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Text("Acercamiento ${(clip.zoom * 100).toInt()} %", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Slider(clip.zoom, { vm.setFrame(it, clip.panX, clip.panY) }, valueRange = 1f..4f)
+        if (clip.zoom > 1f) {
+            Text("Posición horizontal", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+            Slider(clip.panX, { vm.setFrame(clip.zoom, it, clip.panY) }, valueRange = -1f..1f)
+            Text("Posición vertical", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+            Slider(clip.panY, { vm.setFrame(clip.zoom, clip.panX, it) }, valueRange = -1f..1f)
+            TextButton(onClick = { vm.setFrame(1f, 0f, 0f) }) { Text("Quitar zoom") }
         }
     }
 }

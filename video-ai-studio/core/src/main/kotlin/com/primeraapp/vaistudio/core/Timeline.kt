@@ -12,9 +12,10 @@ data class ColorAdjust(
     val contrast: Float = 0f,     // -0.5..0.5
     val saturation: Float = 0f,   // -1..1 (-1 = sin color)
     val filter: ColorFilter = ColorFilter.NONE,
+    val temperature: Float = 0f,  // -1 (frío/azul) .. 1 (cálido/naranja)
 ) {
-    val isNeutral get() = brightness == 0f && contrast == 0f && saturation == 0f && filter == ColorFilter.NONE
-    fun clamped() = copy(brightness = brightness.coerceIn(-0.4f, 0.4f), contrast = contrast.coerceIn(-0.5f, 0.5f), saturation = saturation.coerceIn(-1f, 1f))
+    val isNeutral get() = brightness == 0f && contrast == 0f && saturation == 0f && filter == ColorFilter.NONE && temperature == 0f
+    fun clamped() = copy(brightness = brightness.coerceIn(-0.4f, 0.4f), contrast = contrast.coerceIn(-0.5f, 0.5f), saturation = saturation.coerceIn(-1f, 1f), temperature = temperature.coerceIn(-1f, 1f))
 }
 
 /** Entrada/salida suaves y zoom lento de un clip. Solo se ven en la exportación. */
@@ -69,6 +70,9 @@ data class TimelineClip(
     val fx: ClipFx = ClipFx(),
     val rotation: Int = 0,       // 0, 90, 180 o 270 grados (sentido contrario al reloj)
     val flipH: Boolean = false,  // espejo horizontal
+    val zoom: Float = 1f,        // acercamiento fijo de la imagen: 1 (sin zoom) .. 4
+    val panX: Float = 0f,        // -1 (izquierda) .. 1 (derecha); solo tiene efecto con zoom > 1
+    val panY: Float = 0f,        // -1 (arriba) .. 1 (abajo)
 ) {
     /** Duración del clip en la línea de tiempo (ya aplicada la velocidad). */
     val durationMs: Long get() = ((endMs - startMs) / speed).roundToLong()
@@ -205,6 +209,10 @@ object TimelineOps {
 
     fun setColor(t: Timeline, clipId: String, c: ColorAdjust) = update(t, clipId) { it.copy(color = c.clamped()) }
     fun setColorAll(t: Timeline, c: ColorAdjust) = t.copy(clips = t.clips.map { it.copy(color = c.clamped()) })
+
+    fun setFrame(t: Timeline, clipId: String, zoom: Float, panX: Float, panY: Float) = update(t, clipId) {
+        it.copy(zoom = zoom.coerceIn(1f, 4f), panX = panX.coerceIn(-1f, 1f), panY = panY.coerceIn(-1f, 1f))
+    }
 
     fun rotate(t: Timeline, clipId: String) = update(t, clipId) { it.copy(rotation = (it.rotation + 90) % 360) }
     fun toggleFlip(t: Timeline, clipId: String) = update(t, clipId) { it.copy(flipH = !it.flipH) }

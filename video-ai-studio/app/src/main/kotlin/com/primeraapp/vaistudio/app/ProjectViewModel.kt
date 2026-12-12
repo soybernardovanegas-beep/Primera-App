@@ -854,4 +854,12 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun rotateSelected() = withSelected { t, id -> TimelineOps.rotate(t, id) }
     fun flipSelected() = withSelected { t, id -> TimelineOps.toggleFlip(t, id) }
+
+    fun setFrame(zoom: Float, panX: Float, panY: Float) = withSelected { t, id -> TimelineOps.setFrame(t, id, zoom, panX, panY) }
+    /** Mover el cabezal arrastrando la línea de tiempo (no cambia la selección). */
+    fun dragTimeline(deltaDp: Float, dpPerMs: Float) = _state.update { s ->
+        val ms = com.primeraapp.vaistudio.core.ViewMath.dragPlayhead(s.playheadMs, deltaDp, dpPerMs, s.timeline.totalMs)
+        val loc = s.timeline.locate(ms)
+        s.copy(playheadMs = ms, seekNonce = s.seekNonce + 1, selectedClipId = loc?.clip?.id ?: s.selectedClipId)
+    }
 }

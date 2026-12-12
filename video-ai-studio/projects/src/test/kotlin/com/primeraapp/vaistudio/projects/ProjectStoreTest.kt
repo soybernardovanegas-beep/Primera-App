@@ -101,4 +101,11 @@ class ProjectStoreTest {
         val l = store.load("r")!!.timeline
         assertEquals(r, l); assertEquals(0, l.clips[1].rotation)
     }
+
+    @Test fun frameZoomAndTemperatureRoundTrip() {
+        val t = sample(); val r = t.copy(clips = t.clips.mapIndexed { i, c -> if (i == 0) c.copy(zoom = 2.5f, panX = -0.4f, panY = 0.7f, color = com.primeraapp.vaistudio.core.ColorAdjust(temperature = 0.35f)) else c })
+        store.save("z", "Z", r, null)
+        val l = store.load("z")!!.timeline
+        assertEquals(r, l); assertEquals(1f, l.clips[1].zoom)
+    }
 }

@@ -23,6 +23,9 @@ object ColorEffects {
         if (c.contrast != 0f) list += Contrast(c.contrast)
         val sat = if (c.filter == ColorFilter.BW) -1f else c.saturation
         if (sat != 0f) list += HslAdjustment.Builder().adjustSaturation(sat * 100f).build()
+        if (c.temperature != 0f) { // calidez: más rojo y menos azul (o al revés)
+            list += RgbAdjustment.Builder().setRedScale(1f + 0.3f * c.temperature).setGreenScale(1f + 0.03f * c.temperature).setBlueScale(1f - 0.3f * c.temperature).build()
+        }
         when (c.filter) {
             ColorFilter.WARM -> list += RgbAdjustment.Builder().setRedScale(1.08f).setBlueScale(0.9f).build()
             ColorFilter.COOL -> list += RgbAdjustment.Builder().setRedScale(0.9f).setBlueScale(1.08f).build()
@@ -46,9 +49,15 @@ object ColorEffects {
         return list
     }
 
-    /** Giro y espejo del clip. Sin cambios → lista vacía. */
+    /** Giro, espejo y acercamiento fijo de la imagen del clip. Sin cambios → lista vacía. */
     fun geometry(c: TimelineClip): List<Effect> {
-        if (c.rotation == 0 && !c.flipH) return emptyList()
-        return listOf(ScaleAndRotateTransformation.Builder().setRotationDegrees(c.rotation.toFloat()).setScale(if (c.flipH) -1f else 1f, 1f).build())
+        val list = mutableListOf<Effect>()
+        if (c.rotation != 0 || c.flipH) list += ScaleAndRotateTransformation.Builder().setRotationDegrees(c.rotation.toFloat()).setScale(if (c.flipH) -1f else 1f, 1f).build()
+        if (c.zoom > 1f) {
+            // Coordenadas -1..1: con zoom z sobran (z-1) a cada lado; panX/panY eligen qué parte de la imagen se ve.
+            val tx = -c.panX * (c.zoom - 1f); val ty = c.panY * (c.zoom - 1f)
+            list += MatrixTransformation { _ -> android.graphics.Matrix().apply { setScale(c.zoom, c.zoom); postTranslate(tx, ty) } }
+        }
+        return list
     }
 }

@@ -22,4 +22,11 @@ object ViewMath {
     fun sliderOf(dpPerSecond: Float) = ln(dpPerSecond.coerceIn(MIN_DP_PER_SEC, MAX_DP_PER_SEC))
     fun dpOf(slider: Float) = exp(slider).coerceIn(MIN_DP_PER_SEC, MAX_DP_PER_SEC)
     val sliderRange get() = ln(MIN_DP_PER_SEC)..ln(MAX_DP_PER_SEC)
+
+    /** Cabezal tras arrastrar la línea de tiempo [deltaDp] (dedo a la derecha = retrocede en el tiempo). */
+    fun dragPlayhead(playheadMs: Long, deltaDp: Float, dpPerMs: Float, totalMs: Long): Long =
+        (playheadMs - (deltaDp / dpPerMs).toLong()).coerceIn(0, totalMs)
+
+    /** Inicio de la ventana con el cabezal fijo en el centro (puede ser negativo al principio del video). */
+    fun startCentered(playheadMs: Long, viewMs: Long): Long = playheadMs - viewMs / 2
 }
