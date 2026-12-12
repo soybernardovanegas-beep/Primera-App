@@ -76,7 +76,8 @@ class TimelineExporter(private val context: Context) {
     }
 
     /** MP4 H.264 + AAC. Si hay audio de reemplazo, se usa en lugar del original de los clips. */
-    fun exportVideo(timeline: Timeline, preset: ExportPreset, output: File, cb: Callback) {
+    /** [duck]: ganancia de la música por ventana de 20 ms (ver `Ducking`), o null para no bajarla. */
+    fun exportVideo(timeline: Timeline, preset: ExportPreset, output: File, cb: Callback, duck: FloatArray? = null) {
         require(Looper.myLooper() == Looper.getMainLooper()) { "Llamar desde el hilo principal" }
         if (timeline.clips.isEmpty()) return cb.onError("No hay clips para exportar.")
         output.delete()
@@ -102,7 +103,7 @@ class TimelineExporter(private val context: Context) {
             val clip = MediaItem.ClippingConfiguration.Builder().setEndPositionMs(minOf(t.durationMs, room)).build()
             val mi = MediaItem.Builder().setUri(t.uri.toUri()).setClippingConfiguration(clip).build()
             val item = EditedMediaItem.Builder(mi).setRemoveVideo(true)
-                .setEffects(Effects(listOfNotNull(gain(t.volume)), emptyList())).build()
+                .setEffects(Effects(listOfNotNull(gain(t.volume), if (duck != null && t.kind == com.primeraapp.vaistudio.core.TrackKind.MUSIC) DuckAudioProcessor(duck, t.startMs) else null), emptyList())).build()
             val sb = EditedMediaItemSequence.Builder()
             if (t.startMs > 0) sb.addGap(t.startMs * 1000)
             sequences += sb.addItem(item).build()
@@ -186,6 +187,7 @@ class TimelineExporter(private val context: Context) {
         val video = mutableListOf<Effect>()
         video += ColorEffects.of(c.color)
         if (c.speed != 1f) video += SpeedChangeEffect(c.speed)
+        video += ColorEffects.stabilize(c)
         video += ColorEffects.fx(c.fx, c.durationMs * 1000)
         video += ColorEffects.geometry(c)
         video += Presentation.createForWidthAndHeight(p.width, p.height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)

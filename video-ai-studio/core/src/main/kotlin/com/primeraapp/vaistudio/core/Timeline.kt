@@ -73,6 +73,7 @@ data class TimelineClip(
     val zoom: Float = 1f,        // acercamiento fijo de la imagen: 1 (sin zoom) .. 4
     val panX: Float = 0f,        // -1 (izquierda) .. 1 (derecha); solo tiene efecto con zoom > 1
     val panY: Float = 0f,        // -1 (arriba) .. 1 (abajo)
+    val stab: StabTrack? = null, // estabilización analizada (solo se aplica al exportar)
 ) {
     /** Duración del clip en la línea de tiempo (ya aplicada la velocidad). */
     val durationMs: Long get() = ((endMs - startMs) / speed).roundToLong()
@@ -140,6 +141,7 @@ data class Timeline(
     val texts: List<TextOverlay> = emptyList(),
     val subtitles: List<SubtitleCue> = emptyList(),
     val subtitleStyle: SubtitleStyle = SubtitleStyle(),
+    val duckMusic: Boolean = false, // bajar la música cuando hay voz (se calcula al exportar)
 ) {
     val totalMs: Long get() = clips.sumOf { it.durationMs }
 
@@ -214,6 +216,8 @@ object TimelineOps {
         it.copy(zoom = zoom.coerceIn(1f, 4f), panX = panX.coerceIn(-1f, 1f), panY = panY.coerceIn(-1f, 1f))
     }
 
+    fun setStab(t: Timeline, clipId: String, s: StabTrack?) = update(t, clipId) { it.copy(stab = s) }
+
     fun rotate(t: Timeline, clipId: String) = update(t, clipId) { it.copy(rotation = (it.rotation + 90) % 360) }
     fun toggleFlip(t: Timeline, clipId: String) = update(t, clipId) { it.copy(flipH = !it.flipH) }
 
@@ -254,6 +258,7 @@ object TimelineOps {
         t.copy(subtitles = cues.filter { it.text.isNotBlank() && it.endMs > it.startMs }.sortedBy { it.startMs })
     fun updateSubtitle(t: Timeline, cue: SubtitleCue) = setSubtitles(t, t.subtitles.map { if (it.id == cue.id) cue else it })
     fun removeSubtitle(t: Timeline, id: String) = t.copy(subtitles = t.subtitles.filterNot { it.id == id })
+    fun setDuckMusic(t: Timeline, on: Boolean) = t.copy(duckMusic = on)
     fun setSubtitleStyle(t: Timeline, s: SubtitleStyle) = t.copy(subtitleStyle = s.copy(yFraction = safeY(s.yFraction)))
 
     /**

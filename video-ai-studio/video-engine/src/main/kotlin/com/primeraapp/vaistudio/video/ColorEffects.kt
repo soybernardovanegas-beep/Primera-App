@@ -63,4 +63,14 @@ object ColorEffects {
         val tx = -c.panX * (c.zoom - 1f); val ty = c.panY * (c.zoom - 1f)
         return listOf(MatrixTransformation { _ -> android.graphics.Matrix().apply { setScale(c.zoom, c.zoom); postTranslate(tx, ty) } })
     }
+
+    /** Estabilización: desplaza y acerca la imagen según la corrección analizada. Va sobre la imagen original (antes de girar o recortar). */
+    fun stabilize(c: TimelineClip): List<Effect> {
+        val st = c.stab ?: return emptyList()
+        return listOf(MatrixTransformation { tUs ->
+            // tUs es tiempo del clip ya con velocidad aplicada: se pasa a tiempo de la fuente para buscar la corrección
+            val (dx, dy) = st.at(c.startMs + (tUs / 1000.0 * c.speed).toLong())
+            android.graphics.Matrix().apply { setScale(st.zoom, st.zoom); postTranslate(dx, dy) }
+        })
+    }
 }

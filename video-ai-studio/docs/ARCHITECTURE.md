@@ -139,3 +139,11 @@ Reporte del usuario: la barra de tiempo no iba hacia atrás, quería zoom a la I
 ## Vista previa sin efectos de ExoPlayer
 Reporte del usuario con capturas: zoom 362 %, brillo, saturación y temperatura movían los controles pero la vista previa no cambiaba. Los efectos de video de ExoPlayer (`setVideoEffects`) no se aplicaban en caliente (causa supuesta; nunca se verificó). La vista previa ahora usa `PreviewSurface`: un `TextureView` con un filtro de color de Android (`ColorMath.matrix`) y transformaciones de vista (giro, espejo, zoom, posición). Es una **aproximación** de la exportación (las fórmulas no son idénticas al píxel). Matemática del color probada (5 pruebas); el dibujo en el teléfono, no.
 - Exportación: el zoom fijo de la imagen ahora se aplica **después** de ajustar al formato de salida (antes, con un video horizontal exportado en vertical, la posición se medía sobre la imagen sin recortar y se salía del cuadro). Tampoco visto en un video exportado real.
+
+## Estabilización ligera (Fase 3/4)
+- `Stabilizer` (core): movimiento entre fotogramas (96×54, cada 100 ms, diferencia cuadrática + ajuste parabólico 2D subpíxel), trayectoria suavizada (800 ms) y zoom 1,04–1,15 para tapar bordes. El resultado (`StabTrack`) se guarda en el clip (JSON).
+- Solo se aplica **al exportar** (`ColorEffects.stabilize`), clips ≤ 90 s, solo temblor de baja frecuencia. No se ve en la vista previa. No verificado en dispositivo; supone que los efectos de Media3 reciben tiempos relativos al inicio del clip.
+
+## Bajar la música cuando hay voz (Fase 4)
+- `Ducking` (core, puro y con pruebas): máscara de voz con umbral relativo (si no hay rango dinámico ≥ 12 dB, no hay voz), envolvente con retención 250 ms, ataque 80 ms, liberación 500 ms, ganancia 0,25 (≈ -12 dB).
+- `Timeline.duckMusic` (persistido). Al exportar, el VM mide niveles (`SilenceAnalyzer.levels`) de los clips no silenciados / audio de reemplazo / voces en off, y `DuckAudioProcessor` aplica la curva solo a pistas de música. Solo se oye en el video exportado.

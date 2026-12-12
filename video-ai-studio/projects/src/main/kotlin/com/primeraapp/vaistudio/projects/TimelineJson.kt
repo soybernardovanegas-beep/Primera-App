@@ -2,6 +2,7 @@ package com.primeraapp.vaistudio.projects
 
 import com.primeraapp.vaistudio.core.AudioOverride
 import com.primeraapp.vaistudio.core.ClipFx
+import com.primeraapp.vaistudio.core.StabTrack
 import com.primeraapp.vaistudio.core.ColorAdjust
 import com.primeraapp.vaistudio.core.ColorFilter
 import com.primeraapp.vaistudio.core.AudioTrack
@@ -28,6 +29,7 @@ object TimelineJson {
         put("tracks", JSONArray().also { a -> t.tracks.forEach { a.put(track(it)) } })
         put("texts", JSONArray().also { a -> t.texts.forEach { a.put(text(it)) } })
         put("subtitles", JSONArray().also { a -> t.subtitles.forEach { a.put(JSONObject().put("id", it.id).put("startMs", it.startMs).put("endMs", it.endMs).put("text", it.text)) } })
+        if (t.duckMusic) put("duckMusic", true)
         put("subtitleStyle", t.subtitleStyle.let { JSONObject().put("sizePx", it.sizePx).put("yFraction", it.yFraction.toDouble()).put("textColor", it.textColor).put("bgColor", it.bgColor).put("highlight", it.highlight).put("highlightColor", it.highlightColor) })
     }
 
@@ -45,6 +47,12 @@ object TimelineJson {
                 } ?: ColorAdjust(),
                 rotation = (it.optInt("rotation", 0) / 90 * 90).mod(360), flipH = it.optBoolean("flipH", false),
                 zoom = it.optDouble("zoom", 1.0).toFloat().coerceIn(1f, 4f), panX = it.optDouble("panX", 0.0).toFloat().coerceIn(-1f, 1f), panY = it.optDouble("panY", 0.0).toFloat().coerceIn(-1f, 1f),
+                stab = it.optJSONObject("stab")?.let { st ->
+                    runCatching {
+                        val dx = st.getJSONArray("dx"); val dy = st.getJSONArray("dy")
+                        StabTrack(st.getLong("firstMs"), st.getLong("stepMs"), FloatArray(dx.length()) { i -> dx.getDouble(i).toFloat() }, FloatArray(dy.length()) { i -> dy.getDouble(i).toFloat() }, st.getDouble("zoom").toFloat())
+                    }.getOrNull()
+                },
                 fx = it.optJSONObject("fx")?.let { f -> ClipFx(f.optLong("fadeInMs", 0), f.optLong("fadeOutMs", 0), f.optDouble("zoomEnd", 1.0).toFloat()).clamped() } ?: ClipFx(),
             )
         },
@@ -63,6 +71,7 @@ object TimelineJson {
         subtitles = o.optJSONArray("subtitles").objects().map {
             SubtitleCue(it.getString("id"), it.getLong("startMs"), it.getLong("endMs"), it.getString("text"))
         },
+        duckMusic = o.optBoolean("duckMusic", false),
         subtitleStyle = o.optJSONObject("subtitleStyle")?.let {
             SubtitleStyle(it.getInt("sizePx"), it.getDouble("yFraction").toFloat(), it.getLong("textColor"), it.getLong("bgColor"), it.optBoolean("highlight", false), it.optLong("highlightColor", 0xFFE53935))
         } ?: SubtitleStyle(),
@@ -75,6 +84,8 @@ object TimelineJson {
         .put("name", c.name).put("sourceDurationMs", c.sourceDurationMs).put("startMs", c.startMs)
         .put("endMs", c.endMs).put("speed", c.speed.toDouble()).put("volume", c.volume.toDouble()).put("muted", c.muted)
         .apply { if (c.rotation != 0) put("rotation", c.rotation); if (c.flipH) put("flipH", true); if (c.zoom != 1f) put("zoom", c.zoom.toDouble()).put("panX", c.panX.toDouble()).put("panY", c.panY.toDouble()) }
+        .apply { c.stab?.let { st -> put("stab", JSONObject().put("firstMs", st.firstMs).put("stepMs", st.stepMs).put("zoom", st.zoom.toDouble())
+            .put("dx", org.json.JSONArray(st.dx.map { v -> v.toDouble() })).put("dy", org.json.JSONArray(st.dy.map { v -> v.toDouble() }))) } }
         .apply { if (!c.fx.isNone) put("fx", JSONObject().put("fadeInMs", c.fx.fadeInMs).put("fadeOutMs", c.fx.fadeOutMs).put("zoomEnd", c.fx.zoomEnd.toDouble())) }
         .apply { if (!c.color.isNeutral) put("color", JSONObject().put("brightness", c.color.brightness.toDouble()).put("contrast", c.color.contrast.toDouble())
             .put("saturation", c.color.saturation.toDouble()).put("filter", c.color.filter.name).put("temperature", c.color.temperature.toDouble())) }

@@ -217,7 +217,7 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
         }
         OutlinedButton(onClick = pickVideo, shape = RoundedCornerShape(16.dp)) { Text("Agregar videos") }
 
-        state.selected?.let { ClipPanel(it, vm); FramePanel(it, vm); ColorPanel(it, vm); FxPanel(it, vm) }
+        state.selected?.let { ClipPanel(it, vm); FramePanel(it, vm); StabPanel(it, state, vm); ColorPanel(it, vm); FxPanel(it, vm) }
         TextPanel(state, vm)
         TracksPanel(state, vm, onPickMusic = { pickMusic.launch(arrayOf("audio/*")) }, onRecord = onRecordClick)
         AudioPanel(state, vm) { pickAudio.launch(arrayOf("audio/*")) }
@@ -480,6 +480,10 @@ private fun TracksPanel(state: EditorState, vm: ProjectViewModel, onPickMusic: (
             Button(onClick = onRecord, enabled = state.timeline.clips.isNotEmpty() && state.busy == null,
                 shape = RoundedCornerShape(16.dp)) { Text(if (state.recording) "Detener grabación" else "Grabar voz en off") }
         }
+        if (state.timeline.tracks.any { it.kind == com.primeraapp.vaistudio.core.TrackKind.MUSIC }) {
+            FilterChip(selected = state.timeline.duckMusic, onClick = { vm.setDuckMusic(!state.timeline.duckMusic) }, label = { Text("Bajar la música cuando hay voz") })
+            if (state.timeline.duckMusic) Text("Al exportar, la música baja (≈ -12 dB) mientras se oye voz del video o de tu voz en off, y sube al terminar. Solo se oye en el video exportado; si la voz no se distingue bien del fondo, no baja.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        }
         Text("La voz se graba desde el cabezal mientras se reproduce el video: usa audífonos para que el micrófono no capte el sonido del video. La música es solo la que tú importes; no incluimos música comercial.",
             style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
     }
@@ -557,6 +561,21 @@ private fun FramePanel(clip: com.primeraapp.vaistudio.core.TimelineClip, vm: Pro
             Text("Posición vertical", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
             Slider(clip.panY, { vm.setFrame(clip.zoom, clip.panX, it) }, valueRange = -1f..1f)
             TextButton(onClick = { vm.setFrame(1f, 0f, 0f) }) { Text("Quitar zoom") }
+        }
+    }
+}
+
+@Composable
+private fun StabPanel(clip: com.primeraapp.vaistudio.core.TimelineClip, state: EditorState, vm: ProjectViewModel) {
+    Panel("Estabilizar") {
+        Text("Analiza el movimiento de cámara del clip (máx. 90 s) y suaviza el temblor lento de mano, acercando un poco la imagen para esconder bordes. No corrige vibración rápida ni deformaciones. El análisis ocurre en tu teléfono y tarda; el resultado se ve solo en el video exportado.",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = { vm.stabilizeSelected() }, enabled = state.busy == null) { Text(if (clip.stab == null) "Estabilizar" else "Volver a analizar") }
+            if (clip.stab != null) {
+                Text("Aplicada (zoom ${(clip.stab!!.zoom * 100 - 100).toInt()} %)", style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { vm.clearStab() }) { Text("Quitar") }
+            }
         }
     }
 }

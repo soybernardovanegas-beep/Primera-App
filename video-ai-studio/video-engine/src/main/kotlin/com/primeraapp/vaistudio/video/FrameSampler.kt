@@ -17,22 +17,23 @@ object FrameSampler {
     fun sample(
         context: Context, uri: Uri, startMs: Long, endMs: Long, maxSamples: Int = 120,
         cancelled: () -> Boolean = { false }, progress: (Float) -> Unit = {},
+        fixedStepMs: Long? = null, width: Int = W, height: Int = H,
     ): List<FrameSample> {
         val r = MediaMetadataRetriever()
         try {
             r.setDataSource(context, uri)
-            val step = stepFor(endMs - startMs, maxSamples)
+            val step = fixedStepMs ?: stepFor(endMs - startMs, maxSamples)
             val out = ArrayList<FrameSample>()
             val total = ((endMs - startMs) / step).toInt().coerceAtLeast(1)
             var t = startMs; var n = 0
-            val px = IntArray(W * H)
+            val px = IntArray(width * height)
             while (t < endMs) {
                 if (cancelled()) throw kotlinx.coroutines.CancellationException("cancelado")
-                val bmp: Bitmap? = r.getScaledFrameAtTime(t * 1000, MediaMetadataRetriever.OPTION_CLOSEST, W, H)
+                val bmp: Bitmap? = r.getScaledFrameAtTime(t * 1000, MediaMetadataRetriever.OPTION_CLOSEST, width, height)
                 if (bmp != null) {
-                    val b = if (bmp.width == W && bmp.height == H) bmp else Bitmap.createScaledBitmap(bmp, W, H, true)
-                    b.getPixels(px, 0, W, 0, 0, W, H)
-                    out += FrameSample(t, FloatArray(W * H) { i ->
+                    val b = if (bmp.width == width && bmp.height == height) bmp else Bitmap.createScaledBitmap(bmp, width, height, true)
+                    b.getPixels(px, 0, width, 0, 0, width, height)
+                    out += FrameSample(t, FloatArray(width * height) { i ->
                         val p = px[i]; (0.299f * ((p shr 16) and 255) + 0.587f * ((p shr 8) and 255) + 0.114f * (p and 255)) / 255f
                     })
                     if (b !== bmp) b.recycle(); bmp.recycle()

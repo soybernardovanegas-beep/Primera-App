@@ -346,7 +346,8 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         runTask {
             val out = outFile("video_${System.currentTimeMillis()}.mp4")
             val ex = TimelineExporter(app).also { exporter = it }
-            val f = runExporter(ex, "Exportando video…") { cb -> ex.exportVideo(s.timeline, s.preset, out, cb) }
+            val duck = if (s.timeline.duckMusic && s.timeline.tracks.any { it.kind == TrackKind.MUSIC }) duckEnvelope(s.timeline) else null
+            val f = runExporter(ex, "Exportando video…") { cb -> ex.exportVideo(s.timeline, s.preset, out, cb, duck) }
             _state.update { it.copy(result = ResultFile(f, "video/mp4", "Video exportado")) }
         }
     }
@@ -737,9 +738,8 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
 
     // ---------- Edición automática (sin IA en la nube, todo en el teléfono) ----------
     private fun samplesFor(c: TimelineClip, idx: Int, n: Int): List<FrameSample> =
-        FrameSampler.sample(app, Uri.parse(c.uri), c.startMs, c.endMs, cancelled = { !job!!.isActive }) { p ->
-            _state.update { s -> s.copy(busy = s.busy?.copy(progress = (idx + p) / n)) }
-        }
+        FrameSampler.sample(app, Uri.parse(c.uri), c.startMs, c.endMs, cancelled = { !job!!.isActive },
+            progress = { p -> _state.update { s -> s.copy(busy = s.busy?.copy(progress = (idx + p) / n)) } })
 
     private fun autoTask(label: String, f: suspend (Timeline) -> AutoPlan) {
         if (!requireClips()) return
@@ -861,5 +861,49 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         val ms = com.primeraapp.vaistudio.core.ViewMath.dragPlayhead(s.playheadMs, deltaDp, dpPerMs, s.timeline.totalMs)
         val loc = s.timeline.locate(ms)
         s.copy(playheadMs = ms, seekNonce = s.seekNonce + 1, selectedClipId = loc?.clip?.id ?: s.selectedClipId)
+    }
+
+    // ---------- Estabilización ----------
+    /** Analiza el clip seleccionado (máx. 90 s) a 10 cuadros/s y guarda la corrección. Solo se aplica al exportar. */
+    fun stabilizeSelected() {
+        val c = _state.value.selected ?: run { showMessage("Selecciona un clip."); return }
+        if (c.sourceLengthMs > MAX_STAB_MS) { showMessage("Para estabilizar, el clip debe durar máximo 90 s. Divídelo en tramos."); return }
+        runTask {
+            _state.update { it.copy(busy = Busy("Analizando movimiento…")) }
+            val track = withContext(Dispatchers.Default) {
+                val frames = FrameSampler.sample(app, Uri.parse(c.uri), c.startMs, c.endMs, cancelled = { !job!!.isActive },
+                    progress = { p -> _state.update { s -> s.copy(busy = s.busy?.copy(progress = p)) } }, fixedStepMs = 100, width = STAB_W, height = STAB_H)
+                if (frames.size < 5) null else {
+                    val lumas = frames.map { it.luma }
+                    val tr = com.primeraapp.vaistudio.core.Stabilizer.plan(lumas, STAB_W, STAB_H, frames.first().timeMs, 100)
+                    tr?.let { it to com.primeraapp.vaistudio.core.Stabilizer.jitterReduction(lumas, STAB_W, STAB_H) }
+                }
+            }
+            if (track == null) error("No pude leer suficientes cuadros de este video para analizarlo.")
+            edit { TimelineOps.setStab(it, c.id, track.first) }
+            _state.update { it.copy(message = "Listo: reduje ≈${(track.second * 100).toInt()} % de la agitación estimada (acercamiento ${(track.first.zoom * 100 - 100).toInt()} % para esconder bordes). Se ve al exportar.") }
+        }
+    }
+    fun clearStab() = withSelected { t, id -> TimelineOps.setStab(t, id, null) }
+
+    private companion object {
+        const val MAX_STAB_MS = 90_000L
+        const val STAB_W = 96
+        const val STAB_H = 54
+    }
+
+    fun setDuckMusic(on: Boolean) = edit { TimelineOps.setDuckMusic(it, on) }
+
+    /** Mide dónde hay voz en la línea de tiempo y arma la curva que baja la música. Dentro de [runTask]. */
+    private suspend fun duckEnvelope(t: Timeline): FloatArray {
+        _state.update { it.copy(busy = Busy("Buscando dónde hay voz…")) }
+        val cache = HashMap<String, FloatArray>()
+        val uris = (t.clips.map { it.uri } + listOfNotNull(t.audioOverride?.uri) + t.tracks.filter { it.kind == TrackKind.VOICE }.map { it.uri }).distinct()
+        withContext(Dispatchers.Default) {
+            for ((n, u) in uris.withIndex()) cache[u] = try {
+                SilenceAnalyzer.levels(app, Uri.parse(u), { !job!!.isActive }) { p -> _state.update { s -> s.copy(busy = s.busy?.copy(progress = (n + p) / uris.size)) } }
+            } catch (e: PcmDecoder.NoAudioException) { FloatArray(0) }
+        }
+        return com.primeraapp.vaistudio.core.Ducking.envelope(com.primeraapp.vaistudio.core.Ducking.voiceMask(com.primeraapp.vaistudio.core.Ducking.voiceLevels(t) { cache[it] ?: FloatArray(0) }))
     }
 }
