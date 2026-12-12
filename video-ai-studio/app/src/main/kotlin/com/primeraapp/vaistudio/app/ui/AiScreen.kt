@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.primeraapp.vaistudio.app.ui
 
 import android.net.Uri
@@ -9,6 +10,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +34,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -109,7 +114,9 @@ private fun SilencePanel(state: EditorState, vm: ProjectViewModel, enabled: Bool
         }
         Button(onClick = { vm.analyzeSilence(sens, minMs) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Analizar silencios") }
         if (plan != null) {
-            Card(colors = CardDefaults.cardColors(containerColor = VaiColors.GraphiteHigh)) {
+            val bring = remember { BringIntoViewRequester() }
+            LaunchedEffect(plan) { bring.bringIntoView() }
+            Card(Modifier.bringIntoViewRequester(bring), colors = CardDefaults.cardColors(containerColor = VaiColors.GraphiteHigh)) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (plan.cuts == 0) Text("No encontré pausas que cortar con estos ajustes.")
                     else Text("Quitaría ${plan.cuts} pausa(s): ${"%.1f".format(plan.removedMs / 1000.0)} s de ${plan.forTimeline.totalMs.formatDuration()}.")
@@ -162,17 +169,27 @@ private fun SubtitlesPanel(state: EditorState, vm: ProjectViewModel, enabled: Bo
         state.result?.takeIf { !it.isVideo && !it.isAudio }?.let { ResultActions(it) }
 
         if (cues.isNotEmpty()) {
-            SubtitleDesignMenu(st) { vm.setSubtitleStyle(it) }
-            Text("${cues.size} subtítulo(s). Toca uno para editarlo.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
-            cues.forEach { c ->
-                Row(Modifier.fillMaxWidth().clickable { editing = c }, verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(c.text.replace("\n", " "), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text("${c.startMs.formatDuration()} → ${c.endMs.formatDuration()}", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
-                    }
-                    IconButton(onClick = { vm.removeSubtitle(c.id) }) { Icon(Icons.Filled.Delete, "Quitar") }
-                }
+            var showDesign by remember { mutableStateOf(false) }
+            var showList by remember { mutableStateOf(false) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { showDesign = !showDesign }) { Text(if (showDesign) "Ocultar forma y tamaño" else "Forma y tamaño") }
+                OutlinedButton(onClick = { showList = !showList }) { Text(if (showList) "Ocultar lista" else "Ver lista (${cues.size})") }
             }
+            if (showDesign) SubtitleDesignMenu(st) { vm.setSubtitleStyle(it) }
+            if (showList) {
+                Text("${cues.size} subtítulo(s). Toca uno para editarlo.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+                Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
+                    cues.forEach { c ->
+                        Row(Modifier.fillMaxWidth().clickable { editing = c }, verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(c.text.replace("\n", " "), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text("${c.startMs.formatDuration()} → ${c.endMs.formatDuration()}", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+                            }
+                            IconButton(onClick = { vm.removeSubtitle(c.id) }) { Icon(Icons.Filled.Delete, "Quitar") }
+                        }
+                    }
+                }
+            } else Text("${cues.size} subtítulo(s) generados. La lista está oculta para no alargar la pantalla.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         }
     }
 
@@ -351,7 +368,9 @@ private fun AutoPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean
         Button(onClick = { vm.analyzeHighlights(target) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Buscar mejores momentos") }
         Button(onClick = { vm.analyzeAutoColor() }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Mejorar color automáticamente") }
         if (plan != null) {
-            Card(colors = CardDefaults.cardColors(containerColor = VaiColors.GraphiteHigh)) {
+            val bring = remember { BringIntoViewRequester() }
+            LaunchedEffect(plan) { bring.bringIntoView() }
+            Card(Modifier.bringIntoViewRequester(bring), colors = CardDefaults.cardColors(containerColor = VaiColors.GraphiteHigh)) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(if (plan.isEmpty) "No encontré nada que cambiar con este video." else plan.summary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
