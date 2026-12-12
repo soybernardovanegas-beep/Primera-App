@@ -152,4 +152,26 @@ class SubtitleTest {
         val base = Timeline(listOf(clip(5000)))
         assertEquals(ClipFx(fadeInMs = 500), TimelineOps.setFx(base, base.clips[0].id, ClipFx(fadeInMs = 500)).clips[0].fx)
     }
+
+    @Test fun captureAndReapplyUserTemplateOnDifferentLength() {
+        var t = Timeline(listOf(clip(20_000)))
+        t = TimelineOps.addText(t, TextOverlay(text = "GANCHO", startMs = 0, endMs = 3_000, yFraction = 0.2f))
+        t = TimelineOps.addText(t, TextOverlay(text = "OFERTA", startMs = 15_000, endMs = 20_000, yFraction = 0.25f, textColor = 0xFFFFFFFF, bgColor = 0xFFE53935))
+        t = TimelineOps.setSubtitleStyle(t, SubtitleStyle(sizePx = 78))
+        val u = Templates.capture(t, "  Mi anuncio ", "vertical_1080")
+        assertEquals("Mi anuncio", u.name); assertEquals(2, u.slots.size)
+        assertFalse(u.slots[0].fromEnd); assertTrue(u.slots[1].fromEnd); assertEquals(0L, u.slots[1].offsetMs)
+        val other = Timeline(listOf(clip(8_000)))
+        val r = Templates.applyUser(other, u, listOf("Nuevo gancho", "Nueva oferta"))
+        assertEquals(listOf("Nuevo gancho", "Nueva oferta"), r.timeline.texts.map { it.text })
+        assertEquals(8_000L, r.timeline.texts[1].endMs); assertEquals(3_000L, r.timeline.texts[1].startMs)  // 5 s al final
+        assertEquals(0xFFE53935, r.timeline.texts[1].bgColor); assertEquals(78, r.timeline.subtitleStyle.sizePx)
+        assertThrows(IllegalArgumentException::class.java) { Templates.applyUser(other, u, listOf("solo uno", "")) }
+        assertThrows(IllegalArgumentException::class.java) { Templates.capture(t, " ", "vertical_1080") }
+    }
+
+    @Test fun youtubeTemplateIsHorizontal() {
+        val r = Templates.apply(Timeline(listOf(clip(10_000))), Templates.byId("youtube_titulo")!!, mapOf("title" to "Cómo cortar lámina"))
+        assertEquals("horizontal_1080", r.format); assertEquals(1, r.timeline.texts.size)
+    }
 }

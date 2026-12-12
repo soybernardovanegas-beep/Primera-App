@@ -491,7 +491,7 @@ private fun ColorPanel(clip: com.primeraapp.vaistudio.core.TimelineClip, vm: Pro
 private fun FxPanel(clip: com.primeraapp.vaistudio.core.TimelineClip, vm: ProjectViewModel) {
     val f = clip.fx
     Panel("Entrada, salida y zoom") {
-        Text("Solo se ven en el video exportado (no en la vista previa).", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Text("Se ven y se oyen solo en el video exportado (no en la vista previa). Los fundidos también bajan/suben el audio del clip.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         Text("Aparecer desde negro", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0L, 300L, 600L, 1000L).forEach { v -> FilterChip(selected = f.fadeInMs == v, onClick = { vm.setFx(f.copy(fadeInMs = v)) }, label = { Text(if (v == 0L) "No" else "${v / 1000.0} s") }) }

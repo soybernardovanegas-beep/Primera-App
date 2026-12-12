@@ -105,6 +105,7 @@ data class EditorState(
     val silencePlan: SilencePlan? = null,
     val assistantPlan: AssistantPlan? = null,
     val autoPlan: AutoPlan? = null,
+    val userTemplates: List<com.primeraapp.vaistudio.core.UserTemplate> = emptyList(),
     val generated: GeneratedContent? = null,
     val transcribeUrl: String = "",
     val transcribeToken: String = "",
@@ -129,6 +130,8 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     init {
         _state.update { it.copy(transcribeUrl = prefs.getString("tUrl", "") ?: "", transcribeToken = prefs.getString("tToken", "") ?: "") }
     }
+
+    init { loadUserTemplates() }
 
     init {
         // Recuperar sesión: abre el proyecto más reciente y guarda automáticamente los cambios.
@@ -805,4 +808,33 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             playheadMs = it.playheadMs.coerceAtMost(it.timeline.totalMs), message = "Listo. Revisa el resultado en el Editor; puedes deshacer.") }
     }
     fun discardAutoPlan() = _state.update { it.copy(autoPlan = null) }
+
+    // ---------- plantillas del usuario ----------
+    private val templateStore by lazy { com.primeraapp.vaistudio.projects.TemplateStore(File(app.filesDir, "plantillas.json")) }
+
+    fun loadUserTemplates() { viewModelScope.launch { val l = withContext(Dispatchers.IO) { templateStore.list() }; _state.update { it.copy(userTemplates = l) } } }
+
+    fun saveAsTemplate(name: String) {
+        if (!requireClips()) return
+        try {
+            val s = _state.value
+            val fmt = when (s.preset) { ExportPreset.Vertical720 -> "vertical_720"; ExportPreset.Horizontal1080 -> "horizontal_1080"; else -> "vertical_1080" }
+            val u = com.primeraapp.vaistudio.core.Templates.capture(s.timeline, name, fmt)
+            viewModelScope.launch {
+                withContext(Dispatchers.IO) { templateStore.save(u) }
+                _state.update { it.copy(message = "Plantilla \"${u.name}\" guardada (${u.slots.size} texto(s) editables).") }
+                loadUserTemplates()
+            }
+        } catch (e: IllegalArgumentException) { showMessage(e.message ?: "No se pudo guardar.") }
+    }
+
+    fun deleteUserTemplate(id: String) { viewModelScope.launch { withContext(Dispatchers.IO) { templateStore.delete(id) }; loadUserTemplates() } }
+
+    fun applyUserTemplate(u: com.primeraapp.vaistudio.core.UserTemplate, texts: List<String>): Boolean = try {
+        val r = com.primeraapp.vaistudio.core.Templates.applyUser(_state.value.timeline, u, texts)
+        edit { r.timeline }
+        _state.update { it.copy(preset = when (r.format) { "vertical_720" -> ExportPreset.Vertical720; "horizontal_1080" -> ExportPreset.Horizontal1080; else -> ExportPreset.Vertical1080 },
+            message = "Plantilla \"${u.name}\" aplicada. Revisa los textos en el Editor; puedes deshacer.") }
+        true
+    } catch (e: IllegalArgumentException) { showMessage(e.message ?: "No se pudo aplicar."); false }
 }

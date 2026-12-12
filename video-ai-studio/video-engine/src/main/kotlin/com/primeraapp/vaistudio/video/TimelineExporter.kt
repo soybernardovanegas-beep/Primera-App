@@ -197,6 +197,7 @@ class TimelineExporter(private val context: Context) {
         val list = mutableListOf<AudioProcessor>()
         if (c.speed != 1f) list += SonicAudioProcessor().apply { setSpeed(c.speed) }
         gain(c.volume)?.let { list += it }
+        if (c.fx.fadeInMs > 0 || c.fx.fadeOutMs > 0) list += FadeAudioProcessor(c.fx, c.durationMs * 1000)
         return list
     }
 

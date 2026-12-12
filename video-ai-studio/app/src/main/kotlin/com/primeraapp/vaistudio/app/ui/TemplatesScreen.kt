@@ -23,11 +23,14 @@ import com.primeraapp.vaistudio.app.EditorState
 import com.primeraapp.vaistudio.app.ProjectViewModel
 import com.primeraapp.vaistudio.core.Template
 import com.primeraapp.vaistudio.core.Templates
+import com.primeraapp.vaistudio.core.UserTemplate
 import com.primeraapp.vaistudio.design.VaiColors
 
 @Composable
 fun TemplatesScreen(state: EditorState, vm: ProjectViewModel, onEditor: () -> Unit) {
     var chosen by remember { mutableStateOf<Template?>(null) }
+    var chosenUser by remember { mutableStateOf<UserTemplate?>(null) }
+    var saving by remember { mutableStateOf(false) }
     val hasClips = state.timeline.clips.isNotEmpty()
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Plantillas", style = MaterialTheme.typography.headlineMedium)
@@ -40,6 +43,46 @@ fun TemplatesScreen(state: EditorState, vm: ProjectViewModel, onEditor: () -> Un
                 Button(onClick = { if (t.fields.isEmpty()) { if (vm.applyTemplate(t.id, emptyMap())) onEditor() } else chosen = t }, enabled = hasClips) { Text("Usar") }
             }
         }
+        Panel("Mis plantillas") {
+            Text("Guarda los textos (posición, color, tiempos) y el estilo de subtítulos del video que tienes abierto como plantilla, y úsalos en otros videos escribiendo textos nuevos.",
+                style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+            Button(onClick = { saving = true }, enabled = hasClips) { Text("Guardar el video actual como plantilla") }
+            if (state.userTemplates.isEmpty()) Text("Aún no tienes plantillas guardadas.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+            state.userTemplates.forEach { u ->
+                androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("${u.name} · ${u.slots.size} texto(s)", Modifier.weight(1f))
+                    TextButton(onClick = { if (u.slots.isEmpty()) { if (vm.applyUserTemplate(u, emptyList())) onEditor() } else chosenUser = u }, enabled = hasClips) { Text("Usar") }
+                    TextButton(onClick = { vm.deleteUserTemplate(u.id) }) { Text("Borrar") }
+                }
+            }
+        }
+    }
+    if (saving) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { saving = false }, title = { Text("Guardar plantilla") },
+            text = { OutlinedTextField(name, { name = it.take(40) }, label = { Text("Nombre") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { vm.saveAsTemplate(name); saving = false }, enabled = name.isNotBlank()) { Text("Guardar") } },
+            dismissButton = { TextButton(onClick = { saving = false }) { Text("Cancelar") } },
+        )
+    }
+    chosenUser?.let { u ->
+        val values = remember(u.id) { mutableStateOf(List(u.slots.size) { "" }) }
+        AlertDialog(
+            onDismissRequest = { chosenUser = null }, title = { Text(u.name) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    u.slots.forEachIndexed { i, sl ->
+                        OutlinedTextField(values.value[i], { v -> values.value = values.value.toMutableList().also { it[i] = v.take(60) } },
+                            label = { Text(if (sl.fromEnd) "Texto del final" else "Texto del inicio") }, placeholder = { Text(sl.label) }, singleLine = true)
+                    }
+                    Text("Revisa que el precio y las condiciones sean los reales.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+                }
+            },
+            confirmButton = { TextButton(onClick = { if (vm.applyUserTemplate(u, values.value)) { chosenUser = null; onEditor() } },
+                enabled = values.value.all { it.isNotBlank() }) { Text("Aplicar") } },
+            dismissButton = { TextButton(onClick = { chosenUser = null }) { Text("Cancelar") } },
+        )
     }
     chosen?.let { t ->
         val values = remember(t.id) { mutableStateOf(t.fields.associate { it.key to "" }) }
