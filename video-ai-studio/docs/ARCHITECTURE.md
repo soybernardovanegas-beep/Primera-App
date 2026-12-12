@@ -86,3 +86,10 @@ Requiere JDK 17 y Android SDK 35 (wrapper de Gradle 8.10.2 incluido):
 cd video-ai-studio
 ./gradlew :core:testDebugUnitTest :app:assembleDebug
 ```
+
+## Fase 4, parte 1 (compila; 71 pruebas pasan; **sin probar en teléfono**)
+- **Color por clip** (brillo, contraste, saturación, filtros B/N, cálido, frío) con efectos de Media3 (`ColorEffects`), en exportación y en la vista previa. "Aplicar a todos" y "Restablecer". Se guarda en el proyecto (los proyectos viejos abren sin color).
+  - La vista previa cambia los efectos del reproductor al cambiar de clip o de ajuste; ExoPlayer no admite efectos por clip, así que esto es lo menos probado: si falla, la exportación es la referencia.
+  - Los valores de los filtros cálido/frío son ajustes simples de rojo/azul, no LUTs profesionales.
+- **Plantillas** (`Templates`): "Anuncio con oferta", "Solo gancho", "Demostración limpia". Son recetas sobre TU video (textos en zona segura, estilo de subtítulos, formato). Piden los textos al usuario; no traen medios, música ni textos de ejemplo. Probadas en pruebas unitarias, no sobre video real.
+- **No hecho en la Fase 4:** estabilización (Media3 no la incluye; haría falta un algoritmo propio o una librería), efectos/transiciones, selección de plantillas por red social, plantillas guardadas por el usuario.

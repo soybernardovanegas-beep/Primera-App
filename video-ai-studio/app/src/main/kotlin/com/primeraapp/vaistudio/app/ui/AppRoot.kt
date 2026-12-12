@@ -69,7 +69,7 @@ fun AppRoot(vm: ProjectViewModel) {
             }
             composable(Dest.Editor.route) { EditorScreen(state, vm) }
             composable(Dest.Ai.route) { AiScreen(state, vm, onEditor = { nav.navigate(Dest.Editor.route) }) }
-            composable(Dest.Templates.route) { ComingSoon("Plantillas", "Fase 4: plantillas editables por red social.") }
+            composable(Dest.Templates.route) { TemplatesScreen(state, vm, onEditor = { nav.navigate(Dest.Editor.route) }) }
             composable(Dest.Projects.route) { ProjectsScreen(state, vm, onOpened = { nav.navigate(Dest.Editor.route) }) }
         }
     }

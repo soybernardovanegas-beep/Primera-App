@@ -689,4 +689,19 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
     fun clearGenerated() = _state.update { it.copy(generated = null) }
+
+    // ---------- Fase 4: color y plantillas ----------
+    fun setColor(c: com.primeraapp.vaistudio.core.ColorAdjust) = withSelected { t, id -> TimelineOps.setColor(t, id, c) }
+    fun setColorAll(c: com.primeraapp.vaistudio.core.ColorAdjust) = edit { TimelineOps.setColorAll(it, c) }
+
+    fun applyTemplate(id: String, inputs: Map<String, String>): Boolean {
+        val tpl = com.primeraapp.vaistudio.core.Templates.byId(id) ?: return false
+        return try {
+            val r = com.primeraapp.vaistudio.core.Templates.apply(_state.value.timeline, tpl, inputs)
+            edit { r.timeline }
+            _state.update { it.copy(preset = when (r.format) { "vertical_720" -> ExportPreset.Vertical720; "horizontal_1080" -> ExportPreset.Horizontal1080; else -> ExportPreset.Vertical1080 },
+                message = "Plantilla \"${tpl.name}\" aplicada. Revisa los textos en el Editor; puedes deshacer.") }
+            true
+        } catch (e: IllegalArgumentException) { showMessage(e.message ?: "No se pudo aplicar."); false }
+    }
 }

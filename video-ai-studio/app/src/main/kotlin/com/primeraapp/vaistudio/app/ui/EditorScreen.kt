@@ -200,7 +200,7 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
         }
         OutlinedButton(onClick = pickVideo, shape = RoundedCornerShape(16.dp)) { Text("Agregar videos") }
 
-        state.selected?.let { ClipPanel(it, vm) }
+        state.selected?.let { ClipPanel(it, vm); ColorPanel(it, vm) }
         TextPanel(state, vm)
         TracksPanel(state, vm, onPickMusic = { pickMusic.launch(arrayOf("audio/*")) }, onRecord = onRecordClick)
         AudioPanel(state, vm) { pickAudio.launch(arrayOf("audio/*")) }
@@ -462,5 +462,27 @@ private fun TrackRow(t: AudioTrack, vm: ProjectViewModel) {
             IconButton(onClick = { vm.removeTrack(t.id) }) { Icon(Icons.Filled.Delete, "Quitar pista") }
         }
         Slider(t.volume, { vm.setTrackVolume(t.id, it) }, valueRange = 0f..1.5f)
+    }
+}
+
+@Composable
+private fun ColorPanel(clip: com.primeraapp.vaistudio.core.TimelineClip, vm: ProjectViewModel) {
+    val c = clip.color
+    Panel("Color") {
+        Text("Brillo ${(c.brightness * 100).toInt()}", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Slider(c.brightness, { vm.setColor(c.copy(brightness = it)) }, valueRange = -0.4f..0.4f)
+        Text("Contraste ${(c.contrast * 100).toInt()}", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Slider(c.contrast, { vm.setColor(c.copy(contrast = it)) }, valueRange = -0.5f..0.5f)
+        Text("Saturación ${(c.saturation * 100).toInt()}", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Slider(c.saturation, { vm.setColor(c.copy(saturation = it)) }, valueRange = -1f..1f)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.primeraapp.vaistudio.core.ColorFilter.values().forEach { f ->
+                FilterChip(selected = c.filter == f, onClick = { vm.setColor(c.copy(filter = f)) }, label = { Text(f.label) })
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { vm.setColorAll(c) }) { Text("Aplicar a todos los clips") }
+            if (!c.isNeutral) TextButton(onClick = { vm.setColor(com.primeraapp.vaistudio.core.ColorAdjust()) }) { Text("Restablecer") }
+        }
     }
 }

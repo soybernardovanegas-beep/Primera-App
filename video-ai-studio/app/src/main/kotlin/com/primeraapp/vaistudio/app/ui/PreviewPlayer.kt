@@ -109,6 +109,7 @@ fun PreviewPlayer(state: EditorState, vm: ProjectViewModel, control: PlayerContr
 
     // Sigue el cabezal y aplica velocidad / volumen del clip actual.
     LaunchedEffect(Unit) {
+        var lastColor = com.primeraapp.vaistudio.core.ColorAdjust()
         while (true) {
             delay(50)
             val st = s.value
@@ -116,6 +117,12 @@ fun PreviewPlayer(state: EditorState, vm: ProjectViewModel, control: PlayerContr
             val idx = video.currentMediaItemIndex
             val clip = clips.getOrNull(idx) ?: continue
             if (video.playbackParameters.speed != clip.speed) video.setPlaybackSpeed(clip.speed)
+            // Color: ExoPlayer aplica los efectos a todo el reproductor, así que se cambian al cambiar de clip o de ajuste.
+            // Solo se toca si hay algún ajuste (o si lo había), para no alterar el camino normal.
+            if (clip.color != lastColor) {
+                lastColor = clip.color
+                runCatching { video.setVideoEffects(com.primeraapp.vaistudio.video.ColorEffects.of(clip.color)) }
+            }
             val ov = st.timeline.audioOverride
             video.volume = if (ov != null || clip.muted) 0f else clip.volume.coerceAtMost(1f)
             audio.volume = ov?.volume?.coerceAtMost(1f) ?: 0f

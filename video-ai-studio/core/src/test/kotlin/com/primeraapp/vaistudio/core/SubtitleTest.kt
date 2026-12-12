@@ -93,4 +93,43 @@ class SubtitleTest {
         assertEquals(3_000, t.totalMs)
         assertEquals(6_000, t.clips[0].endMs)  // 3 s de timeline = 6 s de fuente
     }
+
+    // ---- color y plantillas ----
+    @Test fun colorIsClampedAndNeutralDetected() {
+        assertTrue(ColorAdjust().isNeutral)
+        val base = Timeline(listOf(clip(5000)))
+        val t = TimelineOps.setColor(base, base.clips[0].id, ColorAdjust(brightness = 9f, contrast = -9f, saturation = 5f, filter = ColorFilter.BW))
+        val c = t.clips[0].color
+        assertEquals(0.4f, c.brightness); assertEquals(-0.5f, c.contrast); assertEquals(1f, c.saturation); assertFalse(c.isNeutral)
+    }
+
+    @Test fun colorSurvivesSplitAndAllClips() {
+        val a = clip(10_000)
+        val t0 = TimelineOps.setColor(Timeline(listOf(a)), a.id, ColorAdjust(saturation = -1f))
+        val t1 = TimelineOps.splitAt(t0, 4_000)
+        assertEquals(2, t1.clips.size); assertTrue(t1.clips.all { it.color.saturation == -1f })
+        val t2 = TimelineOps.setColorAll(t1, ColorAdjust(filter = ColorFilter.WARM))
+        assertTrue(t2.clips.all { it.color.filter == ColorFilter.WARM })
+    }
+
+    @Test fun templateAddsTextsInSafeZoneAndNeverFakeContent() {
+        val t = Timeline(listOf(clip(20_000)))
+        val tpl = Templates.byId("anuncio_oferta")!!
+        val r = Templates.apply(t, tpl, mapOf("hook" to "  ¿Aún cortas con tijera?  ", "offer" to "Pagas al recibir"))
+        assertEquals("vertical_1080", r.format)
+        assertEquals(listOf("¿Aún cortas con tijera?", "Pagas al recibir"), r.timeline.texts.map { it.text })
+        assertEquals(0L, r.timeline.texts[0].startMs); assertEquals(3000L, r.timeline.texts[0].endMs)
+        assertEquals(15_000L, r.timeline.texts[1].startMs); assertEquals(20_000L, r.timeline.texts[1].endMs)
+        assertTrue(r.timeline.texts.all { it.yFraction in 0.14f..0.65f })
+    }
+
+    @Test fun templateRequiresFieldsAndClips() {
+        val tpl = Templates.byId("solo_gancho")!!
+        assertThrows(IllegalArgumentException::class.java) { Templates.apply(Timeline(listOf(clip(5000))), tpl, mapOf("hook" to " ")) }
+        assertThrows(IllegalArgumentException::class.java) { Templates.apply(Timeline(), tpl, mapOf("hook" to "x")) }
+        // video más corto que 3 s: no se sale del video
+        val r = Templates.apply(Timeline(listOf(clip(2_000))), tpl, mapOf("hook" to "Hola"))
+        assertEquals(2_000L, r.timeline.texts[0].endMs)
+        assertTrue(Templates.apply(Timeline(listOf(clip(5000))), Templates.byId("demo_limpia")!!, emptyMap()).timeline.texts.isEmpty())
+    }
 }

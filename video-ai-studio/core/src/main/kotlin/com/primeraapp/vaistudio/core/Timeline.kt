@@ -4,6 +4,19 @@ import java.util.UUID
 import kotlin.math.roundToLong
 
 /** Un fragmento de un video fuente colocado en la línea de tiempo. Inmutable. */
+enum class ColorFilter(val label: String) { NONE("Ninguno"), BW("Blanco y negro"), WARM("Cálido"), COOL("Frío") }
+
+/** Corrección de color de un clip. Todo en 0 / NONE = sin cambios. */
+data class ColorAdjust(
+    val brightness: Float = 0f,   // -0.4..0.4
+    val contrast: Float = 0f,     // -0.5..0.5
+    val saturation: Float = 0f,   // -1..1 (-1 = sin color)
+    val filter: ColorFilter = ColorFilter.NONE,
+) {
+    val isNeutral get() = brightness == 0f && contrast == 0f && saturation == 0f && filter == ColorFilter.NONE
+    fun clamped() = copy(brightness = brightness.coerceIn(-0.4f, 0.4f), contrast = contrast.coerceIn(-0.5f, 0.5f), saturation = saturation.coerceIn(-1f, 1f))
+}
+
 data class TimelineClip(
     val id: String = UUID.randomUUID().toString(),
     val assetId: String,
@@ -15,6 +28,7 @@ data class TimelineClip(
     val speed: Float = 1f,
     val volume: Float = 1f,
     val muted: Boolean = false,
+    val color: ColorAdjust = ColorAdjust(),
 ) {
     /** Duración del clip en la línea de tiempo (ya aplicada la velocidad). */
     val durationMs: Long get() = ((endMs - startMs) / speed).roundToLong()
@@ -145,6 +159,9 @@ object TimelineOps {
 
     fun setVolume(t: Timeline, clipId: String, volume: Float) =
         update(t, clipId) { it.copy(volume = volume.coerceIn(0f, 2f)) }
+
+    fun setColor(t: Timeline, clipId: String, c: ColorAdjust) = update(t, clipId) { it.copy(color = c.clamped()) }
+    fun setColorAll(t: Timeline, c: ColorAdjust) = t.copy(clips = t.clips.map { it.copy(color = c.clamped()) })
 
     fun setMuted(t: Timeline, clipId: String, muted: Boolean) =
         update(t, clipId) { it.copy(muted = muted) }

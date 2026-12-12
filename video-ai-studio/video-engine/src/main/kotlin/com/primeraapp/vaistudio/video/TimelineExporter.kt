@@ -183,6 +183,7 @@ class TimelineExporter(private val context: Context) {
 
     private fun videoItem(c: TimelineClip, p: ExportPreset, removeAudio: Boolean): EditedMediaItem {
         val video = mutableListOf<Effect>()
+        video += ColorEffects.of(c.color)
         if (c.speed != 1f) video += SpeedChangeEffect(c.speed)
         video += Presentation.createForWidthAndHeight(p.width, p.height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
         return EditedMediaItem.Builder(mediaItem(c))

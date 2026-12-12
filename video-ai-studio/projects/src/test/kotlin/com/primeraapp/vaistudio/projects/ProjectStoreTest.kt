@@ -74,4 +74,12 @@ class ProjectStoreTest {
         store.save("a", "A", Timeline(), null)
         assertTrue(dir.listFiles()!!.none { it.name.endsWith(".tmp") })
     }
+
+    @Test fun colorRoundTripsAndOldClipsAreNeutral() {
+        val t = sample()
+        val colored = t.copy(clips = t.clips.mapIndexed { i, c -> if (i == 0) c.copy(color = com.primeraapp.vaistudio.core.ColorAdjust(0.2f, -0.1f, -1f, com.primeraapp.vaistudio.core.ColorFilter.WARM)) else c })
+        store.save("c", "C", colored, null)
+        val l = store.load("c")!!.timeline
+        assertEquals(colored, l); assertTrue(l.clips[1].color.isNeutral)
+    }
 }
