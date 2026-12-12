@@ -5,6 +5,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -13,8 +16,6 @@ import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import com.primeraapp.vaistudio.app.EditorState
 import com.primeraapp.vaistudio.app.ProjectViewModel
 import kotlinx.coroutines.delay
@@ -37,6 +38,8 @@ fun PreviewPlayer(state: EditorState, vm: ProjectViewModel, control: PlayerContr
     val video = remember { ExoPlayer.Builder(context).build() }
     val audio = remember { ExoPlayer.Builder(context).build() }
     val s = rememberUpdatedState(state)
+    val surface = remember { PreviewSurface(context) }
+    var lookClip by remember { mutableStateOf<com.primeraapp.vaistudio.core.TimelineClip?>(null) }
     val trackPlayers = remember { mutableMapOf<String, ExoPlayer>() }
 
     fun seekGlobal(ms: Long) {
@@ -80,6 +83,12 @@ fun PreviewPlayer(state: EditorState, vm: ProjectViewModel, control: PlayerContr
             }
         }
         video.addListener(l)
+        video.setVideoTextureView(surface.texture)
+        val sizeListener = object : Player.Listener {
+            override fun onVideoSizeChanged(v: androidx.media3.common.VideoSize) = surface.setVideoSize(v.width, v.height, v.pixelWidthHeightRatio, v.unappliedRotationDegrees)
+        }
+        video.addListener(sizeListener)
+        if (video.videoSize.width > 0) sizeListener.onVideoSizeChanged(video.videoSize)
         control.toggle = {
             if (video.isPlaying) video.pause()
             else {
@@ -109,7 +118,6 @@ fun PreviewPlayer(state: EditorState, vm: ProjectViewModel, control: PlayerContr
 
     // Sigue el cabezal y aplica velocidad / volumen del clip actual.
     LaunchedEffect(Unit) {
-        var pendingLook = Look(); var appliedLook = Look(); var pendingSince = 0L
         while (true) {
             delay(50)
             val st = s.value
@@ -117,21 +125,7 @@ fun PreviewPlayer(state: EditorState, vm: ProjectViewModel, control: PlayerContr
             val idx = video.currentMediaItemIndex
             val clip = clips.getOrNull(idx) ?: continue
             if (video.playbackParameters.speed != clip.speed) video.setPlaybackSpeed(clip.speed)
-            // Color, giro y zoom: ExoPlayer aplica los efectos a todo el reproductor, así que se cambian al cambiar de clip
-            // o de ajuste. Se espera a que el ajuste se quede quieto (0,3 s) para no reiniciar la reproducción mientras mueves un control.
-            val look = Look(clip.color, clip.rotation, clip.flipH, clip.zoom, clip.panX, clip.panY)
-            if (look != pendingLook) { pendingLook = look; pendingSince = System.currentTimeMillis() }
-            if (pendingLook != appliedLook && System.currentTimeMillis() - pendingSince >= 300) {
-                appliedLook = pendingLook
-                try {
-                    val pos = video.currentPosition; val i = video.currentMediaItemIndex
-                    video.setVideoEffects(com.primeraapp.vaistudio.video.ColorEffects.of(clip.color) + com.primeraapp.vaistudio.video.ColorEffects.geometry(clip))
-                    video.prepare()            // los efectos nuevos se aplican al preparar de nuevo; se vuelve al mismo punto
-                    video.seekTo(i, pos)
-                } catch (e: Throwable) {
-                    vm.showMessage("La vista previa no pudo mostrar el efecto (${e.message ?: e.javaClass.simpleName}). El video exportado sí lo aplica.")
-                }
-            }
+            if (lookClip != clip) lookClip = clip   // la superficie aplica color, giro y zoom del clip actual
             val ov = st.timeline.audioOverride
             video.volume = if (ov != null || clip.muted) 0f else clip.volume.coerceAtMost(1f)
             audio.volume = ov?.volume?.coerceAtMost(1f) ?: 0f
@@ -144,14 +138,5 @@ fun PreviewPlayer(state: EditorState, vm: ProjectViewModel, control: PlayerContr
         }
     }
 
-    AndroidView(
-        factory = { PlayerView(it).apply { player = video; useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM } },
-        modifier = Modifier.fillMaxSize(),
-    )
+    AndroidView(factory = { surface }, update = { it.setLook(lookClip) }, modifier = Modifier.fillMaxSize())
 }
-
-/** Todo lo que cambia cómo se ve la imagen de un clip en la vista previa. */
-private data class Look(
-    val color: com.primeraapp.vaistudio.core.ColorAdjust = com.primeraapp.vaistudio.core.ColorAdjust(),
-    val rotation: Int = 0, val flipH: Boolean = false, val zoom: Float = 1f, val panX: Float = 0f, val panY: Float = 0f,
-)

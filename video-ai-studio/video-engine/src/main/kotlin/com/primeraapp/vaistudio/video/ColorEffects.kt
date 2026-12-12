@@ -49,15 +49,18 @@ object ColorEffects {
         return list
     }
 
-    /** Giro, espejo y acercamiento fijo de la imagen del clip. Sin cambios → lista vacía. */
-    fun geometry(c: TimelineClip): List<Effect> {
-        val list = mutableListOf<Effect>()
-        if (c.rotation != 0 || c.flipH) list += ScaleAndRotateTransformation.Builder().setRotationDegrees(c.rotation.toFloat()).setScale(if (c.flipH) -1f else 1f, 1f).build()
-        if (c.zoom > 1f) {
-            // Coordenadas -1..1: con zoom z sobran (z-1) a cada lado; panX/panY eligen qué parte de la imagen se ve.
-            val tx = -c.panX * (c.zoom - 1f); val ty = c.panY * (c.zoom - 1f)
-            list += MatrixTransformation { _ -> android.graphics.Matrix().apply { setScale(c.zoom, c.zoom); postTranslate(tx, ty) } }
-        }
-        return list
+    /** Giro y espejo del clip (se aplican a la imagen original, antes de ajustar al formato de salida). */
+    fun geometry(c: TimelineClip): List<Effect> =
+        if (c.rotation == 0 && !c.flipH) emptyList()
+        else listOf(ScaleAndRotateTransformation.Builder().setRotationDegrees(c.rotation.toFloat()).setScale(if (c.flipH) -1f else 1f, 1f).build())
+
+    /**
+     * Acercamiento fijo de la imagen. Va DESPUÉS de ajustar al formato de salida, para que el zoom y la posición se midan
+     * sobre lo que realmente se ve (igual que en la vista previa). Coordenadas -1..1: con zoom z sobran (z-1) a cada lado.
+     */
+    fun frameZoom(c: TimelineClip): List<Effect> {
+        if (c.zoom <= 1f) return emptyList()
+        val tx = -c.panX * (c.zoom - 1f); val ty = c.panY * (c.zoom - 1f)
+        return listOf(MatrixTransformation { _ -> android.graphics.Matrix().apply { setScale(c.zoom, c.zoom); postTranslate(tx, ty) } })
     }
 }

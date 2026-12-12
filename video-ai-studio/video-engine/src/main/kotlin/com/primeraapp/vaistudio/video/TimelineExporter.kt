@@ -189,6 +189,7 @@ class TimelineExporter(private val context: Context) {
         video += ColorEffects.fx(c.fx, c.durationMs * 1000)
         video += ColorEffects.geometry(c)
         video += Presentation.createForWidthAndHeight(p.width, p.height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
+        video += ColorEffects.frameZoom(c)
         return EditedMediaItem.Builder(mediaItem(c))
             .setRemoveAudio(removeAudio || c.muted)
             .setEffects(Effects(audioEffects(c), video))
