@@ -1,0 +1,133 @@
+package com.primeraapp.vaistudio.core
+
+import java.util.UUID
+import kotlin.math.roundToLong
+
+/** Un fragmento de un video fuente colocado en la línea de tiempo. Inmutable. */
+data class TimelineClip(
+    val id: String = UUID.randomUUID().toString(),
+    val assetId: String,
+    val uri: String,
+    val name: String,
+    val sourceDurationMs: Long,
+    val startMs: Long = 0,
+    val endMs: Long = sourceDurationMs,
+    val speed: Float = 1f,
+    val volume: Float = 1f,
+    val muted: Boolean = false,
+) {
+    /** Duración del clip en la línea de tiempo (ya aplicada la velocidad). */
+    val durationMs: Long get() = ((endMs - startMs) / speed).roundToLong()
+    val sourceLengthMs: Long get() = endMs - startMs
+}
+
+data class ClipLocation(val index: Int, val clip: TimelineClip, val offsetMs: Long, val startsAtMs: Long)
+
+/** Audio que reemplaza al original de todo el video (p. ej. el audio limpiado). Empieza en 0. */
+data class AudioOverride(
+    val uri: String,
+    val name: String,
+    val durationMs: Long,
+    val volume: Float = 1f,
+)
+
+data class Timeline(
+    val clips: List<TimelineClip> = emptyList(),
+    val audioOverride: AudioOverride? = null,
+) {
+    val totalMs: Long get() = clips.sumOf { it.durationMs }
+
+    /** Clip que está bajo [positionMs] (el último clip incluye su final exacto). */
+    fun locate(positionMs: Long): ClipLocation? {
+        if (clips.isEmpty()) return null
+        var acc = 0L
+        clips.forEachIndexed { i, c ->
+            val end = acc + c.durationMs
+            if (positionMs < end || i == clips.lastIndex) {
+                return ClipLocation(i, c, (positionMs - acc).coerceIn(0, c.durationMs), acc)
+            }
+            acc = end
+        }
+        return null
+    }
+
+    fun startOf(index: Int): Long = clips.take(index).sumOf { it.durationMs }
+}
+
+object TimelineOps {
+    const val MIN_CLIP_MS = 200L
+    const val MIN_SPEED = 0.25f
+    const val MAX_SPEED = 4f
+
+    fun add(t: Timeline, clip: TimelineClip) = t.copy(clips = t.clips + clip)
+
+    /** Divide el clip que está bajo [positionMs]. Sin cambios si dejaría un fragmento muy corto. */
+    fun splitAt(t: Timeline, positionMs: Long): Timeline {
+        val loc = t.locate(positionMs) ?: return t
+        val c = loc.clip
+        if (loc.offsetMs < MIN_CLIP_MS || c.durationMs - loc.offsetMs < MIN_CLIP_MS) return t
+        val cut = c.startMs + (loc.offsetMs * c.speed).roundToLong()
+        val a = c.copy(id = UUID.randomUUID().toString(), endMs = cut)
+        val b = c.copy(id = UUID.randomUUID().toString(), startMs = cut)
+        return t.copy(clips = t.clips.toMutableList().apply { removeAt(loc.index); addAll(loc.index, listOf(a, b)) })
+    }
+
+    fun trim(t: Timeline, clipId: String, startMs: Long, endMs: Long): Timeline = update(t, clipId) { c ->
+        val s = startMs.coerceIn(0, c.sourceDurationMs)
+        val e = endMs.coerceIn(0, c.sourceDurationMs)
+        if (e - s < MIN_CLIP_MS) c else c.copy(startMs = s, endMs = e)
+    }
+
+    fun duplicate(t: Timeline, clipId: String): Timeline {
+        val i = t.clips.indexOfFirst { it.id == clipId }
+        if (i < 0) return t
+        val copy = t.clips[i].copy(id = UUID.randomUUID().toString())
+        return t.copy(clips = t.clips.toMutableList().apply { add(i + 1, copy) })
+    }
+
+    fun remove(t: Timeline, clipId: String) = t.copy(clips = t.clips.filterNot { it.id == clipId })
+
+    fun move(t: Timeline, clipId: String, toIndex: Int): Timeline {
+        val from = t.clips.indexOfFirst { it.id == clipId }
+        if (from < 0) return t
+        val to = toIndex.coerceIn(0, t.clips.lastIndex)
+        if (from == to) return t
+        return t.copy(clips = t.clips.toMutableList().apply { add(to, removeAt(from)) })
+    }
+
+    fun setSpeed(t: Timeline, clipId: String, speed: Float) =
+        update(t, clipId) { it.copy(speed = speed.coerceIn(MIN_SPEED, MAX_SPEED)) }
+
+    fun setVolume(t: Timeline, clipId: String, volume: Float) =
+        update(t, clipId) { it.copy(volume = volume.coerceIn(0f, 2f)) }
+
+    fun setMuted(t: Timeline, clipId: String, muted: Boolean) =
+        update(t, clipId) { it.copy(muted = muted) }
+
+    fun setAudioOverride(t: Timeline, override: AudioOverride?) = t.copy(audioOverride = override)
+
+    fun setOverrideVolume(t: Timeline, volume: Float) =
+        t.audioOverride?.let { t.copy(audioOverride = it.copy(volume = volume.coerceIn(0f, 2f))) } ?: t
+
+    private fun update(t: Timeline, id: String, f: (TimelineClip) -> TimelineClip) =
+        t.copy(clips = t.clips.map { if (it.id == id) f(it) else it })
+}
+
+/** Historial inmutable para deshacer/rehacer. */
+data class History<T>(
+    val present: T,
+    val past: List<T> = emptyList(),
+    val future: List<T> = emptyList(),
+) {
+    val canUndo get() = past.isNotEmpty()
+    val canRedo get() = future.isNotEmpty()
+
+    fun push(next: T): History<T> =
+        if (next == present) this else History(next, (past + present).takeLast(100), emptyList())
+
+    fun undo(): History<T> =
+        if (!canUndo) this else History(past.last(), past.dropLast(1), listOf(present) + future)
+
+    fun redo(): History<T> =
+        if (!canRedo) this else History(future.first(), past + present, future.drop(1))
+}

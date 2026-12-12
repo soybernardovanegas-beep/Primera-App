@@ -6,6 +6,6 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "video-ai-studio"
-include(":app", ":core", ":design-system", ":media-import")
+include(":app", ":core", ":design-system", ":media-import", ":audio-engine", ":video-engine")
 // Fases siguientes: :video-engine :timeline-editor :audio-engine :ai-engine
 // :subtitles :templates :export-engine :projects :authentication :monetization

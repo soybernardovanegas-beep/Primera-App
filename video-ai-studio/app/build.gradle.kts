@@ -8,7 +8,7 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "com.primeraapp.vaistudio"
-        minSdk = 26
+        minSdk = 29
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
@@ -21,6 +21,9 @@ dependencies {
     implementation(project(":core"))
     implementation(project(":design-system"))
     implementation(project(":media-import"))
+    implementation(project(":audio-engine"))
+    implementation(project(":video-engine"))
+    implementation(libs.kotlinx.coroutines.android)
     implementation(platform(libs.compose.bom))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
