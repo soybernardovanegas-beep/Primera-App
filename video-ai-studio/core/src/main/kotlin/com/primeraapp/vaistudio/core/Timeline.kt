@@ -157,6 +157,25 @@ object TimelineOps {
     fun setTrackStart(t: Timeline, id: String, startMs: Long) =
         t.copy(tracks = t.tracks.map { if (it.id == id) it.copy(startMs = startMs.coerceIn(0, t.totalMs)) else it })
 
+    /** Deja el video con a lo sumo [maxMs]: quita clips enteros del final y recorta el último. Reajusta lo que quede fuera. */
+    fun trimToDuration(t: Timeline, maxMs: Long): Timeline {
+        if (maxMs <= 0 || t.totalMs <= maxMs) return t
+        var left = maxMs
+        val kept = mutableListOf<TimelineClip>()
+        for (c in t.clips) {
+            if (left < MIN_CLIP_MS) break
+            if (c.durationMs <= left) { kept += c; left -= c.durationMs }
+            else { kept += c.copy(endMs = c.startMs + (left * c.speed).roundToLong()); left = 0 }
+        }
+        val total = kept.sumOf { it.durationMs }
+        return t.copy(
+            clips = kept,
+            subtitles = t.subtitles.filter { it.startMs < total }.map { it.copy(endMs = minOf(it.endMs, total)) },
+            texts = t.texts.filter { it.startMs < total }.map { it.copy(endMs = minOf(it.endMs, total)) },
+            tracks = t.tracks.filter { it.startMs < total },
+        )
+    }
+
     // ---- subtítulos ----
     fun setSubtitles(t: Timeline, cues: List<SubtitleCue>) =
         t.copy(subtitles = cues.filter { it.text.isNotBlank() && it.endMs > it.startMs }.sortedBy { it.startMs })

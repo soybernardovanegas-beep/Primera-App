@@ -17,6 +17,7 @@ class TranscriptionClientTest {
     private var lastType: String? = null
     private var lastBytes = 0
     private var lastQuery: String? = null
+    private var lastBody: String? = null
     private var status = 200
     private var reply = """{"cues":[{"startMs":0,"endMs":1500,"text":"Hola"},{"startMs":1500,"endMs":1500,"text":"vacío"},{"startMs":2000,"endMs":3000,"text":"  "}]}"""
     private val audio = File.createTempFile("audio_test", ".m4a").apply { writeBytes(ByteArray(1000) { it.toByte() }); deleteOnExit() }
@@ -36,7 +37,7 @@ class TranscriptionClientTest {
                     while (true) { val l = line(); if (l.isEmpty()) break; h[l.substringBefore(':').lowercase()] = l.substringAfter(':').trim() }
                     lastToken = h["x-app-token"]; lastType = h["content-type"]
                     val len = h["content-length"]?.toInt() ?: 0
-                    lastBytes = inp.readNBytes(len).size
+                    val bodyBytes = inp.readNBytes(len); lastBytes = bodyBytes.size; lastBody = String(bodyBytes)
                     val b = reply.toByteArray()
                     it.getOutputStream().write("HTTP/1.1 $status X\r\ncontent-type: application/json\r\ncontent-length: ${b.size}\r\nconnection: close\r\n\r\n".toByteArray() + b)
                     it.getOutputStream().flush()
@@ -81,5 +82,26 @@ class TranscriptionClientTest {
     @Test fun unreachableServerIsHandled() {
         server.close()
         assertThrows(TranscriptionException::class.java) { client().transcribe(audio, "audio/mp4", "es", 1) }
+    }
+
+    // ---- asistente y generador ----
+    @Test fun assistantParsesAndSendsContext() {
+        reply = """{"actions":[{"type":"remove_silences","sensitivity":0.8,"minSilenceMs":900},{"type":"subtitle_style","style":"amarillo","size":null}],"unsupported":["Música"]}"""
+        val p = client().assistant("quita silencios", 58_000, 3, false)
+        assertEquals(2, p.actions.size); assertEquals(listOf("Música"), p.unsupported)
+        assertTrue(lastBody!!.contains("quita silencios") && lastBody!!.contains("58000") && lastBody!!.contains("clipCount"))
+        assertEquals("application/json", lastType)
+    }
+
+    @Test fun generateParsesContent() {
+        reply = """{"hooks":["a","b"],"script":"hola","ctas":[],"onScreenTexts":["x"],"titles":["t"],"description":"d","hashtags":["#uno","dos tres"]}"""
+        val c = client().generate("idea")
+        assertEquals(listOf("a", "b"), c.hooks); assertEquals(listOf("uno", "dostres"), c.hashtags)
+    }
+
+    @Test fun jsonCallsShareErrorHandling() {
+        status = 401; reply = "{}"
+        assertTrue(assertThrows(TranscriptionException::class.java) { client().assistant("x", 1, 1, false) }.message!!.contains("código"))
+        assertThrows(TranscriptionException::class.java) { client(https = true).generate("x") }
     }
 }

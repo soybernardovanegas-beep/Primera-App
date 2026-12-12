@@ -73,4 +73,24 @@ class SubtitleTest {
         val t = TimelineOps.setSubtitles(Timeline(), listOf(SubtitleCue(startMs = 5, endMs = 5, text = "a"), SubtitleCue(startMs = 0, endMs = 10, text = " ")))
         assertTrue(t.subtitles.isEmpty())
     }
+
+    @Test fun trimToDurationCutsEndAndKeepsContentInside() {
+        val a = clip(10_000); val b = clip(10_000).copy(id = "b"); val c = clip(10_000).copy(id = "c")
+        val t0 = Timeline(listOf(a, b, c),
+            subtitles = listOf(SubtitleCue(startMs = 1000, endMs = 2000, text = "dentro"), SubtitleCue(startMs = 14_000, endMs = 18_000, text = "cruza"), SubtitleCue(startMs = 25_000, endMs = 26_000, text = "fuera")),
+            texts = listOf(TextOverlay(text = "t", startMs = 22_000, endMs = 24_000)))
+        val t = TimelineOps.trimToDuration(t0, 15_000)
+        assertEquals(15_000, t.totalMs); assertEquals(2, t.clips.size)
+        assertEquals(listOf("dentro", "cruza"), t.subtitles.map { it.text })
+        assertEquals(15_000, t.subtitles[1].endMs)           // el que cruza se recorta
+        assertTrue(t.texts.isEmpty())
+        assertEquals(t0, TimelineOps.trimToDuration(t0, 99_000)) // ya cabe: sin cambios
+    }
+
+    @Test fun trimToDurationWithSpeed() {
+        val c = clip(10_000).copy(speed = 2f) // dura 5 s
+        val t = TimelineOps.trimToDuration(Timeline(listOf(c)), 3_000)
+        assertEquals(3_000, t.totalMs)
+        assertEquals(6_000, t.clips[0].endMs)  // 3 s de timeline = 6 s de fuente
+    }
 }

@@ -1,0 +1,93 @@
+// Acciones que el asistente puede proponer. LISTA CERRADA: lo que el modelo invente fuera de ella se descarta.
+// Cada acción corresponde a algo que la app ya sabe hacer y se puede revisar antes de ejecutar.
+const clamp = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+const POS = { top: 0.2, center: 0.4, bottom: 0.6 };
+const FORMATS = ['vertical_720', 'vertical_1080', 'horizontal_1080'];
+const STYLES = ['amarillo', 'rojo', 'negro', 'blanco'];
+const SIZES = ['pequeño', 'medio', 'grande'];
+export const MAX_ACTIONS = 8;
+
+const NORMALIZERS = {
+  remove_silences: (a) => ({ type: 'remove_silences', sensitivity: clamp(a.sensitivity, 0, 1, 0.5), minSilenceMs: Math.round(clamp(a.minSilenceMs, 300, 3000, 600)) }),
+  add_subtitles: () => ({ type: 'add_subtitles' }),
+  set_speed: (a) => ({ type: 'set_speed', speed: clamp(a.speed, 0.25, 4, 1) }),
+  set_volume: (a) => ({ type: 'set_volume', volume: clamp(a.volume, 0, 2, 1) }),
+  mute_original: () => ({ type: 'mute_original' }),
+  trim_to_duration: (a) => ({ type: 'trim_to_duration', seconds: Math.round(clamp(a.seconds, 1, 600, 30)) }),
+  set_format: (a) => FORMATS.includes(a.format) ? { type: 'set_format', format: a.format } : null,
+  subtitle_style: (a) => ({ type: 'subtitle_style', style: STYLES.includes(a.style) ? a.style : null, size: SIZES.includes(a.size) ? a.size : null }),
+  add_text: (a) => {
+    const text = String(a.text ?? '').trim().slice(0, 60);
+    if (!text) return null;
+    const start = clamp(a.startSec, 0, 36000, 0);
+    const end = Math.max(clamp(a.endSec, 0, 36000, start + 3), start + 0.5);
+    return { type: 'add_text', text, startSec: start, endSec: end, position: POS[a.position] ? a.position : 'center' };
+  },
+};
+export const ACTION_TYPES = Object.keys(NORMALIZERS);
+
+export function normalizePlan(raw) {
+  const actions = [];
+  const unsupported = [];
+  for (const a of Array.isArray(raw?.actions) ? raw.actions : []) {
+    const n = NORMALIZERS[a?.type]?.(a);
+    if (n && (n.type !== 'subtitle_style' || n.style || n.size)) actions.push(n);
+    else if (a?.type && !NORMALIZERS[a.type]) unsupported.push(`Acción desconocida descartada: ${String(a.type).slice(0, 40)}`);
+  }
+  for (const u of Array.isArray(raw?.unsupported) ? raw.unsupported : []) {
+    const t = String(u ?? '').trim().slice(0, 160); if (t) unsupported.push(t);
+  }
+  return { actions: actions.slice(0, MAX_ACTIONS), unsupported: unsupported.slice(0, 6) };
+}
+
+export const ASSISTANT_PROMPT = (instruction, ctx) => `Eres el asistente de una app de edición de video. Convierte la instrucción del usuario en acciones de la lista. Responde SOLO JSON {"actions":[...],"unsupported":[...]}.
+
+Acciones permitidas (usa exactamente estos nombres y campos):
+- remove_silences {sensitivity 0-1, minSilenceMs 300-3000}: quita pausas largas.
+- add_subtitles {}: genera subtítulos automáticos con la voz.
+- subtitle_style {style: amarillo|rojo|negro|blanco, size: pequeño|medio|grande}
+- set_speed {speed 0.25-4}: velocidad de todos los clips.
+- set_volume {volume 0-2}: volumen de todos los clips.
+- mute_original {}: silencia el audio original.
+- trim_to_duration {seconds}: deja el video con esa duración máxima, recortando el final.
+- set_format {format: vertical_720|vertical_1080|horizontal_1080}: TikTok/Reels/Shorts = vertical_1080; YouTube horizontal = horizontal_1080.
+- add_text {text (máx 60 caracteres), startSec, endSec, position: top|center|bottom}
+
+Reglas: no inventes acciones. Todo lo que pida el usuario y no se pueda con esa lista (looks cinematográficos, color, iluminación, música, transiciones, estabilización, cortes por contenido...) va en "unsupported" con una frase corta en español explicando que todavía no está disponible; no lo simules con otra acción. Ordena las acciones en el orden en que deben ejecutarse. Si la instrucción no pide nada de esto, devuelve actions vacío.
+Contexto del proyecto: duración ${Math.round((ctx?.durationMs ?? 0) / 1000)} s, ${ctx?.clipCount ?? 0} clip(s), subtítulos: ${ctx?.hasSubtitles ? 'sí' : 'no'}.
+Instrucción del usuario: """${String(instruction).slice(0, 500)}"""`;
+
+export const ASSISTANT_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    actions: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
+      type: { type: 'STRING', enum: ACTION_TYPES },
+      sensitivity: { type: 'NUMBER' }, minSilenceMs: { type: 'NUMBER' }, speed: { type: 'NUMBER' }, volume: { type: 'NUMBER' },
+      seconds: { type: 'NUMBER' }, format: { type: 'STRING' }, style: { type: 'STRING' }, size: { type: 'STRING' },
+      text: { type: 'STRING' }, startSec: { type: 'NUMBER' }, endSec: { type: 'NUMBER' }, position: { type: 'STRING' },
+    }, required: ['type'] } },
+    unsupported: { type: 'ARRAY', items: { type: 'STRING' } },
+  },
+  required: ['actions', 'unsupported'],
+};
+
+// ---- generador de contenido ----
+export const GENERATE_PROMPT = (idea, lang) => `Eres guionista de videos cortos para redes sociales (TikTok, Reels, Shorts) en ${lang}, tono directo y natural.
+Idea del usuario: """${String(idea).slice(0, 800)}"""
+Devuelve SOLO JSON con: hooks (3 ganchos de máx 12 palabras para los primeros 3 segundos), script (guion de 20-30 s, frases cortas), ctas (3 llamados a la acción), onScreenTexts (4 textos cortos de máx 6 palabras), titles (3), description (máx 300 caracteres), hashtags (8, sin #).
+Reglas estrictas: NO inventes testimonios, reseñas, cifras de clientes, estadísticas, precios, descuentos ni urgencia falsa; si el usuario no dio un dato, no lo uses. No prometas resultados garantizados.`;
+
+export const GENERATE_SCHEMA = {
+  type: 'OBJECT',
+  properties: Object.fromEntries(['hooks', 'ctas', 'onScreenTexts', 'titles', 'hashtags'].map((k) => [k, { type: 'ARRAY', items: { type: 'STRING' } }]).concat([['script', { type: 'STRING' }], ['description', { type: 'STRING' }]])),
+  required: ['hooks', 'script', 'ctas', 'onScreenTexts', 'titles', 'description', 'hashtags'],
+};
+
+export function normalizeContent(raw) {
+  const list = (v, n, max) => (Array.isArray(v) ? v : []).map((x) => String(x ?? '').trim().slice(0, max)).filter(Boolean).slice(0, n);
+  return {
+    hooks: list(raw?.hooks, 5, 140), script: String(raw?.script ?? '').trim().slice(0, 2000), ctas: list(raw?.ctas, 5, 140),
+    onScreenTexts: list(raw?.onScreenTexts, 8, 60), titles: list(raw?.titles, 5, 120),
+    description: String(raw?.description ?? '').trim().slice(0, 400), hashtags: list(raw?.hashtags, 12, 40).map((h) => h.replace(/^#+/, '').replace(/\s+/g, '')),
+  };
+}

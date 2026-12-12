@@ -57,7 +57,13 @@ El motor de edición (modelo de timeline + exportación) vivirá en módulos sin
 - **Ajuste a la voz:** los modelos aciertan el texto pero fallan los tiempos; `CueAligner` los acerca al arranque/fin real de la voz.
 - **Backend** (`backend/`): Node sin dependencias; la clave de Gemini solo existe ahí. Probado de punta a punta con audio real (ver README).
 
-**Pendiente de la Fase 3:** edición automática, asistente por instrucciones, generador de guiones, subtítulos animados / palabras resaltadas, detección de idioma, mejora de video.
+**Fase 3, parte 2** (compila; 66 pruebas Android + 8 de Node pasan; **sin probar en teléfono**):
+- Asistente por instrucciones: el servicio (`/assistant`, Gemini 3.5 Flash) devuelve un plan de una lista CERRADA de acciones (quitar silencios, subtítulos, velocidad, volumen, silenciar original, recortar a N s, formato, estilo de subtítulos, texto). La app vuelve a validar y acotar cada valor (`AssistantParser`), muestra el plan, deja quitar pasos, y lo ejecuta solo tras aprobación (con aviso de consentimiento si incluye subtítulos, porque envía el audio). Lo que no puede hacer se lista como "no puedo hacer esto todavía".
+- Solo viaja el texto de la instrucción y metadatos (duración, nº de clips); nunca video ni audio, salvo la transcripción ya consentida.
+- Generador de contenido (`/generate`): ganchos, guion, CTAs, textos en pantalla, títulos, descripción y hashtags, con aviso de revisar (el modelo puede ampliar datos como "en Colombia" → "toda Colombia").
+- Probado en vivo contra Gemini: plan correcto, rechazo de una acción inyectada (`delete_project`), honestidad con lo no soportado. NO probado: ejecutar el plan sobre video real en un teléfono.
+
+**Pendiente de la Fase 3:** edición automática (escenas, mejores momentos, música), subtítulos animados / palabras resaltadas, detección de idioma, mejora de video.
 
 **Pendiente de la Fase 2:** reproducir al revés, fundidos de audio, grabar video con la cámara.
 

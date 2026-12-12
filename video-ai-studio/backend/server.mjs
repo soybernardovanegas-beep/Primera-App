@@ -2,11 +2,13 @@
 // nunca en la app. Uso:  GEMINI_API_KEY=... APP_TOKEN=secreto node server.mjs
 import http from 'node:http';
 import { normalizeCues, PROMPT } from './cues.mjs';
+import { normalizePlan, normalizeContent, ASSISTANT_PROMPT, ASSISTANT_SCHEMA, GENERATE_PROMPT, GENERATE_SCHEMA } from './actions.mjs';
 
 const PORT = process.env.PORT || 8787;
 const KEY = process.env.GEMINI_API_KEY;
 const TOKEN = process.env.APP_TOKEN;
-const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'; // transcripción: dio mejores tiempos que el modelo grande
+const TEXT_MODEL = process.env.TEXT_MODEL || 'gemini-3.5-flash'; // asistente y guiones: siguió mejor las instrucciones
 const MAX_BYTES = 14 * 1024 * 1024; // el límite de Gemini inline es 20 MB en total (base64 crece 33 %)
 const LANGS = { es: 'español', en: 'inglés', pt: 'portugués', fr: 'francés' };
 
@@ -37,13 +39,42 @@ async function transcribe(audio, mime, lang, durationMs) {
   return { cues: normalizeCues(raw, durationMs), usage: j.usageMetadata };
 }
 
+async function gemini(prompt, schema) {
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TEXT_MODEL}:generateContent`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': KEY },
+    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2, responseMimeType: 'application/json', responseSchema: schema } }),
+  });
+  if (!r.ok) throw Object.assign(new Error(`Gemini respondió ${r.status}`), { status: 502, detail: (await r.text()).slice(0, 300) });
+  const j = await r.json();
+  try { return JSON.parse(j.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') ?? '{}'); }
+  catch { throw Object.assign(new Error('Respuesta inválida del modelo'), { status: 502 }); }
+}
+
+async function readJson(req) {
+  const b = await readBody(req);
+  try { return JSON.parse(b.toString('utf8')); } catch { throw Object.assign(new Error('JSON inválido'), { status: 400 }); }
+}
+
 http.createServer(async (req, res) => {
   const send = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
   try {
     const url = new URL(req.url, 'http://x');
     if (req.method === 'GET' && url.pathname === '/health') return send(200, { ok: true });
-    if (req.method !== 'POST' || url.pathname !== '/transcribe') return send(404, { error: 'no encontrado' });
+    if (req.method !== 'POST' || !['/transcribe', '/assistant', '/generate'].includes(url.pathname)) return send(404, { error: 'no encontrado' });
     if (req.headers['x-app-token'] !== TOKEN) return send(401, { error: 'no autorizado' });
+    if (url.pathname === '/assistant') {
+      const { instruction, context } = await readJson(req);
+      if (!String(instruction ?? '').trim()) return send(400, { error: 'Falta la instrucción' });
+      const plan = normalizePlan(await gemini(ASSISTANT_PROMPT(instruction, context), ASSISTANT_SCHEMA));
+      console.log(`assistant -> ${plan.actions.length} acciones, ${plan.unsupported.length} no soportadas`);
+      return send(200, { ...plan, model: TEXT_MODEL });
+    }
+    if (url.pathname === '/generate') {
+      const { idea, lang } = await readJson(req);
+      if (!String(idea ?? '').trim()) return send(400, { error: 'Falta la idea' });
+      return send(200, { ...normalizeContent(await gemini(GENERATE_PROMPT(idea, LANGS[lang] || LANGS.es), GENERATE_SCHEMA)), model: TEXT_MODEL });
+    }
     const mime = (req.headers['content-type'] || '').split(';')[0];
     if (!/^audio\//.test(mime)) return send(415, { error: 'se espera audio/*' });
     const durationMs = Number(url.searchParams.get('durationMs')) || Infinity;

@@ -37,6 +37,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.primeraapp.vaistudio.app.EditorState
@@ -76,9 +78,11 @@ fun AiScreen(state: EditorState, vm: ProjectViewModel, onEditor: () -> Unit) {
 
         SilencePanel(state, vm, hasClips && idle, onEditor)
         SubtitlesPanel(state, vm, hasClips && idle)
+        AssistantPanel(state, vm, hasClips && idle)
+        GeneratorPanel(state, vm, idle)
 
         Panel("Aún no disponible") {
-            Text("Edición automática, mejora de video (estabilización, resolución), generador de guiones y el asistente por instrucciones llegan después. No hay botones falsos aquí.",
+            Text("Edición automática (detectar escenas, mejores momentos, sugerir música), subtítulos animados palabra por palabra y mejora de video (estabilización, resolución) llegan después. No hay botones falsos aquí.",
                 style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         }
     }
@@ -230,4 +234,79 @@ private fun CueDialog(cue: SubtitleCue?, defaultStart: Long, onSave: (SubtitleCu
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
+}
+
+@Composable
+private fun AssistantPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean) {
+    var text by remember { mutableStateOf("") }
+    var consent by remember { mutableStateOf(false) }
+    val configured = state.transcribeUrl.isNotBlank() && state.transcribeToken.isNotBlank()
+    Panel("Asistente por instrucciones") {
+        Text("Escribe qué quieres (ej. \"quita los silencios, ponle subtítulos amarillos y déjalo en 30 s\"). Solo se envía tu texto y la duración del video; el asistente propone un plan y tú lo apruebas antes de que se haga algo.",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        if (!configured) Text("Configura el servicio en Subtítulos (botón de servicio) para usarlo.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        OutlinedTextField(text, { text = it.take(600) }, label = { Text("Instrucción") }, modifier = Modifier.fillMaxWidth(), maxLines = 4)
+        Button(onClick = { vm.requestAssistantPlan(text) }, enabled = enabled && configured && text.isNotBlank()) { Text("Proponer plan") }
+        state.assistantPlan?.let { plan ->
+            if (plan.actions.isNotEmpty()) {
+                Text("Plan propuesto (quita lo que no quieras):", style = MaterialTheme.typography.titleSmall)
+                plan.actions.forEachIndexed { i, a ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${i + 1}. ${a.describe()}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        IconButton(onClick = { vm.removeAssistantAction(i) }) { Icon(Icons.Filled.Delete, contentDescription = "Quitar del plan") }
+                    }
+                }
+            }
+            if (plan.unsupported.isNotEmpty()) {
+                Text("No puedo hacer esto todavía:", style = MaterialTheme.typography.titleSmall)
+                plan.unsupported.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (plan.actions.isNotEmpty()) Button(onClick = { if (plan.sendsAudio) consent = true else vm.applyAssistantPlan() }, enabled = enabled) { Text("Aplicar plan") }
+                OutlinedButton(onClick = { vm.discardAssistantPlan() }) { Text(if (plan.actions.isNotEmpty()) "Descartar" else "Cerrar") }
+            }
+        }
+    }
+    if (consent) AlertDialog(
+        onDismissRequest = { consent = false },
+        title = { Text("Este plan envía el audio") },
+        text = { Text("Para generar subtítulos, el AUDIO de tu video (no el video) se enviará a tu servicio de transcripción en internet. Si tu video tiene datos privados, no continúes.") },
+        confirmButton = { TextButton(onClick = { consent = false; vm.applyAssistantPlan() }) { Text("Entiendo, aplicar") } },
+        dismissButton = { TextButton(onClick = { consent = false }) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+private fun GeneratorPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean) {
+    var idea by remember { mutableStateOf("") }
+    val configured = state.transcribeUrl.isNotBlank() && state.transcribeToken.isNotBlank()
+    val clip = LocalClipboardManager.current
+    Panel("Generador de contenido") {
+        Text("Describe tu video o producto y recibe ganchos, guion, llamados a la acción, textos en pantalla, títulos y hashtags. Solo se envía tu texto.",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        OutlinedTextField(idea, { idea = it.take(600) }, label = { Text("Producto o idea del video") }, modifier = Modifier.fillMaxWidth(), maxLines = 4)
+        Button(onClick = { vm.generateContent(idea) }, enabled = enabled && configured && idea.isNotBlank()) { Text("Generar") }
+        if (!configured) Text("Configura el servicio en Subtítulos para usarlo.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        state.generated?.let { g ->
+            Text("Revisa todo antes de usarlo: la IA puede inventar o exagerar datos (precios, ciudades, garantías).", style = MaterialTheme.typography.bodySmall, color = VaiColors.Violet)
+            @Composable fun block(title: String, items: List<String>) {
+                if (items.isEmpty()) return
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                items.forEach { line ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(line, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { clip.setText(AnnotatedString(line)); vm.showMessage("Copiado.") }) { Text("Copiar") }
+                    }
+                }
+            }
+            block("Ganchos", g.hooks)
+            block("Guion", listOfNotNull(g.script.takeIf { it.isNotBlank() }))
+            block("Llamados a la acción", g.ctas)
+            block("Textos en pantalla", g.onScreenTexts)
+            block("Títulos", g.titles)
+            block("Descripción", listOfNotNull(g.description.takeIf { it.isNotBlank() }))
+            block("Hashtags", listOfNotNull(g.hashtags.takeIf { it.isNotEmpty() }?.joinToString(" ") { "#$it" }))
+            TextButton(onClick = { vm.clearGenerated() }) { Text("Cerrar resultados") }
+        }
+    }
 }

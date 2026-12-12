@@ -58,5 +58,46 @@ class TranscriptionClient(
         }
     }
 
+    /** Pide al servicio un plan de acciones para una instrucción en lenguaje natural. Solo viaja texto y metadatos. */
+    fun assistant(instruction: String, durationMs: Long, clipCount: Int, hasSubtitles: Boolean): AssistantPlan =
+        AssistantParser.parse(postJson("/assistant", JSONObject().put("instruction", instruction).put("context",
+            JSONObject().put("durationMs", durationMs).put("clipCount", clipCount).put("hasSubtitles", hasSubtitles))))
+
+    fun generate(idea: String, lang: String = "es"): GeneratedContent =
+        ContentParser.parse(postJson("/generate", JSONObject().put("idea", idea).put("lang", lang)))
+
+    private fun postJson(path: String, body: JSONObject): JSONObject {
+        val base = checkConfig()
+        val bytes = body.toString().toByteArray()
+        val conn = URL(base + path).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "POST"; conn.doOutput = true
+            conn.connectTimeout = 15_000; conn.readTimeout = 90_000
+            conn.setRequestProperty("content-type", "application/json"); conn.setRequestProperty("x-app-token", token)
+            conn.setFixedLengthStreamingMode(bytes.size)
+            conn.outputStream.use { it.write(bytes) }
+            val code = conn.responseCode
+            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText().orEmpty()
+            if (code !in 200..299) throw TranscriptionException(describeError(code, text))
+            return JSONObject(text)
+        } catch (e: TranscriptionException) { throw e
+        } catch (e: java.io.IOException) { throw TranscriptionException("No pude conectar con el servicio: ${e.message}")
+        } catch (e: org.json.JSONException) { throw TranscriptionException("El servicio respondió algo inesperado.")
+        } finally { conn.disconnect() }
+    }
+
+    private fun checkConfig(): String {
+        val base = baseUrl.trim().trimEnd('/')
+        if (base.isEmpty() || token.isBlank()) throw TranscriptionException("Configura la dirección y el código del servicio de transcripción.")
+        if (requireHttps && !base.startsWith("https://")) throw TranscriptionException("La dirección debe empezar con https:// (los datos viajan cifrados).")
+        return base
+    }
+
+    private fun describeError(code: Int, body: String) = when (code) {
+        401 -> "El código del servicio no es correcto."
+        413 -> "El audio es demasiado grande para el servicio."
+        else -> "El servicio respondió $code" + (runCatching { ": " + JSONObject(body).getString("error") }.getOrDefault(""))
+    }
+
     companion object { const val MAX_BYTES = 14L * 1024 * 1024 }
 }
