@@ -1,7 +1,7 @@
 'use strict';
 /* ===== Puente nativo (Capacitor): notificaciones reales, compartir archivos, botón atrás, dictado.
    En la web normal NATIVE es false y este archivo no hace nada. ===== */
-window.APP_VERSION = '1.4.7';
+window.APP_VERSION = '1.4.8';
 const NATIVE = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
 if (NATIVE) {
   const P = Capacitor.Plugins; const LN = P.LocalNotifications;
@@ -43,6 +43,23 @@ if (NATIVE) {
       return doSet();
     } catch (e) { if (!window.__wErr) { window.__wErr = 1; toast('Widget: ' + e.message); } return Promise.resolve(); }
   }
+  /* si se abrió desde el widget: ir directo al día de hoy (no a la semana) */
+  let launchTry = 0;
+  function checkLaunch() {
+    const WB = getWB(); if (!WB || !WB.getLaunch) return;
+    WB.getLaunch().then(r => {
+      if (!r || !r.day) return;
+      const go = () => {
+        if (!$('#lock').hidden || !$('#modal').hidden) { if (++launchTry < 40) setTimeout(go, 500); return; }
+        launchTry = 0; document.querySelectorAll('#pop').forEach(p => p.hidden = true);
+        if (!$('#pg').hidden) closePage(); if (typeof ed !== 'undefined' && ed) closeEditor();
+        view = todayStr(); renderWeek(); openEditor(todayStr());
+      }; go();
+    }).catch(() => {});
+  }
+  setTimeout(checkLaunch, 500); setTimeout(checkLaunch, 1800);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(checkLaunch, 250); });
+  try { Capacitor.Plugins.App.addListener('resume', () => setTimeout(checkLaunch, 250)); } catch (e) {}
   window.nativePushWidget = pushWidget; setTimeout(pushWidget, 800);
   document.addEventListener('visibilitychange', pushWidget);
   window.nativeSoonResched = () => nativeSoon();

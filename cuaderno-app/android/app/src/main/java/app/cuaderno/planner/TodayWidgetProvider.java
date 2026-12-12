@@ -101,6 +101,7 @@ public class TodayWidgetProvider extends AppWidgetProvider {
         else empty = "Nada para hoy 🎉";
         Intent open = new Intent(ctx, MainActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        open.putExtra("open_day", true);
         PendingIntent pi = PendingIntent.getActivity(ctx, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Intent tg = new Intent(ctx, TodayWidgetProvider.class);
         tg.setAction(ACTION_TOGGLE);

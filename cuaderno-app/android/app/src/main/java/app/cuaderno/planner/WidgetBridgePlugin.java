@@ -34,4 +34,15 @@ public class WidgetBridgePlugin extends Plugin {
         r.put("actions", a);
         call.resolve(r);
     }
+
+    /** ¿Se abrió la app desde el widget? (y limpia la marca). */
+    @PluginMethod
+    public void getLaunch(PluginCall call) {
+        android.content.SharedPreferences sp = getContext().getSharedPreferences(TodayWidgetProvider.PREFS, Context.MODE_PRIVATE);
+        boolean d = sp.getBoolean("launch_day", false);
+        if (d) sp.edit().putBoolean("launch_day", false).apply();
+        JSObject r = new JSObject();
+        r.put("day", d);
+        call.resolve(r);
+    }
 }
