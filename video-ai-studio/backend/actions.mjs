@@ -91,3 +91,39 @@ export function normalizeContent(raw) {
     description: String(raw?.description ?? '').trim().slice(0, 400), hashtags: list(raw?.hashtags, 12, 40).map((h) => h.replace(/^#+/, '').replace(/\s+/g, '')),
   };
 }
+
+// ---------- Reels: la IA elige tramos por lo que se dice (recibe solo el texto de los subtítulos) ----------
+export const MAX_REELS = 8;
+export const REELS_PROMPT = (cues, count, reelSec, lang) => `Eres editor de reels (TikTok, Reels, Shorts) en ${lang}. Abajo está la transcripción de un video, una línea por subtítulo con formato "índice [segundo de inicio] texto".
+Elige ${count} momentos para reels de unos ${reelSec} segundos cada uno. Cada reel es un tramo CONTINUO que empieza en un subtítulo (startIndex) y termina en otro (endIndex), sin cortar frases a la mitad.
+Criterios: empieza con una frase que enganche en los primeros 3 segundos (pregunta, afirmación fuerte, dato o problema), que se entienda sin ver el resto del video, que tenga una idea completa y un cierre natural, y con valor real para el espectador. Los reels no deben solaparse y deben ser distintos entre sí. Ordénalos del mejor al peor.
+Para cada uno da: startIndex, endIndex, title (máx 60 caracteres, describe de qué trata, sin exagerar) y reason (una frase de por qué funciona).
+Reglas estrictas: usa SOLO índices que existan en la transcripción; NO inventes contenido, datos ni promesas que no estén en el texto; si no hay ${count} momentos buenos, devuelve menos.
+Transcripción:
+${cues.map((c, i) => `${i} [${Math.round(c.start / 1000)}] ${String(c.text).slice(0, 240)}`).join('\n')}`;
+
+export const REELS_SCHEMA = {
+  type: 'OBJECT',
+  properties: { reels: { type: 'ARRAY', items: { type: 'OBJECT', properties: { startIndex: { type: 'INTEGER' }, endIndex: { type: 'INTEGER' }, title: { type: 'STRING' }, reason: { type: 'STRING' } }, required: ['startIndex', 'endIndex', 'title', 'reason'] } } },
+  required: ['reels'],
+};
+
+/** No se confía en el modelo: índices acotados, duración llevada a ~reelSec, sin solapes. cues: [{start,end,text}] en ms. */
+export function normalizeReels(raw, cues, count, reelSec) {
+  const n = cues.length; const want = Math.min(Math.max(1, Number(count) || 1), MAX_REELS);
+  const target = reelSec * 1000; const max = target * 1.5; const min = target * 0.5;
+  const out = [];
+  for (const r of Array.isArray(raw?.reels) ? raw.reels : []) {
+    if (out.length >= want) break;
+    let a = Math.trunc(Number(r?.startIndex)), b = Math.trunc(Number(r?.endIndex));
+    if (!Number.isFinite(a) || !Number.isFinite(b) || a < 0 || b < 0 || a >= n) continue;
+    b = Math.min(Math.max(a, b), n - 1);
+    while (b > a && cues[b].end - cues[a].start > max) b--;
+    while (b < n - 1 && cues[b].end - cues[a].start < min && cues[b + 1].end - cues[a].start <= max) b++;
+    const startMs = cues[a].start, endMs = cues[b].end;
+    if (endMs - startMs < min || endMs - startMs > max * 1.0001) continue;
+    if (out.some((o) => startMs < o.endMs && endMs > o.startMs)) continue;
+    out.push({ startMs, endMs, title: String(r?.title ?? '').trim().slice(0, 80) || `Reel ${out.length + 1}`, reason: String(r?.reason ?? '').trim().slice(0, 200) });
+  }
+  return out;
+}

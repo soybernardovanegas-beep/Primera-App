@@ -32,3 +32,10 @@ Sin `ACCESS_CODES`, `APP_TOKEN` funciona como un único usuario sin límites. Va
 
 ## CORS (editor web)
 Sin configuración, el navegador no puede llamar al servicio. Para el editor web define `ALLOWED_ORIGINS` con las direcciones permitidas, separadas por comas (`https://mi-editor.onrender.com`). Solo esos sitios reciben las cabeceras CORS.
+
+
+## Reels con IA (`POST /reels`)
+
+Recibe `{cues:[{start,end,text}], count, reelSec, lang}` (solo el TEXTO de los subtítulos, en ms) y devuelve `{reels:[{startMs,endMs,title,reason}]}`.
+La IA elige por índice de subtítulo y el servidor valida: índices existentes, duración llevada a ~`reelSec` (entre 0,5x y 1,5x), sin solapes y como máximo 8.
+Gasta del límite diario del **asistente**. No envía audio ni video.

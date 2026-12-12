@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizePlan, normalizeContent, MAX_ACTIONS } from './actions.mjs';
+import { normalizePlan, normalizeContent, normalizeReels, MAX_ACTIONS } from './actions.mjs';
 
 test('limita rangos y rellena valores por defecto', () => {
   const p = normalizePlan({ actions: [{ type: 'set_speed', speed: 99 }, { type: 'remove_silences', sensitivity: 5, minSilenceMs: 10 }, { type: 'trim_to_duration', seconds: 'x' }], unsupported: [] });
@@ -27,4 +27,25 @@ test('máximo de acciones y entradas raras', () => {
 test('contenido: limpia hashtags y recorta', () => {
   const c = normalizeContent({ hooks: ['a', '', null], hashtags: ['#Taladro', 'corte de lamina', '##x'], script: 5 });
   assert.deepEqual(c.hooks, ['a']); assert.deepEqual(c.hashtags, ['Taladro', 'cortedelamina', 'x']); assert.equal(c.script, '5');
+});
+
+const cues = Array.from({ length: 40 }, (_, i) => ({ start: i * 3000, end: i * 3000 + 2800, text: 'frase ' + i })); // 120 s
+test('reels: ajusta a ~reelSec, descarta índices inválidos y solapes', () => {
+  const r = normalizeReels({ reels: [
+    { startIndex: 2, endIndex: 3, title: 'corto', reason: 'x' },            // 5,8 s -> se alarga hacia 30 s
+    { startIndex: 5, endIndex: 9, title: 'solapa', reason: 'y' },           // solapa con el primero (6000..) tras alargar
+    { startIndex: 999, endIndex: 1000, title: 'inventado', reason: 'z' },   // índice inexistente
+    { startIndex: 20, endIndex: 39, title: 'largo', reason: 'w' },          // 56 s -> se recorta a <=45 s
+    { startIndex: 'a', endIndex: 2 },
+  ] }, cues, 3, 30);
+  assert.equal(r.length, 2);
+  assert.equal(r[0].title, 'corto');
+  for (const x of r) { const d = x.endMs - x.startMs; assert.ok(d >= 15000 && d <= 45000, String(d)); }
+  assert.ok(r[1].startMs >= r[0].endMs);
+  assert.equal(r[1].title, 'largo');
+});
+test('reels: respeta el máximo pedido y no revienta con basura', () => {
+  assert.deepEqual(normalizeReels(null, cues, 3, 30), []);
+  const many = { reels: [0, 12, 24, 30].map((i) => ({ startIndex: i, endIndex: i + 9, title: 't' + i, reason: '' })) };
+  assert.equal(normalizeReels(many, cues, 2, 30).length, 2);
 });

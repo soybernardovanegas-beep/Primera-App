@@ -64,6 +64,13 @@ class TranscriptionClient(
         AssistantParser.parse(postJson("/assistant", JSONObject().put("instruction", instruction).put("context",
             JSONObject().put("durationMs", durationMs).put("clipCount", clipCount).put("hasSubtitles", hasSubtitles))))
 
+    /** La IA elige los mejores reels por lo que se dice. Solo viaja el TEXTO de los subtítulos (no audio ni video). */
+    fun reels(cues: List<SubtitleCue>, count: Int, reelSec: Int, durationMs: Long, lang: String = "es"): List<ReelPick> {
+        val arr = org.json.JSONArray()
+        cues.forEach { arr.put(JSONObject().put("start", it.startMs).put("end", it.endMs).put("text", it.text)) }
+        return ReelParser.parse(postJson("/reels", JSONObject().put("cues", arr).put("count", count).put("reelSec", reelSec).put("lang", lang)), durationMs, count)
+    }
+
     fun generate(idea: String, lang: String = "es"): GeneratedContent =
         ContentParser.parse(postJson("/generate", JSONObject().put("idea", idea).put("lang", lang)))
 

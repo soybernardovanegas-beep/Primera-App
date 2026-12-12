@@ -375,7 +375,9 @@ private fun AutoPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean
             listOf(2, 3, 5).forEach { v -> FilterChip(selected = reelCount == v, onClick = { reelCount = v }, label = { Text("$v reels") }) }
             listOf(15, 30, 45, 60).forEach { v -> FilterChip(selected = reelSec == v, onClick = { reelSec = v }, label = { Text("de $v s") }) }
         }
-        Button(onClick = { vm.analyzeReels(reelCount, reelSec) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Crear reels") }
+        Button(onClick = { vm.analyzeReelsAi(reelCount, reelSec) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Crear reels con IA") }
+        Text("La IA lee el texto de los subtítulos (hay que generarlos antes) y elige tramos con gancho e idea completa. Solo se envía el texto a tu servicio, no el video ni el audio.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        OutlinedButton(onClick = { vm.analyzeReels(reelCount, reelSec) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Crear reels sin IA (movimiento y volumen)") }
         Button(onClick = { vm.analyzeAutoColor() }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Mejorar color automáticamente") }
         if (plan != null) {
             val bring = remember { BringIntoViewRequester() }

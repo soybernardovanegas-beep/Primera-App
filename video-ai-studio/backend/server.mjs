@@ -4,7 +4,7 @@
 import http from 'node:http';
 import { createAccess, loadConfig } from './access.mjs';
 import { normalizeCues, PROMPT } from './cues.mjs';
-import { normalizePlan, normalizeContent, ASSISTANT_PROMPT, ASSISTANT_SCHEMA, GENERATE_PROMPT, GENERATE_SCHEMA } from './actions.mjs';
+import { normalizePlan, normalizeContent, REELS_PROMPT, REELS_SCHEMA, normalizeReels, ASSISTANT_PROMPT, ASSISTANT_SCHEMA, GENERATE_PROMPT, GENERATE_SCHEMA } from './actions.mjs';
 
 const PORT = process.env.PORT || 8787;
 const KEY = process.env.GEMINI_API_KEY;
@@ -76,8 +76,8 @@ http.createServer(async (req, res) => {
       const u = access.peek(req.headers['x-app-token']);
       return u ? send(200, u) : send(401, { error: 'no autorizado' });
     }
-    if (req.method !== 'POST' || !['/transcribe', '/assistant', '/generate'].includes(url.pathname)) return send(404, { error: 'no encontrado' });
-    const kind = url.pathname.slice(1);
+    if (req.method !== 'POST' || !['/transcribe', '/assistant', '/generate', '/reels'].includes(url.pathname)) return send(404, { error: 'no encontrado' });
+    const kind = url.pathname === '/reels' ? 'assistant' : url.pathname.slice(1); // los reels gastan del límite del asistente
     const code = req.headers['x-app-token'];
     const gate = access.check(code, kind);
     if (!gate.ok) return send(gate.status, { error: gate.error });
@@ -89,6 +89,16 @@ http.createServer(async (req, res) => {
       const plan = normalizePlan(await gemini(ASSISTANT_PROMPT(instruction, context), ASSISTANT_SCHEMA));
       console.log(`assistant -> ${plan.actions.length} acciones, ${plan.unsupported.length} no soportadas`);
       return send(200, { ...plan, model: TEXT_MODEL });
+    }
+    if (url.pathname === '/reels') {
+      const { cues, count, reelSec, lang } = await readJson(req);
+      const list = (Array.isArray(cues) ? cues : []).slice(0, 4000).map((c) => ({ start: Number(c?.start), end: Number(c?.end), text: String(c?.text ?? '') }))
+        .filter((c) => Number.isFinite(c.start) && Number.isFinite(c.end) && c.end > c.start && c.text.trim());
+      if (list.length < 3) return send(400, { error: 'Faltan subtítulos: genera los subtítulos primero.' });
+      const sec = Math.min(Math.max(Number(reelSec) || 30, 10), 90);
+      const reels = normalizeReels(await gemini(REELS_PROMPT(list, count, sec, LANGS[lang] || LANGS.es), REELS_SCHEMA), list, count, sec);
+      console.log(`reels -> ${reels.length} de ${list.length} cues`);
+      return send(200, { reels, model: TEXT_MODEL });
     }
     if (url.pathname === '/generate') {
       const { idea, lang } = await readJson(req);

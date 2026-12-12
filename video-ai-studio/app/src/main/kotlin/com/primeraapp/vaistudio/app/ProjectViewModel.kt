@@ -82,10 +82,14 @@ sealed interface AutoPlan {
             moments.take(12).joinToString(", ") { it.formatDuration() } + if (moments.size > 12) "…" else "."
         override val isEmpty get() = moments.isEmpty()
     }
-    data class Reels(override val forTimeline: Timeline, val windows: List<LongRange>, val reelSec: Int) : AutoPlan {
-        override val summary get() = "Crearía ${windows.size} reel(s) de ~$reelSec s como proyectos nuevos (el video actual no cambia): " +
-            windows.mapIndexed { i, r -> "${i + 1}) ${r.first.formatDuration()}–${(r.last + 1).formatDuration()}" }.joinToString("  ") +
-            ". Cada uno lleva los subtítulos de su tramo. No incluye música ni voz en off."
+    data class Reels(override val forTimeline: Timeline, val windows: List<LongRange>, val reelSec: Int,
+                     val titles: List<String> = emptyList(), val reasons: List<String> = emptyList()) : AutoPlan {
+        override val summary get() = "Crearía ${windows.size} reel(s) de ~$reelSec s como proyectos nuevos (el video actual no cambia):\n" +
+            windows.mapIndexed { i, r ->
+                "${i + 1}) ${r.first.formatDuration()}–${(r.last + 1).formatDuration()}" + titles.getOrNull(i)?.let { " · $it" }.orEmpty() +
+                    reasons.getOrNull(i)?.takeIf { it.isNotBlank() }?.let { "\n   $it" }.orEmpty()
+            }.joinToString("\n") +
+            "\nCada uno lleva los subtítulos de su tramo. No incluye música ni voz en off."
         override val isEmpty get() = windows.isEmpty()
     }
     data class Color(override val forTimeline: Timeline, val byClip: Map<String, com.primeraapp.vaistudio.core.ColorAdjust>) : AutoPlan {
@@ -935,14 +939,28 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         AutoPlan.Reels(t, raw.map { AutoEdit.snapToCues(it, t.subtitles, t.totalMs) }, reelSec)
     }
 
+    /** Reels elegidos por IA a partir del texto de los subtítulos (hay que generarlos antes). Solo se envía texto. */
+    fun analyzeReelsAi(count: Int, reelSec: Int) {
+        if (!requireClips()) return
+        val t = _state.value.timeline
+        if (t.subtitles.size < 3) { showMessage("Primero genera los subtítulos (panel Subtítulos): la IA elige por lo que se dice."); return }
+        runTask {
+            val cl = client()
+            _state.update { it.copy(busy = Busy("La IA está eligiendo los reels…"), autoPlan = null) }
+            val picks = withContext(Dispatchers.IO) { cl.reels(t.subtitles, count, reelSec, t.totalMs) }
+            _state.update { it.copy(autoPlan = AutoPlan.Reels(t, picks.map { p -> p.startMs..(p.endMs - 1) }, reelSec, picks.map { p -> p.title }, picks.map { p -> p.reason })) }
+        }
+    }
+
     private fun createReelProjects(plan: AutoPlan.Reels) {
         val base = _state.value.projectName.ifBlank { "Video" }
         val preset = _state.value.preset.label
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 plan.windows.forEachIndexed { i, r ->
-                    val id = store.create("Reel ${i + 1} – $base")
-                    store.save(id, "Reel ${i + 1} – $base", TimelineOps.reel(plan.forTimeline, r.first, r.last + 1), preset)
+                    val name = "Reel ${i + 1} – " + (plan.titles.getOrNull(i)?.takeIf { it.isNotBlank() } ?: base)
+                    val id = store.create(name)
+                    store.save(id, name, TimelineOps.reel(plan.forTimeline, r.first, r.last + 1), preset)
                 }
             }
             refreshProjects()
