@@ -357,7 +357,25 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             val out = outFile("video_${System.currentTimeMillis()}.mp4")
             val ex = TimelineExporter(app).also { exporter = it }
             val duck = if (s.timeline.duckMusic && s.timeline.tracks.any { it.kind == TrackKind.MUSIC }) duckEnvelope(s.timeline) else null
-            val f = runExporter(ex, "Exportando video…") { cb -> ex.exportVideo(s.timeline, s.preset, out, cb, duck) }
+            // Si el procesamiento de imagen falla, se reintenta con menos adornos (y se avisa qué se quitó).
+            var lite = 0
+            var f: File
+            while (true) {
+                try {
+                    f = runExporter(ex, if (lite == 0) "Exportando video…" else "Reintentando en modo simple…") { cb -> ex.exportVideo(s.timeline, s.preset, out, cb, duck, lite) }
+                    break
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    if (e.message?.contains("FRAME_PROCESSING") != true || lite >= 3) throw e
+                    CrashLog.append(app, "Exportación falló (nivel $lite): ${e.message}")
+                    lite++
+                }
+            }
+            if (lite > 0) _state.update { it.copy(message = when (lite) {
+                1 -> "La exportación falló con el estilo completo de subtítulos, así que exporté con subtítulos simples (rectángulo, sin sombra)."
+                2 -> "Exporté SIN subtítulos ni textos en pantalla: el teléfono falló al dibujarlos."
+                else -> "Exporté en modo básico: sin subtítulos, color, zoom, giro ni estabilización. El teléfono falló al procesar esos efectos."
+            }) }
             // Verificación: la duración real del archivo contra la de la línea de tiempo (un video "cortado" se avisa con números)
             val real = withContext(Dispatchers.IO) {
                 try {

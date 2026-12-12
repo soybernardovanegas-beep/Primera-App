@@ -23,6 +23,14 @@ object CrashLog {
         }
     }
 
+    /** Anota un evento (por ejemplo una exportación fallida) sin que la app se haya cerrado. */
+    fun append(c: Context, text: String) {
+        runCatching {
+            val f = file(c)
+            f.writeText(CrashReport.append(if (f.exists()) f.readText() else "", "=== ${Instant.now()} · ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}) ===\n$text\n\n"))
+        }
+    }
+
     fun read(c: Context): String = file(c).takeIf { it.exists() }?.readText().orEmpty()
     fun clear(c: Context) { file(c).delete() }
 }

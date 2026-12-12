@@ -76,14 +76,18 @@ class TimelineExporter(private val context: Context) {
     }
 
     /** MP4 H.264 + AAC. Si hay audio de reemplazo, se usa en lugar del original de los clips. */
+    /**
+     * [lite]: modo de rescate tras un fallo de procesamiento de imagen. 0 = todo; 1 = subtítulos simples (sin fondo redondeado, sombra ni centrado);
+     * 2 = sin subtítulos ni textos; 3 = además sin efectos de color, zoom, giro ni estabilización.
+     */
     /** [duck]: ganancia de la música por ventana de 20 ms (ver `Ducking`), o null para no bajarla. */
-    fun exportVideo(timeline: Timeline, preset: ExportPreset, output: File, cb: Callback, duck: FloatArray? = null) {
+    fun exportVideo(timeline: Timeline, preset: ExportPreset, output: File, cb: Callback, duck: FloatArray? = null, lite: Int = 0) {
         require(Looper.myLooper() == Looper.getMainLooper()) { "Llamar desde el hilo principal" }
         if (timeline.clips.isEmpty()) return cb.onError("No hay clips para exportar.")
         output.delete()
 
         val override = timeline.audioOverride
-        val items = timeline.clips.map { videoItem(it, preset, removeAudio = override != null) }
+        val items = timeline.clips.map { videoItem(it, preset, removeAudio = override != null, lite = lite) }
         val sequences = mutableListOf(EditedMediaItemSequence.Builder(items).build())
         if (override != null) {
             val clip = MediaItem.ClippingConfiguration.Builder().setEndPositionMs(
@@ -109,12 +113,12 @@ class TimelineExporter(private val context: Context) {
             sequences += sb.addItem(item).build()
         }
         val compBuilder = Composition.Builder(sequences).experimentalSetForceAudioTrack(true)
-        if (timeline.texts.isNotEmpty() || timeline.subtitles.isNotEmpty()) {
+        if (lite < 2 && (timeline.texts.isNotEmpty() || timeline.subtitles.isNotEmpty())) {
             val scale = preset.width / 1080f
             val overlays = mutableListOf<androidx.media3.effect.TextureOverlay>()
             timeline.texts.forEach { overlays += TimedText(it, scale) }
             // todos los subtítulos van en UN solo overlay (uno por frase cargaría la GPU en cada frame)
-            if (timeline.subtitles.isNotEmpty()) overlays += SubtitleOverlay(timeline.subtitles, timeline.subtitleStyle, scale)
+            if (timeline.subtitles.isNotEmpty()) overlays += SubtitleOverlay(timeline.subtitles, timeline.subtitleStyle, scale, simple = lite >= 1)
             compBuilder.setEffects(Effects(emptyList(), listOf(OverlayEffect(overlays))))
         }
         val composition = compBuilder.build()
@@ -173,7 +177,7 @@ class TimelineExporter(private val context: Context) {
             "Este teléfono no pudo codificar con esa calidad. Prueba 720p."
         ExportException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ->
             "Uno de los videos tiene un formato que este teléfono no puede leer."
-        else -> "Falló la exportación (${e.errorCodeName})."
+        else -> "Falló la exportación (${e.errorCodeName})" + (generateSequence<Throwable>(e) { it.cause }.mapNotNull { it.message }.distinct().drop(1).firstOrNull()?.let { ": ${it.take(160)}" } ?: "") + "."
     }
 
     private fun mediaItem(c: TimelineClip) = MediaItem.Builder()
@@ -183,8 +187,13 @@ class TimelineExporter(private val context: Context) {
                 .setStartPositionMs(c.startMs).setEndPositionMs(c.endMs).build()
         ).build()
 
-    private fun videoItem(c: TimelineClip, p: ExportPreset, removeAudio: Boolean): EditedMediaItem {
+    private fun videoItem(c: TimelineClip, p: ExportPreset, removeAudio: Boolean, lite: Int = 0): EditedMediaItem {
         val video = mutableListOf<Effect>()
+        if (lite >= 3) {
+            if (c.speed != 1f) video += SpeedChangeEffect(c.speed)
+            video += Presentation.createForWidthAndHeight(p.width, p.height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
+            return EditedMediaItem.Builder(mediaItem(c)).setRemoveAudio(removeAudio || c.muted).setEffects(Effects(audioEffects(c), video)).build()
+        }
         video += ColorEffects.of(c.color)
         if (c.speed != 1f) video += SpeedChangeEffect(c.speed)
         video += ColorEffects.stabilize(c)
@@ -276,7 +285,7 @@ internal class ShadowStyle(private val r: Float) : android.text.style.CharacterS
 }
 
 internal class SubtitleOverlay(
-    cues: List<SubtitleCue>, private val style: SubtitleStyle, scale: Float,
+    cues: List<SubtitleCue>, private val style: SubtitleStyle, scale: Float, private val simple: Boolean = false,
 ) : GlTextOverlay() {
     private val sorted = cues.sortedBy { it.startMs }
     private val texts = sorted.map { build(it.text, style, scale) }
@@ -287,6 +296,10 @@ internal class SubtitleOverlay(
         s.setSpan(AbsoluteSizeSpan((st.sizePx * scale).toInt().coerceAtLeast(12)), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         s.setSpan(ForegroundColorSpan(st.textColor.toInt()), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         val px = (st.sizePx * scale).toInt().coerceAtLeast(12)
+        if (simple) { // modo de rescate: solo color, tamaño y fondo rectangular
+            if (Color.alpha(st.bgColor.toInt()) > 0 && st.shape != com.primeraapp.vaistudio.core.SubtitleShape.NONE) s.setSpan(BackgroundColorSpan(st.bgColor.toInt()), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            return s
+        }
         val f = com.primeraapp.vaistudio.core.SubtitleFonts.of(st.font)
         val tf = android.graphics.Typeface.create(f.family, if (f.bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         s.setSpan(android.text.style.TypefaceSpan(tf), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
