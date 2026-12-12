@@ -7,6 +7,8 @@
          RECORD_AUDIO se pide solo al grabar voz en off. CAMERA se añadirá cuando se grabe video. -->
     <application
         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="Video AI Studio"
         android:theme="@style/Theme.Vai">
         <activity android:name=".MainActivity" android:exported="true">
