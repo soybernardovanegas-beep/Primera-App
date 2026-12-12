@@ -1,0 +1,69 @@
+package com.primeraapp.vaistudio.projects
+
+import com.primeraapp.vaistudio.core.*
+import java.io.File
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+
+class ProjectStoreTest {
+    private lateinit var dir: File
+    private var now = 1000L
+    private lateinit var store: ProjectStore
+
+    @Before fun setUp() {
+        dir = File.createTempFile("proj", "").also { it.delete(); it.mkdirs() }
+        store = ProjectStore(dir) { now++ }
+    }
+
+    private fun sample(): Timeline {
+        val c = TimelineClip(id = "c1", assetId = "a", uri = "content://v/1", name = "uno.mp4",
+            sourceDurationMs = 10_000, startMs = 1_000, endMs = 8_000, speed = 1.5f, volume = 0.8f, muted = true)
+        var t = Timeline(listOf(c, c.copy(id = "c2", muted = false)))
+        t = TimelineOps.setAudioOverride(t, AudioOverride("file:///limpio.wav", "Audio limpio", 9_000, 1.2f))
+        t = TimelineOps.addTrack(t, AudioTrack("t1", TrackKind.MUSIC, "file:///m.m4a", "música", 30_000, 500, 0.4f))
+        t = TimelineOps.addText(t, TextOverlay("x1", "Hola \"mundo\"\nlínea 2", 1000, 3000, 72, 0.3f, 0xFF000000, 0xFFFFD400))
+        return t
+    }
+
+    @Test fun roundTripKeepsEverything() {
+        val t = sample()
+        store.save("p1", "Mi video", t, "Vertical1080")
+        val l = store.load("p1")!!
+        assertEquals(t, l.timeline)
+        assertEquals("Vertical1080", l.presetKey)
+        assertEquals(2, l.meta.clipCount)
+    }
+
+    @Test fun listIsNewestFirstAndIgnoresCorruptFiles() {
+        store.save("a", "A", Timeline(), null)
+        store.save("b", "B", Timeline(), null)
+        File(dir, "roto.json").writeText("{no es json")
+        assertEquals(listOf("b", "a"), store.list().map { it.id })
+    }
+
+    @Test fun renameDuplicateDelete() {
+        store.save("a", "A", sample(), null)
+        store.rename("a", "Nuevo")
+        assertEquals("Nuevo", store.load("a")!!.meta.name)
+        val copy = store.duplicate("a")!!
+        assertNotEquals("a", copy)
+        assertEquals(sample(), store.load(copy)!!.timeline)
+        assertTrue(store.load(copy)!!.meta.name.endsWith("(copia)"))
+        store.delete("a")
+        assertNull(store.load("a"))
+        assertEquals(1, store.list().size)
+    }
+
+    @Test fun createAndMissing() {
+        val id = store.create("Vacío")
+        assertEquals(0, store.load(id)!!.meta.clipCount)
+        assertNull(store.load("no-existe"))
+        assertNull(store.duplicate("no-existe"))
+    }
+
+    @Test fun noTempFileLeftBehind() {
+        store.save("a", "A", Timeline(), null)
+        assertTrue(dir.listFiles()!!.none { it.name.endsWith(".tmp") })
+    }
+}

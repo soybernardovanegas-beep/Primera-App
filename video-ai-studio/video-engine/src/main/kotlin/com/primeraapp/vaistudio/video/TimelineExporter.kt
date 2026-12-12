@@ -3,6 +3,12 @@ package com.primeraapp.vaistudio.video
 import android.content.Context
 import android.os.Looper
 import androidx.core.net.toUri
+import android.graphics.Color
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.AbsoluteSizeSpan
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -10,7 +16,10 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.audio.SonicAudioProcessor
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.TextOverlay as GlTextOverlay
 import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
@@ -23,6 +32,7 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import com.primeraapp.vaistudio.core.Timeline
+import com.primeraapp.vaistudio.core.TextOverlay
 import com.primeraapp.vaistudio.core.TimelineClip
 import java.io.File
 
@@ -82,7 +92,24 @@ class TimelineExporter(private val context: Context) {
                 .build()
             sequences += EditedMediaItemSequence.Builder(listOf(audio)).build()
         }
-        val composition = Composition.Builder(sequences).experimentalSetForceAudioTrack(true).build()
+        // pistas extra: música y voz en off, cada una empieza en su startMs
+        for (t in timeline.tracks) {
+            val room = timeline.totalMs - t.startMs
+            if (room <= 0) continue
+            val clip = MediaItem.ClippingConfiguration.Builder().setEndPositionMs(minOf(t.durationMs, room)).build()
+            val mi = MediaItem.Builder().setUri(t.uri.toUri()).setClippingConfiguration(clip).build()
+            val item = EditedMediaItem.Builder(mi).setRemoveVideo(true)
+                .setEffects(Effects(listOfNotNull(gain(t.volume)), emptyList())).build()
+            val sb = EditedMediaItemSequence.Builder()
+            if (t.startMs > 0) sb.addGap(t.startMs * 1000)
+            sequences += sb.addItem(item).build()
+        }
+        val compBuilder = Composition.Builder(sequences).experimentalSetForceAudioTrack(true)
+        if (timeline.texts.isNotEmpty()) {
+            val scale = preset.width / 1080f
+            compBuilder.setEffects(Effects(emptyList(), listOf(OverlayEffect(timeline.texts.map { TimedText(it, scale) }))))
+        }
+        val composition = compBuilder.build()
 
         val encoder = DefaultEncoderFactory.Builder(context)
             .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(preset.videoBitrate).build())
@@ -169,6 +196,46 @@ class TimelineExporter(private val context: Context) {
         if (volume == 1f) return null
         return ChannelMixingAudioProcessor().apply {
             for (ch in 1..2) putChannelMixingMatrix(ChannelMixingMatrix.create(ch, ch).scaleBy(volume))
+        }
+    }
+
+}
+
+/** Texto visible solo entre startMs y endMs (fuera de ese rango se dibuja transparente). */
+internal class TimedText(private val o: TextOverlay, private val scale: Float) : GlTextOverlay() {
+    private val spannable: SpannableString = build()
+
+    private fun build(): SpannableString {
+        val s = SpannableString(wrap(o.text))
+        val len = s.length
+        s.setSpan(AbsoluteSizeSpan((o.sizePx * scale).toInt().coerceAtLeast(12)), 0, len, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        s.setSpan(ForegroundColorSpan(o.textColor.toInt()), 0, len, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (Color.alpha(o.bgColor.toInt()) > 0) s.setSpan(BackgroundColorSpan(o.bgColor.toInt()), 0, len, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return s
+    }
+
+    override fun getText(presentationTimeUs: Long): SpannableString = spannable
+
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+        val ms = presentationTimeUs / 1000
+        val visible = ms in o.startMs..o.endMs
+        return OverlaySettings.Builder()
+            .setAlphaScale(if (visible) 1f else 0f)
+            .setBackgroundFrameAnchor(0f, 1f - 2f * o.yFraction) // y: 1 = arriba, -1 = abajo
+            .build()
+    }
+
+    companion object {
+        /** Parte las líneas largas (el overlay no hace salto de línea solo). */
+        fun wrap(text: String, max: Int = 22): String = text.split('\n').joinToString("\n") { raw ->
+            val lines = mutableListOf<String>(); var line = ""
+            for (w in raw.split(Regex("\\s+")).filter { it.isNotEmpty() }) {
+                if (line.isEmpty()) line = w
+                else if (line.length + 1 + w.length <= max) line += " $w"
+                else { lines += line; line = w }
+            }
+            if (line.isNotEmpty()) lines += line
+            lines.joinToString("\n")
         }
     }
 }

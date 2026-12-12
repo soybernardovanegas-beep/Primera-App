@@ -1,5 +1,6 @@
 package com.primeraapp.vaistudio.app.ui
 
+import android.Manifest
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -7,10 +8,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -34,7 +38,9 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -55,6 +61,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -66,6 +73,9 @@ import androidx.compose.ui.unit.sp
 import com.primeraapp.vaistudio.app.EditorState
 import com.primeraapp.vaistudio.app.Files
 import com.primeraapp.vaistudio.app.ProjectViewModel
+import com.primeraapp.vaistudio.core.AudioTrack
+import com.primeraapp.vaistudio.core.TextOverlay
+import com.primeraapp.vaistudio.core.TrackKind
 import com.primeraapp.vaistudio.core.formatDuration
 import com.primeraapp.vaistudio.design.VaiColors
 import com.primeraapp.vaistudio.video.ExportPreset
@@ -85,6 +95,28 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
             } ?: "audio"
             vm.useExternalAudio(uri, name)
         }
+    }
+
+    val pickMusic = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            val name = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (c.moveToFirst() && i >= 0) c.getString(i) else null
+            } ?: "música"
+            vm.addMusic(uri, name)
+        }
+    }
+    val startRecording = {
+        if (vm.startVoice() && !playing) control.toggle()
+    }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startRecording() else vm.showMessage("Sin permiso de micrófono no puedo grabar la voz.")
+    }
+    val onRecordClick = {
+        if (state.recording) { vm.stopVoice(); if (playing) control.toggle() }
+        else if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
+            == android.content.pm.PackageManager.PERMISSION_GRANTED) startRecording()
+        else micPermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -107,13 +139,27 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
             }
         }
 
-        // ---- Vista previa ----
-        Box(
-            Modifier.fillMaxWidth().height(300.dp).background(Color.Black, RoundedCornerShape(24.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (state.timeline.clips.isEmpty()) Text("Importa un video para previsualizarlo", color = VaiColors.TextSecondary)
-            else PreviewPlayer(state, vm, control) { playing = it }
+        // ---- Vista previa (con la proporción del formato de exportación) ----
+        val ratio = state.preset.width.toFloat() / state.preset.height
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val shape = if (ratio < 1f) Modifier.height(320.dp).aspectRatio(ratio) else Modifier.fillMaxWidth().aspectRatio(ratio)
+            BoxWithConstraints(shape.clip(RoundedCornerShape(20.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
+                if (state.timeline.clips.isEmpty()) Text("Importa un video para previsualizarlo", color = VaiColors.TextSecondary)
+                else {
+                    PreviewPlayer(state, vm, control) { playing = it }
+                    state.timeline.texts.filter { state.playheadMs in it.startMs..it.endMs }.forEach { o ->
+                        val sizeSp = o.sizePx * maxWidth.value / 1080f
+                        val lines = maxOf(1, (o.text.length + 21) / 22)
+                        Text(
+                            o.text, fontSize = sizeSp.sp, lineHeight = (sizeSp * 1.2f).sp,
+                            color = Color(o.textColor.toInt()), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.align(Alignment.TopCenter)
+                                .offset(y = maxHeight * o.yFraction - (sizeSp * 1.2f * lines / 2).dp)
+                                .background(Color(o.bgColor.toInt())).padding(horizontal = 6.dp),
+                        )
+                    }
+                }
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IconButton(onClick = { control.toggle() }, enabled = state.timeline.clips.isNotEmpty()) {
@@ -144,6 +190,8 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
         OutlinedButton(onClick = pickVideo, shape = RoundedCornerShape(16.dp)) { Text("Agregar videos") }
 
         state.selected?.let { ClipPanel(it, vm) }
+        TextPanel(state, vm)
+        TracksPanel(state, vm, onPickMusic = { pickMusic.launch(arrayOf("audio/*")) }, onRecord = onRecordClick)
         AudioPanel(state, vm) { pickAudio.launch(arrayOf("audio/*")) }
         ExportPanel(state, vm)
     }
@@ -296,5 +344,112 @@ private fun ResultActions(r: com.primeraapp.vaistudio.app.ResultFile) {
             }) { Text("Compartir") }
         }
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary) }
+    }
+}
+
+private val textStyles = listOf(
+    Triple("Amarillo", 0xFF000000L, 0xFFFFD400L),
+    Triple("Rojo", 0xFFFFFFFFL, 0xFFE53935L),
+    Triple("Negro", 0xFFFFFFFFL, 0xFF000000L),
+    Triple("Blanco", 0xFF000000L, 0xFFFFFFFFL),
+)
+
+@Composable
+private fun TextPanel(state: EditorState, vm: ProjectViewModel) {
+    var editing by remember { mutableStateOf<TextOverlay?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    Panel("Texto en pantalla") {
+        Text("Máx. ~6 palabras por texto; se mantiene dentro de la zona segura de Reels/TikTok.",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        state.timeline.texts.forEach { o ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).clickable { editing = o }) {
+                    Text(o.text.replace("\n", " "), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${o.startMs.formatDuration()} → ${o.endMs.formatDuration()}", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+                }
+                IconButton(onClick = { vm.removeText(o.id) }) { Icon(Icons.Filled.Delete, "Quitar texto") }
+            }
+        }
+        OutlinedButton(onClick = { creating = true }, enabled = state.timeline.clips.isNotEmpty()) { Text("Agregar texto en el cabezal") }
+    }
+    if (creating || editing != null) {
+        val base = editing ?: TextOverlay(
+            text = "", startMs = state.playheadMs,
+            endMs = (state.playheadMs + 3000).coerceAtMost(state.timeline.totalMs),
+        )
+        TextDialog(base, isNew = editing == null,
+            onSave = { if (editing == null) vm.addText(it) else vm.updateText(it); editing = null; creating = false },
+            onDismiss = { editing = null; creating = false })
+    }
+}
+
+@Composable
+private fun TextDialog(initial: TextOverlay, isNew: Boolean, onSave: (TextOverlay) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(initial.text) }
+    var start by remember { mutableStateOf("%.1f".format(initial.startMs / 1000.0)) }
+    var end by remember { mutableStateOf("%.1f".format(initial.endMs / 1000.0)) }
+    var size by remember { mutableStateOf(initial.sizePx) }
+    var y by remember { mutableFloatStateOf(initial.yFraction) }
+    var style by remember { mutableStateOf(textStyles.firstOrNull { it.second == initial.textColor && it.third == initial.bgColor } ?: textStyles[0]) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (isNew) "Nuevo texto" else "Editar texto") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(text, { text = it }, label = { Text("Texto") }, maxLines = 3)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(start, { start = it }, label = { Text("Inicio (s)") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(end, { end = it }, label = { Text("Fin (s)") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Pequeño" to 48, "Medio" to 64, "Grande" to 88).forEach { (n, v) ->
+                        FilterChip(selected = size == v, onClick = { size = v }, label = { Text(n) })
+                    }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    textStyles.forEach { st -> FilterChip(selected = style == st, onClick = { style = st }, label = { Text(st.first) }) }
+                }
+                Text("Posición vertical", style = MaterialTheme.typography.bodySmall)
+                Slider(y, { y = it }, valueRange = 0.14f..0.65f)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = text.isNotBlank(), onClick = {
+                val s = ((start.replace(',', '.').toDoubleOrNull() ?: 0.0) * 1000).toLong().coerceAtLeast(0)
+                val e = ((end.replace(',', '.').toDoubleOrNull() ?: 3.0) * 1000).toLong()
+                onSave(initial.copy(text = text.trim(), startMs = s, endMs = e, sizePx = size, yFraction = y,
+                    textColor = style.second, bgColor = style.third))
+            }) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+private fun TracksPanel(state: EditorState, vm: ProjectViewModel, onPickMusic: () -> Unit, onRecord: () -> Unit) {
+    Panel("Música y voz en off") {
+        state.timeline.tracks.forEach { t -> TrackRow(t, vm) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onPickMusic, enabled = state.busy == null && !state.recording) { Text("Agregar música") }
+            Button(onClick = onRecord, enabled = state.timeline.clips.isNotEmpty() && state.busy == null,
+                shape = RoundedCornerShape(16.dp)) { Text(if (state.recording) "Detener grabación" else "Grabar voz en off") }
+        }
+        Text("La voz se graba desde el cabezal mientras se reproduce el video: usa audífonos para que el micrófono no capte el sonido del video. La música es solo la que tú importes; no incluimos música comercial.",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+    }
+}
+
+@Composable
+private fun TrackRow(t: AudioTrack, vm: ProjectViewModel) {
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text((if (t.kind == TrackKind.MUSIC) "♪ " else "🎤 ") + t.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("empieza en ${t.startMs.formatDuration()} · dura ${t.durationMs.formatDuration()} · volumen ${(t.volume * 100).toInt()} %",
+                    style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+            }
+            IconButton(onClick = { vm.removeTrack(t.id) }) { Icon(Icons.Filled.Delete, "Quitar pista") }
+        }
+        Slider(t.volume, { vm.setTrackVolume(t.id, it) }, valueRange = 0f..1.5f)
     }
 }

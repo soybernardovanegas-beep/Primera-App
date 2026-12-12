@@ -7,7 +7,18 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.primeraapp.vaistudio.audio.AudioCleaner
 import com.primeraapp.vaistudio.audio.PcmDecoder
+import android.media.MediaRecorder
+import android.os.Build
 import com.primeraapp.vaistudio.core.AudioOverride
+import com.primeraapp.vaistudio.core.AudioTrack
+import com.primeraapp.vaistudio.core.TextOverlay
+import com.primeraapp.vaistudio.core.TrackKind
+import com.primeraapp.vaistudio.projects.ProjectMeta
+import com.primeraapp.vaistudio.projects.ProjectStore
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.primeraapp.vaistudio.core.History
 import com.primeraapp.vaistudio.core.Timeline
 import com.primeraapp.vaistudio.core.TimelineClip
@@ -44,6 +55,10 @@ data class EditorState(
     val result: ResultFile? = null,
     val preset: ExportPreset = ExportPreset.Vertical1080,
     val dpPerSecond: Float = 60f,
+    val projectId: String? = null,
+    val projectName: String = "",
+    val projects: List<ProjectMeta> = emptyList(),
+    val recording: Boolean = false,
 ) {
     val timeline get() = history.present
     val selected: TimelineClip? get() = timeline.clips.firstOrNull { it.id == selectedClipId }
@@ -56,12 +71,93 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private var exporter: TimelineExporter? = null
     private var job: Job? = null
+    private val store = ProjectStore(File(app.filesDir, "projects"))
+    private var recorder: MediaRecorder? = null
+    private var recordFile: File? = null
+    private var recordStartMs = 0L
+
+    init {
+        // Recuperar sesión: abre el proyecto más reciente y guarda automáticamente los cambios.
+        viewModelScope.launch {
+            val recent = withContext(Dispatchers.IO) { store.list() }
+            _state.update { it.copy(projects = recent) }
+            recent.firstOrNull()?.let { openProject(it.id) }
+            @OptIn(FlowPreview::class)
+            _state.map { Triple(it.projectId, it.timeline, it.preset.label) }
+                .distinctUntilChanged().debounce(800).collect { (id, t, preset) ->
+                    if (id != null) withContext(Dispatchers.IO) {
+                        runCatching { store.save(id, _state.value.projectName.ifBlank { "Proyecto" }, t, preset) }
+                    }
+                    refreshProjects()
+                }
+        }
+    }
+
+    // ---------- Proyectos ----------
+    private suspend fun refreshProjects() {
+        val l = withContext(Dispatchers.IO) { store.list() }
+        _state.update { it.copy(projects = l) }
+    }
+
+    private fun ensureProject() {
+        if (_state.value.projectId != null) return
+        val name = "Proyecto " + java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale("es")).format(java.util.Date())
+        val id = store.create(name)
+        _state.update { it.copy(projectId = id, projectName = name) }
+    }
+
+    fun newProject() {
+        if (_state.value.busy != null) return
+        _state.update { EditorState(projects = it.projects, preset = it.preset) }
+    }
+
+    fun openProject(id: String) {
+        val p = store.load(id) ?: run { _state.update { it.copy(message = "No pude abrir ese proyecto.") }; return }
+        _state.update {
+            it.copy(
+                history = History(p.timeline), selectedClipId = p.timeline.clips.firstOrNull()?.id, playheadMs = 0,
+                seekNonce = it.seekNonce + 1, projectId = id, projectName = p.meta.name, result = null,
+                preset = ExportPreset.all.firstOrNull { x -> x.label == p.presetKey } ?: it.preset,
+            )
+        }
+    }
+
+    fun renameProject(id: String, name: String) {
+        if (name.isBlank()) return
+        store.rename(id, name.trim())
+        _state.update { if (it.projectId == id) it.copy(projectName = name.trim()) else it }
+        viewModelScope.launch { refreshProjects() }
+    }
+
+    fun duplicateProject(id: String) { store.duplicate(id); viewModelScope.launch { refreshProjects() } }
+
+    /** Borra el proyecto y los audios propios (limpiados, música, voz) que ningún otro proyecto use. */
+    fun deleteProject(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val mine = store.load(id)?.timeline?.ownedFiles(app).orEmpty()
+            store.delete(id)
+            val others = store.list().mapNotNull { store.load(it.id)?.timeline?.ownedFiles(app) }.flatten().toSet()
+            (mine - others).forEach { it.delete() }
+            withContext(Dispatchers.Main) {
+                if (_state.value.projectId == id) newProject()
+                refreshProjects()
+            }
+        }
+    }
+
+    private fun Timeline.ownedFiles(app: Application): Set<File> {
+        val dir = Files.audioDir(app).canonicalPath
+        return (listOfNotNull(audioOverride?.uri) + tracks.map { it.uri }).mapNotNull {
+            runCatching { Uri.parse(it).path?.let(::File) }.getOrNull()
+        }.filter { runCatching { it.canonicalPath.startsWith(dir) }.getOrDefault(false) }.toSet()
+    }
 
     // ---------- Importar ----------
     fun importVideos(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
             _state.update { it.copy(importing = true, message = null) }
+            ensureProject()
             for (uri in uris) {
                 importer.import(uri)
                     .onSuccess { a ->
@@ -129,6 +225,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     fun redo() = _state.update { it.copy(history = it.history.redo(), seekNonce = it.seekNonce + 1) }
     fun setZoom(dp: Float) = _state.update { it.copy(dpPerSecond = dp) }
     fun setPreset(p: ExportPreset) = _state.update { it.copy(preset = p) }
+    fun showMessage(m: String) = _state.update { it.copy(message = m) }
     fun dismissMessage() = _state.update { it.copy(message = null) }
     fun setOverrideVolume(v: Float) = edit { TimelineOps.setOverrideVolume(it, v) }
     fun removeOverride() = edit { TimelineOps.setAudioOverride(it, null) }
@@ -255,5 +352,80 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                 else "Audio aplicado.")
             }
         }
+    }
+
+    // ---------- Texto ----------
+    fun addText(o: TextOverlay) = edit { TimelineOps.addText(it, o) }
+    fun updateText(o: TextOverlay) = edit { TimelineOps.updateText(it, o) }
+    fun removeText(id: String) = edit { TimelineOps.removeText(it, id) }
+
+    // ---------- Pistas de audio ----------
+    fun removeTrack(id: String) = edit { TimelineOps.removeTrack(it, id) }
+    fun setTrackVolume(id: String, v: Float) = edit { TimelineOps.setTrackVolume(it, id, v) }
+    fun setTrackStart(id: String, ms: Long) = edit { TimelineOps.setTrackStart(it, id, ms) }
+
+    fun addMusic(uri: Uri, name: String) {
+        runTask {
+            _state.update { it.copy(busy = Busy("Importando música…")) }
+            val file = withContext(Dispatchers.IO) { Files.copyToApp(app, uri, name.replace('/', '_')) }
+            val dur = withContext(Dispatchers.IO) { durationOf(file) }
+            if (dur == null) { file.delete(); error("No pude leer ese archivo de audio.") }
+            ensureProject()
+            edit { TimelineOps.addTrack(it, AudioTrack(kind = TrackKind.MUSIC, uri = Uri.fromFile(file).toString(), name = name, durationMs = dur, volume = 0.4f)) }
+        }
+    }
+
+    private fun durationOf(file: File): Long? {
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(file.absolutePath)
+            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+        } catch (e: Exception) { null } finally { r.release() }
+    }
+
+    /** Graba la voz en off desde el cabezal actual. El permiso de micrófono lo pide la pantalla. */
+    fun startVoice(): Boolean {
+        if (_state.value.recording || _state.value.busy != null) return false
+        ensureProject()
+        val file = File(Files.audioDir(app), "voz_${System.currentTimeMillis()}.m4a")
+        return try {
+            @Suppress("DEPRECATION")
+            val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(app) else MediaRecorder()
+            r.setAudioSource(MediaRecorder.AudioSource.MIC)
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            r.setAudioEncodingBitRate(128_000)
+            r.setAudioSamplingRate(44_100)
+            r.setOutputFile(file.absolutePath)
+            r.prepare(); r.start()
+            recorder = r; recordFile = file; recordStartMs = _state.value.playheadMs
+            _state.update { it.copy(recording = true, message = null) }
+            true
+        } catch (e: Exception) {
+            file.delete()
+            _state.update { it.copy(message = "No pude iniciar la grabación: ${e.message}") }
+            false
+        }
+    }
+
+    fun stopVoice() {
+        val r = recorder ?: return
+        val f = recordFile
+        recorder = null
+        val ok = runCatching { r.stop() }.isSuccess // falla si se grabó casi nada
+        r.release()
+        _state.update { it.copy(recording = false) }
+        val dur = f?.let { durationOf(it) }
+        if (!ok || f == null || dur == null || dur < 300) {
+            f?.delete()
+            _state.update { it.copy(message = "La grabación quedó vacía. Intenta de nuevo.") }
+            return
+        }
+        edit { TimelineOps.addTrack(it, AudioTrack(kind = TrackKind.VOICE, uri = Uri.fromFile(f).toString(), name = "Voz en off", durationMs = dur, startMs = recordStartMs)) }
+    }
+
+    override fun onCleared() {
+        runCatching { recorder?.stop() }; recorder?.release()
+        super.onCleared()
     }
 }

@@ -31,9 +31,36 @@ data class AudioOverride(
     val volume: Float = 1f,
 )
 
+enum class TrackKind { MUSIC, VOICE }
+
+/** Pista de audio extra (música o voz en off) que empieza en [startMs] de la línea de tiempo. */
+data class AudioTrack(
+    val id: String = UUID.randomUUID().toString(),
+    val kind: TrackKind,
+    val uri: String,
+    val name: String,
+    val durationMs: Long,
+    val startMs: Long = 0,
+    val volume: Float = 1f,
+)
+
+/** Texto en pantalla. Colores ARGB. [yFraction] = posición vertical (0 arriba, 1 abajo). */
+data class TextOverlay(
+    val id: String = UUID.randomUUID().toString(),
+    val text: String,
+    val startMs: Long,
+    val endMs: Long,
+    val sizePx: Int = 64, // para un ancho de 1080 px; se escala con la resolución
+    val yFraction: Float = 0.45f,
+    val textColor: Long = 0xFF000000,
+    val bgColor: Long = 0xFFFFD400,
+)
+
 data class Timeline(
     val clips: List<TimelineClip> = emptyList(),
     val audioOverride: AudioOverride? = null,
+    val tracks: List<AudioTrack> = emptyList(),
+    val texts: List<TextOverlay> = emptyList(),
 ) {
     val totalMs: Long get() = clips.sumOf { it.durationMs }
 
@@ -103,6 +130,29 @@ object TimelineOps {
 
     fun setMuted(t: Timeline, clipId: String, muted: Boolean) =
         update(t, clipId) { it.copy(muted = muted) }
+
+    // ---- pistas de audio ----
+    fun addTrack(t: Timeline, track: AudioTrack) = t.copy(tracks = t.tracks + track)
+    fun removeTrack(t: Timeline, id: String) = t.copy(tracks = t.tracks.filterNot { it.id == id })
+    fun setTrackVolume(t: Timeline, id: String, v: Float) =
+        t.copy(tracks = t.tracks.map { if (it.id == id) it.copy(volume = v.coerceIn(0f, 2f)) else it })
+    fun setTrackStart(t: Timeline, id: String, startMs: Long) =
+        t.copy(tracks = t.tracks.map { if (it.id == id) it.copy(startMs = startMs.coerceIn(0, t.totalMs)) else it })
+
+    // ---- textos ----
+    const val MIN_TEXT_MS = 300L
+    /** Los textos importantes deben quedar dentro de la zona segura de Reels/TikTok (14 %–65 %). */
+    fun safeY(y: Float) = y.coerceIn(0.14f, 0.65f)
+
+    fun addText(t: Timeline, o: TextOverlay): Timeline {
+        val end = o.endMs.coerceAtLeast(o.startMs + MIN_TEXT_MS)
+        return t.copy(texts = t.texts + o.copy(endMs = end, yFraction = safeY(o.yFraction)))
+    }
+    fun updateText(t: Timeline, o: TextOverlay): Timeline =
+        t.copy(texts = t.texts.map {
+            if (it.id == o.id) o.copy(endMs = o.endMs.coerceAtLeast(o.startMs + MIN_TEXT_MS), yFraction = safeY(o.yFraction)) else it
+        })
+    fun removeText(t: Timeline, id: String) = t.copy(texts = t.texts.filterNot { it.id == id })
 
     fun setAudioOverride(t: Timeline, override: AudioOverride?) = t.copy(audioOverride = override)
 

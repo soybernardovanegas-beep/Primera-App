@@ -13,6 +13,7 @@ import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.primeraapp.vaistudio.app.EditorState
 import com.primeraapp.vaistudio.app.ProjectViewModel
@@ -36,6 +37,7 @@ fun PreviewPlayer(state: EditorState, vm: ProjectViewModel, control: PlayerContr
     val video = remember { ExoPlayer.Builder(context).build() }
     val audio = remember { ExoPlayer.Builder(context).build() }
     val s = rememberUpdatedState(state)
+    val trackPlayers = remember { mutableMapOf<String, ExoPlayer>() }
 
     fun seekGlobal(ms: Long) {
         val t = s.value.timeline
@@ -85,7 +87,24 @@ fun PreviewPlayer(state: EditorState, vm: ProjectViewModel, control: PlayerContr
                 video.play()
             }
         }
-        onDispose { video.release(); audio.release() }
+        onDispose { video.release(); audio.release(); trackPlayers.values.forEach { it.release() }; trackPlayers.clear() }
+    }
+
+    fun syncTracks(st: EditorState, global: Long, playing: Boolean) {
+        val tracks = st.timeline.tracks
+        (trackPlayers.keys - tracks.map { it.id }.toSet()).forEach { trackPlayers.remove(it)?.release() }
+        for (t in tracks) {
+            val p = trackPlayers.getOrPut(t.id) {
+                ExoPlayer.Builder(context).build().apply { setMediaItem(MediaItem.fromUri(t.uri.toUri())); prepare() }
+            }
+            p.volume = t.volume.coerceAtMost(1f)
+            val rel = global - t.startMs
+            val inside = rel >= 0 && rel < t.durationMs
+            if (playing && inside) {
+                if (!p.isPlaying) { p.seekTo(rel); p.play() }
+                else if (kotlin.math.abs(p.currentPosition - rel) > 400) p.seekTo(rel)
+            } else if (p.isPlaying) p.pause()
+        }
     }
 
     // Sigue el cabezal y aplica velocidad / volumen del clip actual.
@@ -100,15 +119,17 @@ fun PreviewPlayer(state: EditorState, vm: ProjectViewModel, control: PlayerContr
             val ov = st.timeline.audioOverride
             video.volume = if (ov != null || clip.muted) 0f else clip.volume.coerceAtMost(1f)
             audio.volume = ov?.volume?.coerceAtMost(1f) ?: 0f
+            var global = st.playheadMs
             if (video.isPlaying) {
-                val global = st.timeline.startOf(idx) + (video.currentPosition / clip.speed).toLong()
+                global = st.timeline.startOf(idx) + (video.currentPosition / clip.speed).toLong()
                 vm.onPlayerPosition(global)
             }
+            syncTracks(st, global, video.isPlaying)
         }
     }
 
     AndroidView(
-        factory = { PlayerView(it).apply { player = video; useController = false } },
+        factory = { PlayerView(it).apply { player = video; useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM } },
         modifier = Modifier.fillMaxSize(),
     )
 }

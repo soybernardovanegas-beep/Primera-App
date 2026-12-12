@@ -1,0 +1,63 @@
+package com.primeraapp.vaistudio.projects
+
+import com.primeraapp.vaistudio.core.AudioOverride
+import com.primeraapp.vaistudio.core.AudioTrack
+import com.primeraapp.vaistudio.core.TextOverlay
+import com.primeraapp.vaistudio.core.Timeline
+import com.primeraapp.vaistudio.core.TimelineClip
+import com.primeraapp.vaistudio.core.TrackKind
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Serialización de la estructura de edición (no guarda el video, solo referencias y ajustes). */
+object TimelineJson {
+    const val VERSION = 1
+
+    fun toJson(t: Timeline): JSONObject = JSONObject().apply {
+        put("version", VERSION)
+        put("clips", JSONArray().also { a -> t.clips.forEach { a.put(clip(it)) } })
+        t.audioOverride?.let { o ->
+            put("audioOverride", JSONObject().put("uri", o.uri).put("name", o.name)
+                .put("durationMs", o.durationMs).put("volume", o.volume.toDouble()))
+        }
+        put("tracks", JSONArray().also { a -> t.tracks.forEach { a.put(track(it)) } })
+        put("texts", JSONArray().also { a -> t.texts.forEach { a.put(text(it)) } })
+    }
+
+    fun fromJson(o: JSONObject): Timeline = Timeline(
+        clips = o.optJSONArray("clips").objects().map {
+            TimelineClip(
+                id = it.getString("id"), assetId = it.getString("assetId"), uri = it.getString("uri"),
+                name = it.getString("name"), sourceDurationMs = it.getLong("sourceDurationMs"),
+                startMs = it.getLong("startMs"), endMs = it.getLong("endMs"),
+                speed = it.getDouble("speed").toFloat(), volume = it.getDouble("volume").toFloat(),
+                muted = it.getBoolean("muted"),
+            )
+        },
+        audioOverride = o.optJSONObject("audioOverride")?.let {
+            AudioOverride(it.getString("uri"), it.getString("name"), it.getLong("durationMs"), it.getDouble("volume").toFloat())
+        },
+        tracks = o.optJSONArray("tracks").objects().map {
+            AudioTrack(it.getString("id"), TrackKind.valueOf(it.getString("kind")), it.getString("uri"),
+                it.getString("name"), it.getLong("durationMs"), it.getLong("startMs"), it.getDouble("volume").toFloat())
+        },
+        texts = o.optJSONArray("texts").objects().map {
+            TextOverlay(it.getString("id"), it.getString("text"), it.getLong("startMs"), it.getLong("endMs"),
+                it.getInt("sizePx"), it.getDouble("yFraction").toFloat(), it.getLong("textColor"), it.getLong("bgColor"))
+        },
+    )
+
+    private fun JSONArray?.objects(): List<JSONObject> =
+        if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
+
+    private fun clip(c: TimelineClip) = JSONObject().put("id", c.id).put("assetId", c.assetId).put("uri", c.uri)
+        .put("name", c.name).put("sourceDurationMs", c.sourceDurationMs).put("startMs", c.startMs)
+        .put("endMs", c.endMs).put("speed", c.speed.toDouble()).put("volume", c.volume.toDouble()).put("muted", c.muted)
+
+    private fun track(t: AudioTrack) = JSONObject().put("id", t.id).put("kind", t.kind.name).put("uri", t.uri)
+        .put("name", t.name).put("durationMs", t.durationMs).put("startMs", t.startMs).put("volume", t.volume.toDouble())
+
+    private fun text(t: TextOverlay) = JSONObject().put("id", t.id).put("text", t.text).put("startMs", t.startMs)
+        .put("endMs", t.endMs).put("sizePx", t.sizePx).put("yFraction", t.yFraction.toDouble())
+        .put("textColor", t.textColor).put("bgColor", t.bgColor)
+}

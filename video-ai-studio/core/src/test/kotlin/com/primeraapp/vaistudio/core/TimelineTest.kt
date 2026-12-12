@@ -111,4 +111,31 @@ class TimelineTest {
         assertEquals(null, TimelineOps.setAudioOverride(t, null).audioOverride)
         assertEquals(1.5f, TimelineOps.setOverrideVolume(t, 1.5f).audioOverride!!.volume)
     }
+
+    @Test fun tracksAndTexts() {
+        var t = tl(clip("a"))
+        val tr = AudioTrack(kind = TrackKind.MUSIC, uri = "file:///m.m4a", name = "m", durationMs = 30_000)
+        t = TimelineOps.addTrack(t, tr)
+        t = TimelineOps.setTrackVolume(t, tr.id, 9f)
+        assertEquals(2f, t.tracks[0].volume)
+        t = TimelineOps.setTrackStart(t, tr.id, 99_000)
+        assertEquals(10_000, t.tracks[0].startMs) // no pasa del final del video
+        assertEquals(0, TimelineOps.removeTrack(t, tr.id).tracks.size)
+
+        val tx = TextOverlay(text = "Hola", startMs = 1000, endMs = 1000, yFraction = 0.95f)
+        t = TimelineOps.addText(t, tx)
+        assertEquals(1300, t.texts[0].endMs)            // duración mínima
+        assertEquals(0.65f, t.texts[0].yFraction)        // dentro de la zona segura
+        t = TimelineOps.updateText(t, t.texts[0].copy(text = "Chao", yFraction = 0.01f))
+        assertEquals("Chao", t.texts[0].text); assertEquals(0.14f, t.texts[0].yFraction)
+        assertEquals(0, TimelineOps.removeText(t, tx.id).texts.size)
+    }
+
+    @Test fun editsKeepTracksAndTexts() {
+        val c = clip("a")
+        var t = TimelineOps.addText(tl(c), TextOverlay(text = "x", startMs = 0, endMs = 2000))
+        t = TimelineOps.addTrack(t, AudioTrack(kind = TrackKind.VOICE, uri = "u", name = "v", durationMs = 1000))
+        t = TimelineOps.splitAt(t, 4_000)
+        assertEquals(1, t.texts.size); assertEquals(1, t.tracks.size)
+    }
 }
