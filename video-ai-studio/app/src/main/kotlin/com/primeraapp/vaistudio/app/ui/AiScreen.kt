@@ -165,6 +165,9 @@ private fun SubtitlesPanel(state: EditorState, vm: ProjectViewModel, enabled: Bo
                 }
             }
             Slider(st.yFraction, { vm.setSubtitleStyle(st.copy(yFraction = it)) }, valueRange = 0.14f..0.65f)
+            FilterChip(selected = st.highlight, onClick = { vm.setSubtitleStyle(st.copy(highlight = !st.highlight)) }, label = { Text("Resaltar palabra (aproximado)") })
+            if (st.highlight) Text("El resaltado reparte el tiempo del subtítulo entre sus palabras según su largo: no sigue la voz palabra por palabra y puede ir un poco adelantado o atrasado. Solo se ve en el video exportado.",
+                style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
             Text("${cues.size} subtítulo(s). Toca uno para editarlo.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
             cues.forEach { c ->
                 Row(Modifier.fillMaxWidth().clickable { editing = c }, verticalAlignment = Alignment.CenterVertically) {

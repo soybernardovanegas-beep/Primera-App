@@ -174,4 +174,14 @@ class SubtitleTest {
         val r = Templates.apply(Timeline(listOf(clip(10_000))), Templates.byId("youtube_titulo")!!, mapOf("title" to "Cómo cortar lámina"))
         assertEquals("horizontal_1080", r.format); assertEquals(1, r.timeline.texts.size)
     }
+
+    @Test fun wordTimingIsProportionalAndBounded() {
+        val txt = "ab cdefgh ij"           // pesos 3, 7, 3 => 13 en total, en 1300 ms
+        assertEquals(0, WordTiming.activeWord(txt, 0, 1300, 0)); assertEquals(0, WordTiming.activeWord(txt, 0, 1300, 299))
+        assertEquals(1, WordTiming.activeWord(txt, 0, 1300, 300)); assertEquals(1, WordTiming.activeWord(txt, 0, 1300, 999))
+        assertEquals(2, WordTiming.activeWord(txt, 0, 1300, 1000)); assertEquals(2, WordTiming.activeWord(txt, 0, 1300, 1299))
+        assertEquals(-1, WordTiming.activeWord(txt, 0, 1300, 1300)); assertEquals(-1, WordTiming.activeWord(txt, 100, 1300, 50))
+        assertEquals(-1, WordTiming.activeWord("   ", 0, 1000, 10)); assertEquals(-1, WordTiming.activeWord("a", 5, 5, 5))
+        assertEquals(1, WordTiming.activeWord("uno\ndos", 1000, 2000, 1900))      // saltos de línea cuentan como espacio
+    }
 }

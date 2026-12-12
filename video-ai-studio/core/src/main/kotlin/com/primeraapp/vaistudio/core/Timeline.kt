@@ -23,6 +23,20 @@ data class ClipFx(val fadeInMs: Long = 0, val fadeOutMs: Long = 0, val zoomEnd: 
     fun clamped() = copy(fadeInMs = fadeInMs.coerceIn(0, 2000), fadeOutMs = fadeOutMs.coerceIn(0, 2000), zoomEnd = zoomEnd.coerceIn(1f, 1.5f))
 }
 
+/** Reparto aproximado del tiempo de un subtítulo entre sus palabras (proporcional a su longitud). No es alineación real de voz. */
+object WordTiming {
+    /** Índice de la palabra activa en [nowMs], o -1 si [nowMs] cae fuera del subtítulo / no hay palabras. */
+    fun activeWord(text: String, startMs: Long, endMs: Long, nowMs: Long): Int {
+        val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.isEmpty() || nowMs < startMs || nowMs >= endMs || endMs <= startMs) return -1
+        val weights = words.map { it.length + 1 }
+        val frac = (nowMs - startMs).toDouble() / (endMs - startMs) * weights.sum()
+        var acc = 0
+        for ((i, w) in weights.withIndex()) { acc += w; if (frac < acc) return i }
+        return words.lastIndex
+    }
+}
+
 /** Matemática de los efectos (pura, para poder probarla). t y dur en microsegundos del clip YA con velocidad aplicada. */
 object FxMath {
     /** 0 = negro, 1 = normal. Los fundidos se acortan si el clip es más corto que ambos. */
@@ -100,6 +114,9 @@ data class SubtitleStyle(
     val yFraction: Float = 0.58f,
     val textColor: Long = 0xFF000000,
     val bgColor: Long = 0xFFFFD400,
+    /** Resalta la palabra que se está diciendo (tiempos APROXIMADOS: reparto por longitud de palabra dentro de cada subtítulo). */
+    val highlight: Boolean = false,
+    val highlightColor: Long = 0xFFE53935,
 )
 
 /** Un subtítulo en tiempo de la línea de tiempo (ms). */

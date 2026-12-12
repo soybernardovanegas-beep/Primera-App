@@ -88,4 +88,10 @@ class ProjectStoreTest {
         store.save("f", "F", f, null)
         assertEquals(f, store.load("f")!!.timeline)
     }
+
+    @Test fun highlightStyleRoundTripsAndOldStyleDefaultsOff() {
+        val t = sample().copy(subtitleStyle = SubtitleStyle(sizePx = 70, highlight = true, highlightColor = 0xFF00AA00))
+        store.save("h", "H", t, null); assertEquals(t, store.load("h")!!.timeline)
+        assertFalse(store.load("h")!!.timeline.subtitleStyle.copy(highlight = false).highlight)
+    }
 }

@@ -34,6 +34,7 @@ import androidx.media3.transformer.VideoEncoderSettings
 import com.primeraapp.vaistudio.core.Timeline
 import com.primeraapp.vaistudio.core.SubtitleCue
 import com.primeraapp.vaistudio.core.SubtitleStyle
+import com.primeraapp.vaistudio.core.WordTiming
 import com.primeraapp.vaistudio.core.TextOverlay
 import com.primeraapp.vaistudio.core.TimelineClip
 import java.io.File
@@ -270,8 +271,24 @@ internal class SubtitleOverlay(
         return sorted.indexOfFirst { ms >= it.startMs && ms < it.endMs }
     }
 
-    override fun getText(presentationTimeUs: Long): SpannableString =
-        indexAt(presentationTimeUs).let { if (it >= 0) texts[it] else blank }
+    private val highlighted = HashMap<Long, SpannableString>() // (cue, palabra) -> texto ya armado, para no recrearlo en cada cuadro
+
+    private fun withWord(cue: Int, word: Int): SpannableString = highlighted.getOrPut(cue.toLong() * 1000 + word) {
+        val base = texts[cue]
+        val s = SpannableString(base) // copia con los mismos spans
+        val m = Regex("\\S+").findAll(base.toString()).toList().getOrNull(word) ?: return@getOrPut s
+        s.setSpan(ForegroundColorSpan(0xFFFFFFFF.toInt()), m.range.first, m.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        s.setSpan(BackgroundColorSpan(style.highlightColor.toInt()), m.range.first, m.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        s
+    }
+
+    override fun getText(presentationTimeUs: Long): SpannableString {
+        val i = indexAt(presentationTimeUs)
+        if (i < 0) return blank
+        if (!style.highlight) return texts[i]
+        val w = WordTiming.activeWord(sorted[i].text, sorted[i].startMs, sorted[i].endMs, presentationTimeUs / 1000)
+        return if (w < 0) texts[i] else withWord(i, w)
+    }
 
     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings =
         OverlaySettings.Builder()
