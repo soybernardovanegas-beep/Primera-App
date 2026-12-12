@@ -20,7 +20,14 @@ android {
         storeFile = file(ks); storePassword = System.getenv("KEYSTORE_PASSWORD")
         keyAlias = System.getenv("KEY_ALIAS"); keyPassword = System.getenv("KEY_PASSWORD")
     }
+    // Llave del equipo para APK de depuración. El archivo NO va en el repositorio (ver docs/GUIA_EQUIPO.md):
+    // si no existe, se usa la llave de depuración normal de cada máquina.
+    val teamKey = file("equipo.keystore")
+    if (teamKey.exists()) signingConfigs.create("equipo") {
+        storeFile = teamKey; storePassword = System.getenv("EQUIPO_KS_PASSWORD") ?: "android"; keyAlias = "equipo"; keyPassword = System.getenv("EQUIPO_KS_PASSWORD") ?: "android"
+    }
     buildTypes {
+        if (teamKey.exists()) debug { signingConfig = signingConfigs.getByName("equipo") }
         release {
             isMinifyEnabled = true; isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

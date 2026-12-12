@@ -46,3 +46,7 @@ app.*.map.json
 
 # Environment secrets
 .env
+
+# Llaves de firma: nunca al repositorio
+*.keystore
+*.jks
