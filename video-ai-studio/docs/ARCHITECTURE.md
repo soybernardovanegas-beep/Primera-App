@@ -1,6 +1,6 @@
 # Video AI Studio: arquitectura
 
-Estado: **Fase 1 escrita, sin compilar** (en la sesión de desarrollo no había Android SDK).
+Estado: **Fase 1 compila y sus 2 pruebas unitarias pasan** (APK debug generado). No se ha probado en un teléfono ni emulador.
 Nada de esto se debe dar por funcionando hasta compilarlo y probarlo en un teléfono.
 
 ## Capas y módulos
@@ -39,8 +39,8 @@ Implementado en código: navegación de 5 secciones, tema, importar videos con m
 Las secciones IA, Plantillas y Proyectos muestran explícitamente "No implementado todavía".
 
 ## Compilar
-Requiere JDK 17, Android SDK 35 y Gradle 8.9+ (el wrapper aún no está generado):
+Requiere JDK 17 y Android SDK 35 (wrapper de Gradle 8.10.2 incluido):
 ```
-cd video-ai-studio && gradle wrapper --gradle-version 8.10.2
+cd video-ai-studio
 ./gradlew :core:testDebugUnitTest :app:assembleDebug
 ```
