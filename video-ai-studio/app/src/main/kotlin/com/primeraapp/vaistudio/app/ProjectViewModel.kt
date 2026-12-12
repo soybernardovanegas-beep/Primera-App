@@ -82,6 +82,12 @@ sealed interface AutoPlan {
             moments.take(12).joinToString(", ") { it.formatDuration() } + if (moments.size > 12) "…" else "."
         override val isEmpty get() = moments.isEmpty()
     }
+    data class Reels(override val forTimeline: Timeline, val windows: List<LongRange>, val reelSec: Int) : AutoPlan {
+        override val summary get() = "Crearía ${windows.size} reel(s) de ~$reelSec s como proyectos nuevos (el video actual no cambia): " +
+            windows.mapIndexed { i, r -> "${i + 1}) ${r.first.formatDuration()}–${(r.last + 1).formatDuration()}" }.joinToString("  ") +
+            ". Cada uno lleva los subtítulos de su tramo. No incluye música ni voz en off."
+        override val isEmpty get() = windows.isEmpty()
+    }
     data class Color(override val forTimeline: Timeline, val byClip: Map<String, com.primeraapp.vaistudio.core.ColorAdjust>) : AutoPlan {
         override val summary get() = "Ajustaría el color de ${byClip.size} clip(s) (brillo/contraste suaves)."
         override val isEmpty get() = byClip.isEmpty()
@@ -907,15 +913,54 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         AutoPlan.Highlights(t, keep, kept, moments)
     }
 
+    /** Reels: los [count] mejores tramos continuos de [reelSec] s de todo el video, para guardarlos como proyectos aparte. */
+    fun analyzeReels(count: Int, reelSec: Int) = autoTask("Buscando mejores momentos para reels…") { t ->
+        val levels = HashMap<String, FloatArray>()
+        val mo = ArrayList<Float>(); val au = ArrayList<Float>()
+        t.clips.forEachIndexed { i, c ->
+            val span = c.endMs - c.startMs
+            val samples = samplesFor(c, i, t.clips.size)
+            val lv = levels.getOrPut(c.uri) {
+                try { SilenceAnalyzer.levels(app, Uri.parse(c.uri), { !job!!.isActive }) } catch (e: PcmDecoder.NoAudioException) { FloatArray(0) }
+            }
+            val a = AutoEdit.audioBins(SilenceAnalyzer.slice(lv, c.startMs, c.endMs), SilenceAnalyzer.WINDOW_MS)
+            val m = AutoEdit.motionBins(samples, c.startMs, span)
+            val nb = ((c.durationMs + 999) / 1000).toInt()
+            for (j in 0 until nb) {   // pasa de segundos de la fuente a segundos de la línea de tiempo (velocidad)
+                val k = (j * c.speed).toInt()
+                mo += m.getOrElse(k) { 0f }; au += a.getOrElse(k) { 0f }
+            }
+        }
+        val raw = AutoEdit.reelWindows(mo.toFloatArray(), au.toFloatArray(), t.totalMs, reelSec * 1000L, count)
+        AutoPlan.Reels(t, raw.map { AutoEdit.snapToCues(it, t.subtitles, t.totalMs) }, reelSec)
+    }
+
+    private fun createReelProjects(plan: AutoPlan.Reels) {
+        val base = _state.value.projectName.ifBlank { "Video" }
+        val preset = _state.value.preset.label
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                plan.windows.forEachIndexed { i, r ->
+                    val id = store.create("Reel ${i + 1} – $base")
+                    store.save(id, "Reel ${i + 1} – $base", TimelineOps.reel(plan.forTimeline, r.first, r.last + 1), preset)
+                }
+            }
+            refreshProjects()
+            _state.update { it.copy(autoPlan = null, message = "Creé ${plan.windows.size} reel(s). Ábrelos en Proyectos, revísalos y expórtalos.") }
+        }
+    }
+
     fun applyAutoPlan() {
         val plan = _state.value.autoPlan ?: return
         if (_state.value.timeline != plan.forTimeline) {
             _state.update { it.copy(autoPlan = null, message = "Cambiaste el video después de analizar. Analiza de nuevo.") }
             return
         }
+        if (plan is AutoPlan.Reels) { createReelProjects(plan); return }
         when (plan) {
             is AutoPlan.Scenes -> edit { t -> plan.cuts.fold(t) { acc, ms -> TimelineOps.splitAt(acc, ms) } }
             is AutoPlan.Highlights -> edit { t0 -> plan.keepByClip.entries.fold(t0) { t, (id, k) -> TimelineOps.keepRanges(t, id, k) } }
+            is AutoPlan.Reels -> Unit
             is AutoPlan.Color -> edit { t0 -> plan.byClip.entries.fold(t0) { t, (id, c) -> TimelineOps.setColor(t, id, c) } }
         }
         _state.update { it.copy(autoPlan = null, selectedClipId = it.timeline.clips.firstOrNull()?.id, seekNonce = it.seekNonce + 1,

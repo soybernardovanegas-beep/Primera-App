@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.primeraapp.vaistudio.app.AutoPlan
 import com.primeraapp.vaistudio.app.EditorState
 import com.primeraapp.vaistudio.app.ProjectViewModel
 import com.primeraapp.vaistudio.core.SubtitleCue
@@ -356,6 +357,8 @@ private fun GeneratorPanel(state: EditorState, vm: ProjectViewModel, enabled: Bo
 @Composable
 private fun AutoPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean, onEditor: () -> Unit) {
     var target by remember { mutableStateOf(30) }
+    var reelSec by remember { mutableStateOf(30) }
+    var reelCount by remember { mutableStateOf(3) }
     val plan = state.autoPlan
     Panel("Edición automática") {
         Text("Todo se calcula en tu teléfono, sin enviar nada. NO es inteligencia artificial: mira cambios de imagen, movimiento, volumen y brillo, así que no entiende qué pasa en el video. Siempre ves la propuesta antes de aplicarla. Tarda unos segundos por cada minuto de video.",
@@ -366,6 +369,13 @@ private fun AutoPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean
             listOf(15, 30, 45, 60).forEach { v -> FilterChip(selected = target == v, onClick = { target = v }, label = { Text("$v s") }) }
         }
         Button(onClick = { vm.analyzeHighlights(target) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Buscar mejores momentos") }
+        Text("Reels de los mejores momentos", style = MaterialTheme.typography.titleSmall)
+        Text("Saca varios reels del mismo video: cada uno es un tramo continuo de los más activos. Se guardan como proyectos nuevos y el video actual no cambia.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(2, 3, 5).forEach { v -> FilterChip(selected = reelCount == v, onClick = { reelCount = v }, label = { Text("$v reels") }) }
+            listOf(15, 30, 45, 60).forEach { v -> FilterChip(selected = reelSec == v, onClick = { reelSec = v }, label = { Text("de $v s") }) }
+        }
+        Button(onClick = { vm.analyzeReels(reelCount, reelSec) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Crear reels") }
         Button(onClick = { vm.analyzeAutoColor() }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Mejorar color automáticamente") }
         if (plan != null) {
             val bring = remember { BringIntoViewRequester() }
@@ -374,7 +384,7 @@ private fun AutoPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(if (plan.isEmpty) "No encontré nada que cambiar con este video." else plan.summary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!plan.isEmpty) Button(onClick = { vm.applyAutoPlan(); onEditor() }) { Text("Aplicar") }
+                        if (!plan.isEmpty) Button(onClick = { vm.applyAutoPlan(); if (plan !is AutoPlan.Reels) onEditor() }) { Text(if (plan is AutoPlan.Reels) "Crear ${plan.windows.size} proyecto(s)" else "Aplicar") }
                         OutlinedButton(onClick = { vm.discardAutoPlan() }) { Text(if (plan.isEmpty) "Cerrar" else "Descartar") }
                     }
                 }

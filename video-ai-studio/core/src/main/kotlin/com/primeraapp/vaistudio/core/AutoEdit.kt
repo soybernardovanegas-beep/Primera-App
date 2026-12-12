@@ -155,6 +155,41 @@ object AutoEdit {
     }
 
     /**
+     * Ventanas para reels: los [count] tramos continuos de [reelMs] con más movimiento y volumen, sin solaparse.
+     * Devuelve rangos [primer ms, último ms] en tiempo de la línea de tiempo, ordenados del mejor al peor.
+     * Si el video no da para [count] reels, devuelve menos; si dura menos que un reel, ninguno.
+     */
+    fun reelWindows(motion: FloatArray, audio: FloatArray, durationMs: Long, reelMs: Long, count: Int, binMs: Long = 1000): List<LongRange> {
+        val n = ((durationMs + binMs - 1) / binMs).toInt()
+        val w = (reelMs / binMs).toInt().coerceAtLeast(1)
+        if (n < w || count <= 0 || durationMs < reelMs) return emptyList()
+        val m = normalize(motion.copyOf(n)); val a = normalize(audio.copyOf(n))
+        val prefix = DoubleArray(n + 1)
+        for (i in 0 until n) prefix[i + 1] = prefix[i] + 0.55 * m[i] + 0.45 * a[i]
+        val starts = (0..n - w).sortedByDescending { prefix[it + w] - prefix[it] }
+        val taken = BooleanArray(n)
+        val out = mutableListOf<LongRange>()
+        for (st in starts) {
+            if (out.size >= count) break
+            if ((st until st + w).any { taken[it] }) continue
+            for (b in st until st + w) taken[b] = true
+            out += (st * binMs)..(minOf(durationMs, (st + w) * binMs) - 1)
+        }
+        return out
+    }
+
+    /**
+     * Ajusta una ventana a los subtítulos para no cortar una frase: el inicio sube al comienzo de la frase que lo
+     * contiene y el final al fin de la frase que lo contiene, siempre que el desplazamiento sea de [maxShiftMs] o menos.
+     */
+    fun snapToCues(r: LongRange, cues: List<SubtitleCue>, durationMs: Long, maxShiftMs: Long = 3000): LongRange {
+        var s = r.first; var e = r.last + 1
+        cues.firstOrNull { it.startMs < s && it.endMs > s && s - it.startMs <= maxShiftMs }?.let { s = it.startMs }
+        cues.firstOrNull { it.startMs < e && it.endMs > e && it.endMs - e <= maxShiftMs }?.let { e = it.endMs }
+        return s.coerceAtLeast(0)..(e.coerceAtMost(durationMs) - 1).coerceAtLeast(s)
+    }
+
+    /**
      * Sugerencia de color a partir de la luminancia de las muestras: acerca el brillo medio a ~0,45 y, si la imagen
      * usa poco rango (apagada), sube el contraste. Cambios suaves: nunca pasa de ±0,2 de brillo ni +0,25 de contraste.
      */

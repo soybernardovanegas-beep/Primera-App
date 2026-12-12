@@ -98,4 +98,25 @@ class AutoEditTest {
         assertTrue("kept=$kept", kept in 27_000..33_000)
         assertTrue(r.count { it.isEmpty() } > 40)
     }
+
+    @Test fun reelWindowsPickBestNonOverlapping() {
+        // 100 s con actividad fuerte en 10–19 s y 60–69 s
+        val motion = FloatArray(100) { if (it in 10..19 || it in 60..69) 1f else 0.05f }
+        val audio = FloatArray(100) { if (it in 10..19 || it in 60..69) 50f else 5f }
+        val r = AutoEdit.reelWindows(motion, audio, 100_000, 10_000, 3)
+        assertEquals(3, r.size)
+        assertTrue(r.take(2).any { it.first == 10_000L } && r.take(2).any { it.first == 60_000L })
+        assertTrue(r.all { it.last - it.first + 1 == 10_000L })
+        for (i in r.indices) for (j in i + 1 until r.size) assertTrue(r[i].last < r[j].first || r[j].last < r[i].first)
+        assertTrue(AutoEdit.reelWindows(motion, audio, 100_000, 120_000, 2).isEmpty())
+        assertEquals(1, AutoEdit.reelWindows(FloatArray(20), FloatArray(20), 20_000, 15_000, 3).size)
+    }
+
+    @Test fun snapToCuesDoesNotCutSentences() {
+        val cues = listOf(SubtitleCue(startMs = 8_000, endMs = 11_000, text = "a"), SubtitleCue(startMs = 18_000, endMs = 21_000, text = "b"))
+        val r = AutoEdit.snapToCues(10_000L..19_999L, cues, 100_000)
+        assertEquals(8_000L, r.first); assertEquals(20_999L, r.last)
+        val far = AutoEdit.snapToCues(10_000L..19_999L, listOf(SubtitleCue(startMs = 2_000, endMs = 11_000, text = "x")), 100_000)
+        assertEquals(10_000L, far.first)
+    }
 }

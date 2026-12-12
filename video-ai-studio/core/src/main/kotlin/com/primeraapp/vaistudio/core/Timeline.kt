@@ -275,6 +275,16 @@ object TimelineOps {
         return Timeline(clips = out)
     }
 
+    /** Un reel: los clips entre [fromMs] y [toMs] más los subtítulos de ese tramo (con su estilo), con los tiempos movidos a 0. No incluye música ni voz. */
+    fun reel(t: Timeline, fromMs: Long, toMs: Long): Timeline {
+        val base = slice(t, fromMs, toMs)
+        val total = base.totalMs
+        val cues = t.subtitles.filter { it.endMs > fromMs && it.startMs < toMs }.map {
+            it.copy(id = UUID.randomUUID().toString(), startMs = (it.startMs - fromMs).coerceAtLeast(0), endMs = (it.endMs - fromMs).coerceAtMost(total))
+        }.filter { it.endMs > it.startMs }
+        return base.copy(subtitles = cues, subtitleStyle = t.subtitleStyle)
+    }
+
     /** Deja el video con a lo sumo [maxMs]: quita clips enteros del final y recorta el último. Reajusta lo que quede fuera. */
     fun trimToDuration(t: Timeline, maxMs: Long): Timeline {
         if (maxMs <= 0 || t.totalMs <= maxMs) return t

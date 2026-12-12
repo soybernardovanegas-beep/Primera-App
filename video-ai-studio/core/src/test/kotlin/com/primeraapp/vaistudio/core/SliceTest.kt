@@ -22,4 +22,16 @@ class SliceTest {
         assertEquals(0L, s.clips[1].startMs); assertEquals(30_000L, s.clips[1].endMs) // 15 s de línea de tiempo a 2x = 30 s de origen
         assertEquals(25_000L, s.totalMs)
     }
+
+    @Test fun reelKeepsAndShiftsSubtitles() {
+        val t = Timeline(listOf(clip(60_000)), subtitles = listOf(
+            SubtitleCue(startMs = 5_000, endMs = 9_000, text = "fuera"),
+            SubtitleCue(startMs = 18_000, endMs = 22_000, text = "dentro"),
+            SubtitleCue(startMs = 28_000, endMs = 33_000, text = "corta al final")))
+        val r = TimelineOps.reel(t, 20_000, 30_000)
+        assertEquals(10_000L, r.totalMs)
+        assertEquals(listOf("dentro", "corta al final"), r.subtitles.map { it.text })
+        assertEquals(0L, r.subtitles[0].startMs); assertEquals(2_000L, r.subtitles[0].endMs)
+        assertEquals(8_000L, r.subtitles[1].startMs); assertEquals(10_000L, r.subtitles[1].endMs)
+    }
 }
