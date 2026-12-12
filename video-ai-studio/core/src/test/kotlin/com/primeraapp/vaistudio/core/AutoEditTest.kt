@@ -87,4 +87,15 @@ class AutoEditTest {
         assertTrue(bright.brightness < 0f && bright.brightness >= -0.2f)
         assertTrue(AutoEdit.suggestColor(emptyList()).isNeutral)
     }
+
+    @Test fun highlightsAcrossManyShortClipsRespectsTarget() {
+        // 60 clips de 5 s: antes dejaba >=3 s de cada uno (180 s) aunque el objetivo fuera 30 s
+        val rnd = Random(9)
+        val k = 60
+        val r = AutoEdit.highlightsAcross(List(k) { FloatArray(5) { rnd.nextFloat() } }, List(k) { FloatArray(5) { rnd.nextFloat() * 50 } },
+            List(k) { 5_000L }, List(k) { 1f }, 30_000L)
+        val kept = r.sumOf { l -> l.sumOf { it.last - it.first + 1 } }
+        assertTrue("kept=$kept", kept in 27_000..33_000)
+        assertTrue(r.count { it.isEmpty() } > 40)
+    }
 }

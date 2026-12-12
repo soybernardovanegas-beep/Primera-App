@@ -77,9 +77,10 @@ sealed interface AutoPlan {
         override val summary get() = "Encontré ${cuts.size} cambio(s) de escena. Dividiría el video en ${cuts.size + forTimeline.clips.size} clips."
         override val isEmpty get() = cuts.isEmpty()
     }
-    data class Highlights(override val forTimeline: Timeline, val keepByClip: Map<String, List<LongRange>>, val keptMs: Long) : AutoPlan {
-        override val summary get() = "Dejaría ${"%.1f".format(keptMs / 1000.0)} s de ${forTimeline.totalMs.formatDuration()}: los tramos con más movimiento y sonido."
-        override val isEmpty get() = keepByClip.isEmpty()
+    data class Highlights(override val forTimeline: Timeline, val keepByClip: Map<String, List<LongRange>>, val keptMs: Long, val moments: List<Long> = emptyList()) : AutoPlan {
+        override val summary get() = "Dejaría ${"%.1f".format(keptMs / 1000.0)} s de ${forTimeline.totalMs.formatDuration()} en ${moments.size} tramo(s), los de más movimiento y sonido. Empiezan en: " +
+            moments.take(12).joinToString(", ") { it.formatDuration() } + if (moments.size > 12) "…" else "."
+        override val isEmpty get() = moments.isEmpty()
     }
     data class Color(override val forTimeline: Timeline, val byClip: Map<String, com.primeraapp.vaistudio.core.ColorAdjust>) : AutoPlan {
         override val summary get() = "Ajustaría el color de ${byClip.size} clip(s) (brillo/contraste suaves)."
@@ -880,29 +881,30 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         AutoPlan.Color(t, out)
     }
 
-    /** Mejores momentos: reparte [targetSec] entre los clips según su duración y elige los tramos más activos de cada uno. */
+    /** Mejores momentos: elige los tramos más activos de TODO el video hasta [targetSec]; los cortes que no entran se quitan. */
     fun analyzeHighlights(targetSec: Int) = autoTask("Buscando mejores momentos…") { t ->
-        val total = t.totalMs
+        if (t.totalMs <= targetSec * 1000L) return@autoTask AutoPlan.Highlights(t, emptyMap(), t.totalMs, emptyList())
         val levels = HashMap<String, FloatArray>()
-        val keep = LinkedHashMap<String, List<LongRange>>()
-        var kept = 0L
+        val motion = ArrayList<FloatArray>(); val audio = ArrayList<FloatArray>()
         t.clips.forEachIndexed { i, c ->
-            val targetClip = (targetSec * 1000L * c.durationMs / total.coerceAtLeast(1))
-            val srcTarget = (targetClip * c.speed).toLong()
             val span = c.endMs - c.startMs
-            if (span <= srcTarget) { kept += c.durationMs; return@forEachIndexed }
             val samples = samplesFor(c, i, t.clips.size)
             val lv = levels.getOrPut(c.uri) {
                 try { SilenceAnalyzer.levels(app, Uri.parse(c.uri), { !job!!.isActive }) } catch (e: PcmDecoder.NoAudioException) { FloatArray(0) }
             }
-            val audio = AutoEdit.audioBins(SilenceAnalyzer.slice(lv, c.startMs, c.endMs), SilenceAnalyzer.WINDOW_MS)
-            val motion = AutoEdit.motionBins(samples, c.startMs, span)
-            val ranges = AutoEdit.highlights(motion, audio, span, srcTarget)
-            if (ranges.isEmpty()) { kept += c.durationMs; return@forEachIndexed }
-            keep[c.id] = ranges.map { (c.startMs + it.first)..(c.startMs + it.last) }
-            kept += (ranges.sumOf { it.last - it.first + 1 } / c.speed).toLong()
+            audio += AutoEdit.audioBins(SilenceAnalyzer.slice(lv, c.startMs, c.endMs), SilenceAnalyzer.WINDOW_MS)
+            motion += AutoEdit.motionBins(samples, c.startMs, span)
         }
-        AutoPlan.Highlights(t, keep, kept)
+        val per = AutoEdit.highlightsAcross(motion, audio, t.clips.map { it.endMs - it.startMs }, t.clips.map { it.speed }, targetSec * 1000L)
+        val keep = LinkedHashMap<String, List<LongRange>>()
+        val moments = ArrayList<Long>()
+        var kept = 0L
+        t.clips.forEachIndexed { i, c ->
+            val ranges = per[i]
+            keep[c.id] = ranges.map { (c.startMs + it.first)..(c.startMs + it.last) }
+            for (r in ranges) { moments += t.startOf(i) + (r.first / c.speed).toLong(); kept += ((r.last - r.first + 1) / c.speed).toLong() }
+        }
+        AutoPlan.Highlights(t, keep, kept, moments)
     }
 
     fun applyAutoPlan() {

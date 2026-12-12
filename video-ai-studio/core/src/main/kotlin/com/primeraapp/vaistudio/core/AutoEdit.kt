@@ -111,6 +111,50 @@ object AutoEdit {
     }
 
     /**
+     * "Mejores momentos" sobre varios clips a la vez: elige los tramos más activos de TODO el video hasta llegar a
+     * [targetMs] (tiempo de la línea de tiempo, ya con la velocidad aplicada). Devuelve, por clip, los rangos en ms
+     * RELATIVOS al inicio de su recorte; una lista vacía significa que ese clip no entra en el resumen.
+     */
+    fun highlightsAcross(motion: List<FloatArray>, audio: List<FloatArray>, spansMs: List<Long>, speeds: List<Float>,
+                         targetMs: Long, binMs: Long = 1000, segBins: Int = 3): List<List<LongRange>> {
+        val k = spansMs.size
+        val bins = IntArray(k) { ((spansMs[it] + binMs - 1) / binMs).toInt() }
+        val m = normalize(FloatArray(bins.sum()).also { out -> var o = 0; for (i in 0 until k) { motion[i].copyOf(bins[i]).copyInto(out, o); o += bins[i] } })
+        val a = normalize(FloatArray(bins.sum()).also { out -> var o = 0; for (i in 0 until k) { audio[i].copyOf(bins[i]).copyInto(out, o); o += bins[i] } })
+        val offs = IntArray(k); for (i in 1 until k) offs[i] = offs[i - 1] + bins[i - 1]
+        class Cand(val clip: Int, val st: Int, val seg: Int, val score: Double)
+        val cands = ArrayList<Cand>()
+        for (i in 0 until k) {
+            val seg = minOf(segBins, bins[i]); if (seg <= 0) continue
+            for (st in 0..bins[i] - seg) {
+                var sc = 0.0
+                for (b in st until st + seg) sc += 0.55 * m[offs[i] + b] + 0.45 * a[offs[i] + b]
+                cands += Cand(i, st, seg, sc / seg)
+            }
+        }
+        cands.sortByDescending { it.score }
+        val taken = Array(k) { BooleanArray(bins[it]) }
+        val chosen = Array(k) { mutableListOf<Int>() }
+        var total = 0L; var any = false
+        for (c in cands) {
+            if (total >= targetMs) break
+            if ((c.st until c.st + c.seg).any { taken[c.clip][it] }) continue
+            val srcLen = minOf(c.seg * binMs, spansMs[c.clip] - c.st * binMs)
+            val len = (srcLen / speeds[c.clip]).toLong()
+            if (any && total + len > targetMs && total + len - targetMs > binMs) continue
+            for (b in c.st until c.st + c.seg) taken[c.clip][b] = true
+            chosen[c.clip] += c.st; total += len; any = true
+        }
+        return List(k) { i ->
+            chosen[i].sorted().map { (it * binMs) until minOf(spansMs[i], (it + minOf(segBins, bins[i])) * binMs) }
+                .fold(mutableListOf<LongRange>()) { acc, r ->
+                    if (acc.isNotEmpty() && r.first <= acc.last().last + 1) acc[acc.lastIndex] = acc.last().first..r.last else acc += r
+                    acc
+                }
+        }
+    }
+
+    /**
      * Sugerencia de color a partir de la luminancia de las muestras: acerca el brillo medio a ~0,45 y, si la imagen
      * usa poco rango (apagada), sube el contraste. Cambios suaves: nunca pasa de ±0,2 de brillo ni +0,25 de contraste.
      */
