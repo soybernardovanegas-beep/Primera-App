@@ -20,6 +20,7 @@ import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
+import com.primeraapp.vaistudio.core.TextWrap
 import androidx.media3.effect.TextOverlay as GlTextOverlay
 import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.transformer.Composition
@@ -247,7 +248,7 @@ internal class TimedText(private val o: TextOverlay, private val scale: Float) :
     private val spannable: SpannableString = build()
 
     private fun build(): SpannableString {
-        val s = SpannableString(wrap(o.text))
+        val s = SpannableString(TextWrap.safe(o.text))
         val len = s.length
         s.setSpan(AbsoluteSizeSpan((o.sizePx * scale).toInt().coerceAtLeast(12)), 0, len, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         s.setSpan(ForegroundColorSpan(o.textColor.toInt()), 0, len, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -366,7 +367,7 @@ internal class SubtitleOverlay(
     private val blank = build(" ", style, scale)
 
     private fun build(t: String, st: SubtitleStyle, scale: Float): SpannableString {
-        val s = SpannableString(TimedText.wrap(t, 26))
+        val s = SpannableString(TextWrap.safe(t, 26))
         s.setSpan(AbsoluteSizeSpan((st.sizePx * scale).toInt().coerceAtLeast(12)), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         s.setSpan(ForegroundColorSpan(st.textColor.toInt()), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         val px = (st.sizePx * scale).toInt().coerceAtLeast(12)

@@ -159,6 +159,9 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     private var recordFile: File? = null
     private var recordStartMs = 0L
     private val prefs = app.getSharedPreferences("vai", android.content.Context.MODE_PRIVATE)
+    // Los almacenes van ANTES de cualquier bloque init: un init que los usara antes de crearlos daba NullPointerException al abrir la app.
+    private val musicStore by lazy { com.primeraapp.vaistudio.projects.MusicLibraryStore(File(app.filesDir, "musica")) }
+    private val templateStore by lazy { com.primeraapp.vaistudio.projects.TemplateStore(File(app.filesDir, "plantillas.json")) }
 
     init {
         _state.update { it.copy(transcribeUrl = prefs.getString("tUrl", "") ?: "", transcribeToken = prefs.getString("tToken", "") ?: "", glossary = prefs.getString("glossary", "") ?: "") }
@@ -966,7 +969,6 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- Biblioteca de música (canciones que sube el usuario; la app no descarga música por su cuenta) ----------
-    private val musicStore by lazy { com.primeraapp.vaistudio.projects.MusicLibraryStore(File(app.filesDir, "musica")) }
 
     fun loadMusic() { viewModelScope.launch { val l = withContext(Dispatchers.IO) { musicStore.list() }; _state.update { it.copy(music = l) } } }
 
@@ -1160,7 +1162,6 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     fun discardAutoPlan() = _state.update { it.copy(autoPlan = null) }
 
     // ---------- plantillas del usuario ----------
-    private val templateStore by lazy { com.primeraapp.vaistudio.projects.TemplateStore(File(app.filesDir, "plantillas.json")) }
 
     fun loadUserTemplates() { viewModelScope.launch { val l = withContext(Dispatchers.IO) { templateStore.list() }; _state.update { it.copy(userTemplates = l) } } }
 
