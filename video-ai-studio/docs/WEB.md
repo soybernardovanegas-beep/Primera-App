@@ -22,3 +22,10 @@ Es una sola página, `web/index.html`, sin dependencias. Corre en el navegador (
 4. Para la IA: en el servicio **video-ai-backend** (Environment) agrega `ALLOWED_ORIGINS` con la dirección del editor web (ej. `https://mi-editor.onrender.com`, sin barra final) y espera el redespliegue. Luego, en la web, toca **Servicio** y pon la dirección del backend y tu código.
 
 El código de acceso se guarda en el almacenamiento del navegador de cada persona. No lo compartas por chat.
+
+## Reels y música en la web
+- **Mi música:** sube canciones (se guardan en este navegador, IndexedDB) y márcales el estilo. Usa solo música que puedas usar comercialmente.
+- **Reels de los mejores momentos:** la IA lee el texto de los subtítulos (`/reels`; si faltan, los genera antes) y propone tramos; la música la elige `/music` entre tus canciones (solo nombres/estilos/duraciones, nunca el audio).
+- Al exportar un reel: título como gancho los primeros 3 s, música a 25 % con entrada de 0,8 s y salida de 1,5 s, y salta la intro de la canción si queda canción suficiente.
+- Como todo el editor web, se graba en tiempo real. "Exportar todos" descarga los reels uno tras otro (el navegador puede pedir permiso para descargas múltiples).
+- Probado con Chromium sin cabeza y un servicio simulado: la mezcla, los fundidos y el título se verificaron en el archivo exportado. No probado con Gemini real ni en Safari/Firefox.

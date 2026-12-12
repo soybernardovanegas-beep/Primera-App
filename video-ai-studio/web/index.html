@@ -99,6 +99,26 @@ dialog{background:var(--card);color:var(--txt);border:1px solid var(--line);bord
     <button id="podcast">Estilo podcast</button>
   </div>
   <div class="card">
+    <h2>Mi música</h2>
+    <div class="small">Sube las canciones que quieras usar y márcales el estilo. Se guardan solo en este navegador. Usa solo música que puedas usar comercialmente (revisa la licencia de donde la bajes). La IA elige entre estas canciones para cada reel; solo se envían nombres, estilos y duraciones, nunca el audio.</div>
+    <div class="row"><button id="musicAdd">Subir canciones</button><input id="musicFile" type="file" accept="audio/*" multiple hidden></div>
+    <div id="musicList" class="col"></div>
+  </div>
+  <div class="card" id="reelCard">
+    <h2>Reels de los mejores momentos</h2>
+    <div class="small">La IA lee el texto de los subtítulos (si faltan, los genera primero) y elige tramos con gancho e idea completa. Cada reel se exporta aparte.</div>
+    <div class="row">
+      <label class="small">Reels <select id="reelCount"><option>2</option><option selected>3</option><option>5</option></select></label>
+      <label class="small">Duración <select id="reelSec"><option value="15">15 s</option><option value="30" selected>30 s</option><option value="45">45 s</option><option value="60">60 s</option></select></label>
+      <label class="small">Música <select id="reelMusic"><option value="none">Sin música</option><option value="ai" selected>Elegida por IA</option><option value="order">En orden</option></select></label>
+      <label class="small"><input id="reelHook" type="checkbox" checked> Título como gancho (3 s)</label>
+    </div>
+    <button id="reelsGo" class="pri">Crear reels con IA</button>
+    <div class="small" id="reelMsg"></div>
+    <div id="reelList" class="col"></div>
+    <button id="reelAll" disabled>Exportar todos (uno tras otro)</button>
+  </div>
+  <div class="card">
     <h2>Exportar</h2>
     <div class="row"><button id="test10">Probar 10 s desde aquí</button><button id="export" class="pri">Exportar video</button><button id="stop" disabled>Cancelar</button></div>
     <div class="small">El video se graba <b>en tiempo real</b> (un video de 16 min tarda unos 16 min): deja esta pestaña abierta y a la vista. Todo se procesa en tu navegador; los videos no se suben a ningún servidor.</div>
@@ -228,6 +248,7 @@ function draw() {
   }
   const sub = S.subs.find(x => S.t >= x.start && S.t < x.end);
   if (sub) drawSub(ctx, w, h, sub.text, S.style);
+  if (S.hook && S.t >= S.hook.from && S.t - S.hook.from < 3) drawSub(ctx, w, h, S.hook.text, { ...S.style, size: 64, y: 0.18, shape: 'rect', bg: '#ffd400', bga: 1, fg: '#000000' });
 }
 
 // ---------- Interfaz ----------
@@ -362,7 +383,7 @@ function wav16(f32, rate) {
   return new Blob([b], { type: 'audio/wav' });
 }
 const CHUNK = 300, RATE = 16000;
-$('#ai').onclick = async () => {
+async function genSubs() {
   const msg = $('#aiMsg'), url = store.get('tUrl'), tok = store.get('tTok');
   if (!S.clips.length) { msg.textContent = 'Abre un video primero.'; return; }
   if (!url || !tok) { $('#cfg').click(); return; }
@@ -389,12 +410,13 @@ $('#ai').onclick = async () => {
     push(); S.subs = all.flatMap(c => (c.end - c.start > 5 || c.text.length > 44) ? splitCue(c) : [c]); ui();
     msg.textContent = S.subs.length + ' subtítulos generados. Revísalos: la transcripción automática puede equivocarse.';
   } catch (e) { msg.textContent = 'No pude generar los subtítulos: ' + (e.message || e) + (e instanceof TypeError ? ' (¿el servidor permite este sitio? ver docs/SERVIDOR.md)' : ''); }
-};
+}
+$('#ai').onclick = genSubs;
 
 // ---------- Exportar (graba el lienzo + el audio en tiempo real) ----------
 let recorder = null;
 function pickMime() { return ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m)) || ''; }
-async function record(from, to, label, name) {
+async function record(from, to, label, name, opts = {}) {
   if (!S.clips.length) return;
   audioInit(); await ac.resume(); pause(); spk.gain.value = 0;
   const mime = pickMime(), stream = cv.captureStream(30); dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
@@ -406,7 +428,9 @@ async function record(from, to, label, name) {
   const t0 = performance.now();
   const prog = setInterval(() => { msg.textContent = `${label}… ${fmt(S.t - from)} de ${fmt(to - from)}`; if (S.t >= to - 0.05 && S.playing) { clearInterval(prog); stopRec(); } }, 250);
   onEnd = () => { clearInterval(prog); stopRec(); };
+  const mus = opts.track ? startMusic(opts.track, to - from) : null;
   recorder.start(1000); await play(); await finished; clearInterval(prog); onEnd = null; pause(); spk.gain.value = 1;
+  if (mus) { try { mus.stop(); } catch {} }
   $('#export').disabled = $('#test10').disabled = false; $('#stop').disabled = true;
   const blob = new Blob(chunks, { type: (mime || 'video/webm').split(';')[0] }), ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
   // comprobar la duración real del archivo
@@ -419,6 +443,117 @@ function stopRec() { if (recorder && recorder.state !== 'inactive') recorder.sto
 $('#export').onclick = () => record(0, total(), 'Exportando', 'video_editado');
 $('#test10').onclick = () => record(S.t, Math.min(total(), S.t + 10), 'Probando', 'prueba_10s');
 $('#stop').onclick = () => { onEnd = null; stopRec(); };
+
+// ---------- Música: biblioteca (IndexedDB), elección y mezcla al exportar ----------
+S.music = []; S.reels = []; S.hook = null;
+const MOODS = ['energética', 'tranquila', 'motivadora', 'divertida', 'dramática', 'inspiradora', 'tecnológica', 'emotiva'];
+const idb = () => new Promise((res, rej) => { const r = indexedDB.open('vais', 1); r.onupgradeneeded = () => r.result.createObjectStore('music', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+async function dbDo(mode, fn) { const db = await idb(); return new Promise((res, rej) => { const tx = db.transaction('music', mode), st = tx.objectStore('music'), r = fn(st); tx.oncomplete = () => res(r && r.result); tx.onerror = () => rej(tx.error); }); }
+// Dónde arranca con fuerza la canción (mismo criterio que la app de Android): primer instante en que la media de 1 s llega a (percentil 90 − 6 dB)
+function hookStart(buf, needed) {
+  const ch = buf.getChannelData(0), win = Math.floor(buf.sampleRate * 0.02), n = Math.floor(ch.length / win), lv = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let a = 0; for (let k = 0; k < win; k++) a += ch[i * win + k] ** 2; lv[i] = 10 * Math.log10(a / win + 1e-10); }
+  const ok = [...lv].filter(x => x > -80).sort((a, b) => a - b); if (ok.length < 10) return 0;
+  const thr = ok[Math.min(ok.length - 1, Math.floor(ok.length * 0.9))] - 6, w = 50; let sum = 0;
+  for (let i = 0; i < n; i++) { sum += lv[i]; if (i >= w) sum -= lv[i - w];
+    if (i >= w - 1 && sum / w >= thr) { const st = Math.max(0, (i - w + 1) * 0.02 - 0.3); return (st < 2.5 || st > 30 || buf.duration - st < needed) ? 0 : st; } }
+  return 0;
+}
+async function decodeMusic(rec) {
+  const tmp = new AudioContext(); try { rec.buf = await tmp.decodeAudioData(await rec.file.arrayBuffer()); } finally { tmp.close(); }
+  rec.dur = rec.buf.duration; rec.hook = hookStart(rec.buf, 15); return rec;
+}
+function renderMusic() {
+  const box = $('#musicList'); box.innerHTML = '';
+  if (!S.music.length) { box.innerHTML = '<div class="small">Aún no hay canciones.</div>'; return; }
+  S.music.forEach(m => {
+    const d = document.createElement('div'); d.className = 'col';
+    d.innerHTML = '<div class="row"><b style="flex:1"></b><span class="small"></span><button>Quitar</button></div><div class="row tags"></div>';
+    d.querySelector('b').textContent = m.name; d.querySelector('.small').textContent = fmt(m.dur) + (m.hook ? ' · arranca en ' + fmt(m.hook) : '');
+    d.querySelector('button').onclick = async () => { await dbDo('readwrite', st => st.delete(m.id)); S.music = S.music.filter(x => x.id !== m.id); renderMusic(); };
+    MOODS.forEach(t => { const b = document.createElement('button'); b.textContent = t; b.style.opacity = m.tags.includes(t) ? 1 : .45; if (m.tags.includes(t)) b.className = 'pri';
+      b.onclick = async () => { m.tags = m.tags.includes(t) ? m.tags.filter(x => x !== t) : [...m.tags, t]; await dbDo('readwrite', st => st.put({ id: m.id, name: m.name, file: m.file, tags: m.tags })); renderMusic(); };
+      d.querySelector('.tags').appendChild(b); });
+    box.appendChild(d);
+  });
+}
+async function loadMusic() {
+  try { const all = await dbDo('readonly', st => st.getAll()); for (const r of all || []) { try { S.music.push(await decodeMusic({ ...r })); } catch {} } } catch {}
+  renderMusic();
+}
+$('#musicAdd').onclick = () => $('#musicFile').click();
+$('#musicFile').onchange = async e => {
+  for (const f of e.target.files) {
+    const rec = { id: crypto.randomUUID(), name: f.name.replace(/\.[^.]+$/, ''), file: f, tags: [] };
+    try { await decodeMusic(rec); } catch { $('#reelMsg').textContent = 'No pude leer ' + f.name + '.'; continue; }
+    if (rec.dur < 5) continue;
+    await dbDo('readwrite', st => st.put({ id: rec.id, name: rec.name, file: rec.file, tags: rec.tags })); S.music.push(rec);
+  }
+  e.target.value = ''; renderMusic();
+};
+// Mezcla: la canción entra en 0,8 s, sale en 1,5 s, a volumen bajo; arranca donde empieza con fuerza si queda canción suficiente
+function startMusic(m, len) {
+  const trim = (m.hook > 0 && m.dur - m.hook >= len) ? m.hook : 0, g = ac.createGain(), src = ac.createBufferSource(), t0 = ac.currentTime + 0.05, vol = 0.25;
+  src.buffer = m.buf; g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vol, t0 + 0.8);
+  g.gain.setValueAtTime(vol, t0 + Math.max(0.8, len - 1.5)); g.gain.linearRampToValueAtTime(0, t0 + len);
+  src.connect(g); g.connect(dest); src.start(t0, trim, Math.max(0.1, Math.min(len, m.dur - trim))); return src;
+}
+function musicInOrder(n, len) { const used = new Set(); return Array.from({ length: n }, (_, i) => { let pool = S.music.filter(m => !used.has(m.id)); if (!pool.length) { used.clear(); pool = S.music; }
+  const p = pool.find(m => m.dur >= len) || pool.slice().sort((a, b) => b.dur - a.dur)[0] || null; if (p) used.add(p.id); return p; }); }
+
+// ---------- Reels con IA ----------
+const svc = () => ({ url: store.get('tUrl'), tok: store.get('tTok') });
+async function callSvc(path, body) {
+  const { url, tok } = svc(); const r = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-app-token': tok }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('El servicio respondió ' + r.status)); return j;
+}
+function renderReels() {
+  const box = $('#reelList'); box.innerHTML = '';
+  S.reels.forEach((r, i) => { const d = document.createElement('div'); d.className = 'card';
+    d.innerHTML = '<b></b><div class="small t"></div><div class="small w"></div><div class="small m"></div><div class="row"><button class="go">Exportar este reel</button><button class="see">Ver</button></div>';
+    d.querySelector('b').textContent = (i + 1) + ') ' + r.title; d.querySelector('.t').textContent = fmt(r.from) + ' – ' + fmt(r.to) + ' (' + Math.round(r.to - r.from) + ' s)';
+    d.querySelector('.w').textContent = r.reason || ''; d.querySelector('.m').textContent = r.track ? '♪ ' + r.track.name + (r.why ? ' (' + r.why + ')' : '') : '';
+    d.querySelector('.see').onclick = () => { pause(); seekTo(r.from); };
+    d.querySelector('.go').onclick = () => exportReel(i); box.appendChild(d); });
+  $('#reelAll').disabled = !S.reels.length;
+}
+async function exportReel(i) {
+  const r = S.reels[i]; if (!r) return;
+  S.hook = $('#reelHook').checked && r.title ? { text: r.title.slice(0, 60), from: r.from } : null;
+  try { await record(r.from, r.to, 'Reel ' + (i + 1), 'reel_' + (i + 1) + '_' + r.title.toLowerCase().replace(/[^a-z0-9áéíóúñ]+/gi, '-').slice(0, 30), { track: r.track }); } finally { S.hook = null; }
+}
+$('#reelAll').onclick = async () => { for (let i = 0; i < S.reels.length; i++) await exportReel(i); $('#reelMsg').textContent = 'Listo. Si el navegador pidió permiso para descargar varios archivos, acéptalo.'; };
+$('#reelsGo').onclick = async () => {
+  const msg = $('#reelMsg'), { url, tok } = svc();
+  if (!S.clips.length) { msg.textContent = 'Abre un video primero.'; return; }
+  if (!url || !tok) { $('#cfg').click(); return; }
+  try {
+    if (S.subs.length < 3) { msg.textContent = 'Generando subtítulos primero…'; await genSubs(); if (S.subs.length < 3) { msg.textContent = 'Sin subtítulos no puedo elegir. ' + $('#aiMsg').textContent; return; } }
+    if (!confirm('Se enviará el TEXTO de los subtítulos (no el video ni el audio) a tu servicio en internet:\n' + url + '\n¿Continuar?')) return;
+    const count = +$('#reelCount').value, sec = +$('#reelSec').value, T = total();
+    msg.textContent = 'La IA está eligiendo los reels…';
+    const j = await callSvc('/reels', { cues: S.subs.map(c => ({ start: Math.round(c.start * 1000), end: Math.round(c.end * 1000), text: c.text })), count, reelSec: sec, lang: 'es' });
+    const picks = []; for (const p of j.reels || []) { const from = Math.max(0, p.startMs / 1000), to = Math.min(T, p.endMs / 1000);
+      if (to - from >= 3 && !picks.some(x => from < x.to && to > x.from)) picks.push({ from, to, title: String(p.title || 'Reel').slice(0, 80), reason: String(p.reason || '').slice(0, 200) }); }
+    picks.length = Math.min(picks.length, count);
+    let note = '';
+    const mode = $('#reelMusic').value;
+    if (mode !== 'none') {
+      if (!S.music.length) note = 'Tu biblioteca de música está vacía: los reels quedan sin música. ';
+      else {
+        const order = musicInOrder(picks.length, sec); picks.forEach((p, i) => p.track = order[i]);
+        if (mode === 'ai') try {
+          const m = await callSvc('/music', { reels: picks.map(p => ({ title: p.title, reason: p.reason, text: S.subs.filter(c => c.end > p.from && c.start < p.to).map(c => c.text).join(' ') })),
+            tracks: S.music.map(t => ({ id: t.id, name: t.name, tags: t.tags, durationMs: Math.round(t.dur * 1000) })), lang: 'es' });
+          (m.picks || []).forEach(x => { const t = S.music.find(y => y.id === x.trackId); if (t && picks[x.reelIndex]) { picks[x.reelIndex].track = t; picks[x.reelIndex].why = x.why; } });
+        } catch (e) { note = 'No pude consultar a la IA para la música (' + e.message + '); la repartí en orden. '; }
+      }
+    }
+    S.reels = picks; renderReels();
+    msg.textContent = note + (picks.length ? picks.length + ' reel(s) propuestos. Revísalos y exporta.' : 'La IA no encontró tramos adecuados.');
+  } catch (e) { msg.textContent = 'No pude crear los reels: ' + (e.message || e) + (e instanceof TypeError ? ' (¿el servidor permite este sitio? ver docs/SERVIDOR.md)' : ''); }
+};
+loadMusic(); renderReels();
 
 ui(); requestAnimationFrame(tick);
 window.__S = S; // para pruebas

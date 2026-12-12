@@ -31,3 +31,13 @@ Marca cada punto con un video corto (1–2 min) y otro largo (15+ min). Anota mo
 
 ## Si algo falla
 IA → «Registro de fallos»: copia el texto (puede nombrar archivos del teléfono; revísalo).
+
+## Lista de prueba: reels, música, reencuadre, muletillas (v21)
+1. **Crear reels con IA** (IA → Edición automática): ¿se generan los subtítulos solos si faltan? ¿la propuesta muestra título, motivo y ♪? Al aplicar, ¿aparecen proyectos "Reel N – título"?
+2. **Música:** abre un reel, dale play: ¿suena la canción baja y se corta limpio? Exporta: ¿entra y sale suave? ¿baja cuando hablan? ¿salta la intro ("desde 0:08" en la propuesta)?
+3. **Título de gancho:** ¿aparece arriba en los primeros 3 s del reel?
+4. **Exportar todos los reels** (pestaña Proyectos): ¿exporta uno por uno, y "Guardar todos"/"Compartir todos" funcionan?
+5. **Reencuadre a vertical** (video horizontal, preset vertical): ¿la vista previa y el exportado muestran a la persona centrada? Es una posición fija por clip; no sigue movimiento.
+6. **Muletillas:** activa "Incluir muletillas", genera subtítulos, toca "Quitar muletillas". El modelo puede no conservar los "eh": si no encuentra, es esperable.
+7. **Diagnóstico** (IA → Soporte): comparte el texto si algo tarda o falla.
+8. **Uso del equipo** (IA → Soporte): solo con el código de administrador (`ADMIN_CODE` en el servicio).
