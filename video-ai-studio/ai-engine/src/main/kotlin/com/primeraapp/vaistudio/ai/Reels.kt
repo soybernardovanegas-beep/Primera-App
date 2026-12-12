@@ -27,3 +27,22 @@ object ReelParser {
         return out
     }
 }
+
+/** Música elegida por la IA para un reel. */
+data class MusicChoice(val reelIndex: Int, val trackId: String, val why: String)
+
+object MusicParser {
+    /** Solo ids que existen en la biblioteca, reelIndex en rango, una canción por reel. */
+    fun parse(json: JSONObject, reelCount: Int, validIds: Set<String>): List<MusicChoice> {
+        val arr = json.optJSONArray("picks") ?: return emptyList()
+        val seen = mutableSetOf<Int>()
+        val out = mutableListOf<MusicChoice>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val idx = o.optInt("reelIndex", -1); val id = o.optString("trackId", "")
+            if (idx !in 0 until reelCount || id !in validIds || !seen.add(idx)) continue
+            out += MusicChoice(idx, id, o.optString("why", "").trim().take(160))
+        }
+        return out.sortedBy { it.reelIndex }
+    }
+}

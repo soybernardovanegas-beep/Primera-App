@@ -83,12 +83,14 @@ sealed interface AutoPlan {
         override val isEmpty get() = moments.isEmpty()
     }
     data class Reels(override val forTimeline: Timeline, val windows: List<LongRange>, val reelSec: Int,
-                     val titles: List<String> = emptyList(), val reasons: List<String> = emptyList()) : AutoPlan {
+                     val titles: List<String> = emptyList(), val reasons: List<String> = emptyList(),
+                     val music: List<com.primeraapp.vaistudio.core.MusicTrack?> = emptyList(), val musicWhy: List<String> = emptyList(), val musicNote: String? = null) : AutoPlan {
         override val summary get() = "Crearía ${windows.size} reel(s) de ~$reelSec s como proyectos nuevos (el video actual no cambia):\n" +
             windows.mapIndexed { i, r ->
                 "${i + 1}) ${r.first.formatDuration()}–${(r.last + 1).formatDuration()}" + titles.getOrNull(i)?.let { " · $it" }.orEmpty() +
-                    reasons.getOrNull(i)?.takeIf { it.isNotBlank() }?.let { "\n   $it" }.orEmpty()
-            }.joinToString("\n") +
+                    reasons.getOrNull(i)?.takeIf { it.isNotBlank() }?.let { "\n   $it" }.orEmpty() +
+                    music.getOrNull(i)?.let { "\n   ♪ ${it.name}" + musicWhy.getOrNull(i)?.takeIf { w -> w.isNotBlank() }?.let { w -> " ($w)" }.orEmpty() }.orEmpty()
+            }.joinToString("\n") + (musicNote?.let { "\n$it" } ?: "") +
             "\nCada uno lleva los subtítulos de su tramo. No incluye música ni voz en off."
         override val isEmpty get() = windows.isEmpty()
     }
@@ -125,6 +127,7 @@ data class EditorState(
     val transcribeUrl: String = "",
     val glossary: String = "",
     val transcribeToken: String = "",
+    val music: List<com.primeraapp.vaistudio.core.MusicTrack> = emptyList(),
 ) {
     val timeline get() = history.present
     val selected: TimelineClip? get() = timeline.clips.firstOrNull { it.id == selectedClipId }
@@ -147,7 +150,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(transcribeUrl = prefs.getString("tUrl", "") ?: "", transcribeToken = prefs.getString("tToken", "") ?: "", glossary = prefs.getString("glossary", "") ?: "") }
     }
 
-    init { loadUserTemplates() }
+    init { loadUserTemplates(); loadMusic() }
 
     init {
         // Recuperar sesión: abre el proyecto más reciente y guarda automáticamente los cambios.
@@ -917,8 +920,68 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         AutoPlan.Highlights(t, keep, kept, moments)
     }
 
+    // ---------- Biblioteca de música (canciones que sube el usuario; la app no descarga música por su cuenta) ----------
+    private val musicStore by lazy { com.primeraapp.vaistudio.projects.MusicLibraryStore(File(app.filesDir, "musica")) }
+
+    fun loadMusic() { viewModelScope.launch { val l = withContext(Dispatchers.IO) { musicStore.list() }; _state.update { it.copy(music = l) } } }
+
+    fun importMusicLibrary(items: List<Pair<Uri, String>>) {
+        if (items.isEmpty()) return
+        runTask {
+            _state.update { it.copy(busy = Busy("Importando música…")) }
+            var ok = 0; var bad = 0
+            withContext(Dispatchers.IO) {
+                items.forEach { (uri, name) ->
+                    val id = java.util.UUID.randomUUID().toString()
+                    val safe = name.replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").take(80).ifBlank { "cancion" }
+                    val file = File(musicStore.dir.apply { mkdirs() }, "${id.take(8)}_$safe")
+                    try {
+                        app.contentResolver.openInputStream(uri)!!.use { i -> file.outputStream().use { o -> i.copyTo(o) } }
+                        val dur = durationOf(file)
+                        if (dur == null || dur < 5_000) { file.delete(); bad++ }
+                        else { musicStore.add(com.primeraapp.vaistudio.core.MusicTrack(id, safe.substringBeforeLast('.'), file.name, dur)); ok++ }
+                    } catch (e: Exception) { file.delete(); bad++ }
+                }
+            }
+            val l = withContext(Dispatchers.IO) { musicStore.list() }
+            _state.update { it.copy(music = l, message = "Música importada: $ok." + if (bad > 0) " No pude leer $bad archivo(s)." else "") }
+        }
+    }
+
+    fun setMusicTags(id: String, tags: List<String>) {
+        viewModelScope.launch { withContext(Dispatchers.IO) { musicStore.setTags(id, tags) }; loadMusic() }
+    }
+
+    fun removeMusicTrack(id: String) {
+        viewModelScope.launch { withContext(Dispatchers.IO) { musicStore.remove(id) }; loadMusic() }
+    }
+
+    /** Música de cada reel: [mode] "ai" (la IA elige por lo que se dice), "order" (reparte en orden) o "none". Si la IA falla, cae a "order" y lo dice. */
+    private suspend fun pickMusic(mode: String, t: Timeline, windows: List<LongRange>, titles: List<String>, reasons: List<String>):
+        Triple<List<com.primeraapp.vaistudio.core.MusicTrack?>, List<String>, String?> {
+        val none = Triple(windows.map { null }, emptyList<String>(), null as String?)
+        if (mode == "none") return none
+        val lib = withContext(Dispatchers.IO) { musicStore.list() }
+        if (lib.isEmpty()) return Triple(windows.map { null }, emptyList(), "Tu biblioteca de música está vacía: los reels quedan sin música. Sube canciones en IA → Mi música.")
+        val order = com.primeraapp.vaistudio.core.MusicPicker.inOrder(lib, windows.map { it.last - it.first + 1 })
+        if (mode != "ai") return Triple(order, emptyList(), null)
+        return try {
+            val cl = client()
+            val reels = windows.mapIndexed { i, r ->
+                val text = t.subtitles.filter { it.endMs > r.first && it.startMs <= r.last }.joinToString(" ") { it.text }
+                Triple(titles.getOrNull(i) ?: "Reel ${i + 1}", reasons.getOrNull(i).orEmpty(), text)
+            }
+            val picks = withContext(Dispatchers.IO) { cl.music(reels, lib) }
+            val byReel = picks.associateBy { it.reelIndex }
+            val chosen = windows.indices.map { i -> byReel[i]?.let { p -> lib.firstOrNull { it.id == p.trackId } } ?: order[i] }
+            Triple(chosen, windows.indices.map { byReel[it]?.why.orEmpty() }, if (picks.size < windows.size) "La IA no eligió música para todos; completé con tu biblioteca en orden." else null)
+        } catch (e: Exception) {
+            Triple(order, emptyList(), "No pude consultar a la IA para la música (${e.message}); la repartí en orden desde tu biblioteca.")
+        }
+    }
+
     /** Reels: los [count] mejores tramos continuos de [reelSec] s de todo el video, para guardarlos como proyectos aparte. */
-    fun analyzeReels(count: Int, reelSec: Int) = autoTask("Buscando mejores momentos para reels…") { t ->
+    fun analyzeReels(count: Int, reelSec: Int, musicMode: String = "none") = autoTask("Buscando mejores momentos para reels…") { t ->
         val levels = HashMap<String, FloatArray>()
         val mo = ArrayList<Float>(); val au = ArrayList<Float>()
         t.clips.forEachIndexed { i, c ->
@@ -936,11 +999,13 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             }
         }
         val raw = AutoEdit.reelWindows(mo.toFloatArray(), au.toFloatArray(), t.totalMs, reelSec * 1000L, count)
-        AutoPlan.Reels(t, raw.map { AutoEdit.snapToCues(it, t.subtitles, t.totalMs) }, reelSec)
+        val windows = raw.map { AutoEdit.snapToCues(it, t.subtitles, t.totalMs) }
+        val (music, why, note) = pickMusic(musicMode, t, windows, emptyList(), emptyList())
+        AutoPlan.Reels(t, windows, reelSec, music = music, musicWhy = why, musicNote = note)
     }
 
     /** Reels elegidos por IA a partir del texto de los subtítulos (hay que generarlos antes). Solo se envía texto. */
-    fun analyzeReelsAi(count: Int, reelSec: Int) {
+    fun analyzeReelsAi(count: Int, reelSec: Int, musicMode: String = "none") {
         if (!requireClips()) return
         val t = _state.value.timeline
         if (t.subtitles.size < 3) { showMessage("Primero genera los subtítulos (panel Subtítulos): la IA elige por lo que se dice."); return }
@@ -948,7 +1013,9 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             val cl = client()
             _state.update { it.copy(busy = Busy("La IA está eligiendo los reels…"), autoPlan = null) }
             val picks = withContext(Dispatchers.IO) { cl.reels(t.subtitles, count, reelSec, t.totalMs) }
-            _state.update { it.copy(autoPlan = AutoPlan.Reels(t, picks.map { p -> p.startMs..(p.endMs - 1) }, reelSec, picks.map { p -> p.title }, picks.map { p -> p.reason })) }
+            val windows = picks.map { p -> p.startMs..(p.endMs - 1) }
+            val (music, why, note) = pickMusic(musicMode, t, windows, picks.map { p -> p.title }, picks.map { p -> p.reason })
+            _state.update { it.copy(autoPlan = AutoPlan.Reels(t, windows, reelSec, picks.map { p -> p.title }, picks.map { p -> p.reason }, music, why, note)) }
         }
     }
 
@@ -960,7 +1027,17 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                 plan.windows.forEachIndexed { i, r ->
                     val name = "Reel ${i + 1} – " + (plan.titles.getOrNull(i)?.takeIf { it.isNotBlank() } ?: base)
                     val id = store.create(name)
-                    store.save(id, name, TimelineOps.reel(plan.forTimeline, r.first, r.last + 1), preset)
+                    var tl = TimelineOps.reel(plan.forTimeline, r.first, r.last + 1)
+                    plan.music.getOrNull(i)?.let { m ->
+                        val src = musicStore.file(m)
+                        val dst = File(Files.audioDir(app), "lib_${m.id.take(8)}_${m.fileName}")   // nombre estable: varios reels comparten el archivo
+                        if (src.exists()) {
+                            if (!dst.exists()) src.copyTo(dst)
+                            tl = TimelineOps.addTrack(tl, AudioTrack(kind = TrackKind.MUSIC, uri = Uri.fromFile(dst).toString(), name = m.name, durationMs = m.durationMs, volume = 0.25f))
+                                .copy(duckMusic = tl.subtitles.isNotEmpty())   // baja la música cuando hay voz
+                        }
+                    }
+                    store.save(id, name, tl, preset)
                 }
             }
             refreshProjects()

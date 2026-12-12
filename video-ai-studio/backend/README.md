@@ -39,3 +39,8 @@ Sin configuración, el navegador no puede llamar al servicio. Para el editor web
 Recibe `{cues:[{start,end,text}], count, reelSec, lang}` (solo el TEXTO de los subtítulos, en ms) y devuelve `{reels:[{startMs,endMs,title,reason}]}`.
 La IA elige por índice de subtítulo y el servidor valida: índices existentes, duración llevada a ~`reelSec` (entre 0,5x y 1,5x), sin solapes y como máximo 8.
 Gasta del límite diario del **asistente**. No envía audio ni video.
+
+## Música para reels (`POST /music`)
+
+Recibe `{reels:[{title,reason,text}], tracks:[{id,name,tags,durationMs}]}` (nombres, estilos y duraciones de la biblioteca del usuario; **nunca audio**) y devuelve `{picks:[{reelIndex,trackId,why}]}`.
+El servidor valida: solo ids de la biblioteca, una canción por reel y sin repetir mientras alcancen. Gasta del límite del asistente.

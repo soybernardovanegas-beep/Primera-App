@@ -127,3 +127,33 @@ export function normalizeReels(raw, cues, count, reelSec) {
   }
   return out;
 }
+
+// ---------- Música para reels: la IA elige de la biblioteca del usuario (solo nombres, estilos y duraciones; nunca audio) ----------
+export const MUSIC_PROMPT = (reels, tracks, lang) => `Eres editor de reels (TikTok, Reels, Shorts) en ${lang}. Debes elegir la música de fondo de cada reel usando SOLO las canciones de la biblioteca del usuario.
+Biblioteca (id | nombre | estilos | duración en segundos):
+${tracks.map((t) => `${t.id} | ${t.name} | ${t.tags.join(', ') || 'sin estilos'} | ${Math.round(t.durationMs / 1000)}`).join('\n')}
+Reels (índice | título | por qué funciona | texto que se dice):
+${reels.map((r, i) => `${i} | ${r.title} | ${r.reason} | ${r.text.slice(0, 500)}`).join('\n')}
+Para cada reel elige la canción cuyo estilo y nombre mejor acompañen el tono de lo que se dice (ritmo, emoción, energía). Prefiere canciones que duren al menos lo que dura el reel. Si hay suficientes canciones, no repitas la misma en dos reels.
+Devuelve SOLO JSON: picks = lista con reelIndex, trackId (exactamente un id de la biblioteca) y why (una frase). NO inventes ids.`;
+
+export const MUSIC_SCHEMA = {
+  type: 'OBJECT',
+  properties: { picks: { type: 'ARRAY', items: { type: 'OBJECT', properties: { reelIndex: { type: 'INTEGER' }, trackId: { type: 'STRING' }, why: { type: 'STRING' } }, required: ['reelIndex', 'trackId', 'why'] } } },
+  required: ['picks'],
+};
+
+/** No se confía en el modelo: solo ids de la biblioteca, un máximo de una canción por reel, y sin repetir mientras alcancen las canciones. */
+export function normalizeMusic(raw, reelCount, tracks) {
+  const ids = new Set(tracks.map((t) => t.id));
+  const noRepeat = tracks.length >= reelCount;
+  const used = new Set(); const seen = new Set(); const out = [];
+  for (const p of Array.isArray(raw?.picks) ? raw.picks : []) {
+    const i = Math.trunc(Number(p?.reelIndex)); const id = String(p?.trackId ?? '');
+    if (!Number.isFinite(i) || i < 0 || i >= reelCount || seen.has(i) || !ids.has(id)) continue;
+    if (noRepeat && used.has(id)) continue;
+    seen.add(i); used.add(id);
+    out.push({ reelIndex: i, trackId: id, why: String(p?.why ?? '').trim().slice(0, 160) });
+  }
+  return out.sort((a, b) => a.reelIndex - b.reelIndex);
+}

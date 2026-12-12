@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizePlan, normalizeContent, normalizeReels, MAX_ACTIONS } from './actions.mjs';
+import { normalizePlan, normalizeContent, normalizeReels, normalizeMusic, MAX_ACTIONS } from './actions.mjs';
 
 test('limita rangos y rellena valores por defecto', () => {
   const p = normalizePlan({ actions: [{ type: 'set_speed', speed: 99 }, { type: 'remove_silences', sensitivity: 5, minSilenceMs: 10 }, { type: 'trim_to_duration', seconds: 'x' }], unsupported: [] });
@@ -48,4 +48,17 @@ test('reels: respeta el máximo pedido y no revienta con basura', () => {
   assert.deepEqual(normalizeReels(null, cues, 3, 30), []);
   const many = { reels: [0, 12, 24, 30].map((i) => ({ startIndex: i, endIndex: i + 9, title: 't' + i, reason: '' })) };
   assert.equal(normalizeReels(many, cues, 2, 30).length, 2);
+});
+
+const lib = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+test('música: solo ids de la biblioteca, uno por reel, sin repetir si alcanzan', () => {
+  const p = normalizeMusic({ picks: [
+    { reelIndex: 0, trackId: 'a', why: 'x' }, { reelIndex: 1, trackId: 'zzz', why: 'inventada' }, { reelIndex: 1, trackId: 'a', why: 'repite' },
+    { reelIndex: 1, trackId: 'b', why: 'ok' }, { reelIndex: 1, trackId: 'c', why: 'dup reel' }, { reelIndex: 9, trackId: 'c', why: 'fuera' } ] }, 2, lib);
+  assert.deepEqual(p.map((x) => [x.reelIndex, x.trackId]), [[0, 'a'], [1, 'b']]);
+});
+test('música: con pocas canciones sí puede repetir; basura no revienta', () => {
+  const p = normalizeMusic({ picks: [{ reelIndex: 0, trackId: 'a', why: '' }, { reelIndex: 1, trackId: 'a', why: '' }] }, 2, [{ id: 'a' }]);
+  assert.equal(p.length, 2);
+  assert.deepEqual(normalizeMusic(undefined, 3, lib), []);
 });

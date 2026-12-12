@@ -85,13 +85,14 @@ fun AiScreen(state: EditorState, vm: ProjectViewModel, onEditor: () -> Unit) {
 
         SilencePanel(state, vm, hasClips && idle, onEditor)
         SubtitlesPanel(state, vm, hasClips && idle)
+        MusicPanel(state, vm, idle)
         AutoPanel(state, vm, hasClips && idle, onEditor)
         SupportPanel(state, vm)
         AssistantPanel(state, vm, hasClips && idle)
         GeneratorPanel(state, vm, idle)
 
         Panel("Aún no disponible") {
-            Text("Sugerir música (no incluyo música: tendrías que traer la tuya), subtítulos animados palabra por palabra y mejora de video (estabilización, resolución) llegan después. No hay botones falsos aquí.",
+            Text("Subtítulos animados palabra por palabra y mejora de video (estabilización, resolución) llegan después. No hay botones falsos aquí.",
                 style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         }
     }
@@ -355,10 +356,54 @@ private fun GeneratorPanel(state: EditorState, vm: ProjectViewModel, enabled: Bo
 }
 
 @Composable
+private fun MusicPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean) {
+    val ctx = LocalContext.current
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+        vm.importMusicLibrary(uris.map { u ->
+            val name = ctx.contentResolver.query(u, null, null, null, null)?.use { c ->
+                val i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (c.moveToFirst() && i >= 0) c.getString(i) else null
+            } ?: "cancion"
+            u to name
+        })
+    }
+    var open by remember { mutableStateOf(false) }
+    Panel("Mi música") {
+        Text("Sube aquí las canciones que quieras usar y márcales el estilo. La app no descarga música por su cuenta: usa solo música que puedas usar comercialmente (revisa la licencia de donde la bajes) y, si exige dar crédito, ponlo en tu publicación. La IA elige entre estas canciones para cada reel.",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { pick.launch(arrayOf("audio/*")) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Subir canciones") }
+            if (state.music.isNotEmpty()) OutlinedButton(onClick = { open = !open }) { Text(if (open) "Ocultar lista" else "Ver lista (${state.music.size})") }
+        }
+        if (state.music.isEmpty()) Text("Aún no hay canciones.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        else if (!open) Text("${state.music.size} canción(es) en la biblioteca.", style = MaterialTheme.typography.bodySmall)
+        if (open) Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            state.music.forEach { m ->
+                Card(colors = CardDefaults.cardColors(containerColor = VaiColors.GraphiteHigh)) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${m.name} · ${m.durationMs / 60000}:${"%02d".format(m.durationMs / 1000 % 60)}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            TextButton(onClick = { vm.removeMusicTrack(m.id) }) { Text("Quitar") }
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            com.primeraapp.vaistudio.core.MusicMoods.ALL.forEach { tag ->
+                                val on = tag in m.tags
+                                FilterChip(selected = on, onClick = { vm.setMusicTags(m.id, if (on) m.tags - tag else m.tags + tag) }, label = { Text(tag) })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AutoPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean, onEditor: () -> Unit) {
     var target by remember { mutableStateOf(30) }
     var reelSec by remember { mutableStateOf(30) }
     var reelCount by remember { mutableStateOf(3) }
+    var musicMode by remember { mutableStateOf("none") }
     val plan = state.autoPlan
     Panel("Edición automática") {
         Text("Todo se calcula en tu teléfono, sin enviar nada. NO es inteligencia artificial: mira cambios de imagen, movimiento, volumen y brillo, así que no entiende qué pasa en el video. Siempre ves la propuesta antes de aplicarla. Tarda unos segundos por cada minuto de video.",
@@ -375,9 +420,16 @@ private fun AutoPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean
             listOf(2, 3, 5).forEach { v -> FilterChip(selected = reelCount == v, onClick = { reelCount = v }, label = { Text("$v reels") }) }
             listOf(15, 30, 45, 60).forEach { v -> FilterChip(selected = reelSec == v, onClick = { reelSec = v }, label = { Text("de $v s") }) }
         }
-        Button(onClick = { vm.analyzeReelsAi(reelCount, reelSec) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Crear reels con IA") }
+        Text("Música de fondo", style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = musicMode == "none", onClick = { musicMode = "none" }, label = { Text("Sin música") })
+            FilterChip(selected = musicMode == "ai", onClick = { musicMode = "ai" }, label = { Text("Elegida por IA") })
+            FilterChip(selected = musicMode == "order", onClick = { musicMode = "order" }, label = { Text("En orden") })
+        }
+        if (musicMode != "none" && state.music.isEmpty()) Text("Tu biblioteca está vacía: sube canciones en el panel \"Mi música\".", style = MaterialTheme.typography.bodySmall, color = VaiColors.Violet)
+        Button(onClick = { vm.analyzeReelsAi(reelCount, reelSec, musicMode) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Crear reels con IA") }
         Text("La IA lee el texto de los subtítulos (hay que generarlos antes) y elige tramos con gancho e idea completa. Solo se envía el texto a tu servicio, no el video ni el audio.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
-        OutlinedButton(onClick = { vm.analyzeReels(reelCount, reelSec) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Crear reels sin IA (movimiento y volumen)") }
+        OutlinedButton(onClick = { vm.analyzeReels(reelCount, reelSec, musicMode) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Crear reels sin IA (movimiento y volumen)") }
         Button(onClick = { vm.analyzeAutoColor() }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Mejorar color automáticamente") }
         if (plan != null) {
             val bring = remember { BringIntoViewRequester() }

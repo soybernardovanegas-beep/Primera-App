@@ -4,7 +4,7 @@
 import http from 'node:http';
 import { createAccess, loadConfig } from './access.mjs';
 import { normalizeCues, PROMPT } from './cues.mjs';
-import { normalizePlan, normalizeContent, REELS_PROMPT, REELS_SCHEMA, normalizeReels, ASSISTANT_PROMPT, ASSISTANT_SCHEMA, GENERATE_PROMPT, GENERATE_SCHEMA } from './actions.mjs';
+import { normalizePlan, normalizeContent, REELS_PROMPT, REELS_SCHEMA, normalizeReels, MUSIC_PROMPT, MUSIC_SCHEMA, normalizeMusic, ASSISTANT_PROMPT, ASSISTANT_SCHEMA, GENERATE_PROMPT, GENERATE_SCHEMA } from './actions.mjs';
 
 const PORT = process.env.PORT || 8787;
 const KEY = process.env.GEMINI_API_KEY;
@@ -76,8 +76,8 @@ http.createServer(async (req, res) => {
       const u = access.peek(req.headers['x-app-token']);
       return u ? send(200, u) : send(401, { error: 'no autorizado' });
     }
-    if (req.method !== 'POST' || !['/transcribe', '/assistant', '/generate', '/reels'].includes(url.pathname)) return send(404, { error: 'no encontrado' });
-    const kind = url.pathname === '/reels' ? 'assistant' : url.pathname.slice(1); // los reels gastan del límite del asistente
+    if (req.method !== 'POST' || !['/transcribe', '/assistant', '/generate', '/reels', '/music'].includes(url.pathname)) return send(404, { error: 'no encontrado' });
+    const kind = ['/reels', '/music'].includes(url.pathname) ? 'assistant' : url.pathname.slice(1); // los reels gastan del límite del asistente
     const code = req.headers['x-app-token'];
     const gate = access.check(code, kind);
     if (!gate.ok) return send(gate.status, { error: gate.error });
@@ -99,6 +99,16 @@ http.createServer(async (req, res) => {
       const reels = normalizeReels(await gemini(REELS_PROMPT(list, count, sec, LANGS[lang] || LANGS.es), REELS_SCHEMA), list, count, sec);
       console.log(`reels -> ${reels.length} de ${list.length} cues`);
       return send(200, { reels, model: TEXT_MODEL });
+    }
+    if (url.pathname === '/music') {
+      const { reels, tracks, lang } = await readJson(req);
+      const rs = (Array.isArray(reels) ? reels : []).slice(0, 8).map((r) => ({ title: String(r?.title ?? '').slice(0, 80), reason: String(r?.reason ?? '').slice(0, 200), text: String(r?.text ?? '') }));
+      const ts = (Array.isArray(tracks) ? tracks : []).slice(0, 200).map((t) => ({ id: String(t?.id ?? ''), name: String(t?.name ?? '').slice(0, 80), durationMs: Number(t?.durationMs) || 0,
+        tags: (Array.isArray(t?.tags) ? t.tags : []).map((x) => String(x).slice(0, 30)).slice(0, 8) })).filter((t) => t.id);
+      if (!rs.length || !ts.length) return send(400, { error: 'Faltan reels o canciones en la biblioteca.' });
+      const picks = normalizeMusic(await gemini(MUSIC_PROMPT(rs, ts, LANGS[lang] || LANGS.es), MUSIC_SCHEMA), rs.length, ts);
+      console.log(`music -> ${picks.length} de ${rs.length} reels, ${ts.length} canciones`);
+      return send(200, { picks, model: TEXT_MODEL });
     }
     if (url.pathname === '/generate') {
       const { idea, lang } = await readJson(req);
