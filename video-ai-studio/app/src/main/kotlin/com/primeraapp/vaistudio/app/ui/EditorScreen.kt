@@ -182,6 +182,9 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
                         val sizeSp = st.sizePx * maxWidth.value / 1080f
                         Text(
                             c.text, fontSize = sizeSp.sp, lineHeight = (sizeSp * 1.2f).sp, color = Color(st.textColor.toInt()),
+                            fontFamily = com.primeraapp.vaistudio.core.SubtitleFonts.of(st.font).let { f ->
+                                androidx.compose.ui.text.font.FontFamily(android.graphics.Typeface.create(f.family, if (f.bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL))
+                            },
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             modifier = Modifier.align(Alignment.TopCenter)
                                 .offset(y = maxHeight * st.yFraction - (sizeSp * 1.2f * c.text.lines().size / 2).dp)

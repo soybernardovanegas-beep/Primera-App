@@ -124,7 +124,22 @@ data class SubtitleStyle(
     /** Resalta la palabra que se está diciendo (tiempos APROXIMADOS: reparto por longitud de palabra dentro de cada subtítulo). */
     val highlight: Boolean = false,
     val highlightColor: Long = 0xFFE53935,
+    /** Id de [SubtitleFonts]: tipografías del sistema Android (no se descarga nada ni se agrega ningún archivo). */
+    val font: String = SubtitleFonts.DEFAULT,
 )
+
+/** Tipografías disponibles en cualquier Android (familias del sistema). */
+object SubtitleFonts {
+    data class Font(val id: String, val label: String, val family: String, val bold: Boolean)
+    const val DEFAULT = "moderna"
+    val all = listOf(
+        Font("moderna", "Moderna", "sans-serif-medium", false),
+        Font("podcast", "Podcast (gruesa)", "sans-serif-black", false),
+        Font("condensada", "Condensada", "sans-serif-condensed", true),
+        Font("elegante", "Elegante", "serif", true),
+    )
+    fun of(id: String) = all.firstOrNull { it.id == id } ?: all.first()
+}
 
 /** Un subtítulo en tiempo de la línea de tiempo (ms). */
 data class SubtitleCue(

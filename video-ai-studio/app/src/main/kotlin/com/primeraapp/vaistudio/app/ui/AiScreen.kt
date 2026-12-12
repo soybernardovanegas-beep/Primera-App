@@ -164,7 +164,15 @@ private fun SubtitlesPanel(state: EditorState, vm: ProjectViewModel, enabled: Bo
                     FilterChip(selected = st.sizePx == v, onClick = { vm.setSubtitleStyle(st.copy(sizePx = v)) }, label = { Text(n) })
                 }
             }
-            Slider(st.yFraction, { vm.setSubtitleStyle(st.copy(yFraction = it)) }, valueRange = 0.14f..0.65f)
+            Text("Tipo de letra", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.primeraapp.vaistudio.core.SubtitleFonts.all.forEach { f ->
+                    FilterChip(selected = st.font == f.id, onClick = { vm.setSubtitleStyle(st.copy(font = f.id)) }, label = { Text(f.label) })
+                }
+                // Receta para podcast: letra gruesa, blanca, sobre una franja negra translúcida
+                OutlinedButton(onClick = { vm.setSubtitleStyle(st.copy(font = "podcast", textColor = 0xFFFFFFFF, bgColor = 0xB3000000, sizePx = 56, yFraction = 0.72f)) }) { Text("Estilo podcast") }
+            }
+            Slider(st.yFraction, { vm.setSubtitleStyle(st.copy(yFraction = it)) }, valueRange = 0.14f..0.85f)
             FilterChip(selected = st.highlight, onClick = { vm.setSubtitleStyle(st.copy(highlight = !st.highlight)) }, label = { Text("Resaltar palabra (aproximado)") })
             if (st.highlight) Text("El resaltado reparte el tiempo del subtítulo entre sus palabras según su largo: no sigue la voz palabra por palabra y puede ir un poco adelantado o atrasado. Solo se ve en el video exportado.",
                 style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)

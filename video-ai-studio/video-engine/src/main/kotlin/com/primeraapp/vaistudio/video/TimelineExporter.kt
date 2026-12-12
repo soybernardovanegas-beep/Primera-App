@@ -267,6 +267,8 @@ internal class SubtitleOverlay(
         s.setSpan(AbsoluteSizeSpan((st.sizePx * scale).toInt().coerceAtLeast(12)), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         s.setSpan(ForegroundColorSpan(st.textColor.toInt()), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         if (Color.alpha(st.bgColor.toInt()) > 0) s.setSpan(BackgroundColorSpan(st.bgColor.toInt()), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val f = com.primeraapp.vaistudio.core.SubtitleFonts.of(st.font)
+        s.setSpan(android.text.style.TypefaceSpan(android.graphics.Typeface.create(f.family, if (f.bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return s
     }
 

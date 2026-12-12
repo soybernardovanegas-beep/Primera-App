@@ -7,6 +7,7 @@ import com.primeraapp.vaistudio.core.ColorAdjust
 import com.primeraapp.vaistudio.core.ColorFilter
 import com.primeraapp.vaistudio.core.AudioTrack
 import com.primeraapp.vaistudio.core.SubtitleCue
+import com.primeraapp.vaistudio.core.SubtitleFonts
 import com.primeraapp.vaistudio.core.SubtitleStyle
 import com.primeraapp.vaistudio.core.TextOverlay
 import com.primeraapp.vaistudio.core.Timeline
@@ -30,7 +31,7 @@ object TimelineJson {
         put("texts", JSONArray().also { a -> t.texts.forEach { a.put(text(it)) } })
         put("subtitles", JSONArray().also { a -> t.subtitles.forEach { a.put(JSONObject().put("id", it.id).put("startMs", it.startMs).put("endMs", it.endMs).put("text", it.text)) } })
         if (t.duckMusic) put("duckMusic", true)
-        put("subtitleStyle", t.subtitleStyle.let { JSONObject().put("sizePx", it.sizePx).put("yFraction", it.yFraction.toDouble()).put("textColor", it.textColor).put("bgColor", it.bgColor).put("highlight", it.highlight).put("highlightColor", it.highlightColor) })
+        put("subtitleStyle", t.subtitleStyle.let { JSONObject().put("sizePx", it.sizePx).put("yFraction", it.yFraction.toDouble()).put("textColor", it.textColor).put("bgColor", it.bgColor).put("highlight", it.highlight).put("highlightColor", it.highlightColor).put("font", it.font) })
     }
 
     fun fromJson(o: JSONObject): Timeline = Timeline(
@@ -73,7 +74,7 @@ object TimelineJson {
         },
         duckMusic = o.optBoolean("duckMusic", false),
         subtitleStyle = o.optJSONObject("subtitleStyle")?.let {
-            SubtitleStyle(it.getInt("sizePx"), it.getDouble("yFraction").toFloat(), it.getLong("textColor"), it.getLong("bgColor"), it.optBoolean("highlight", false), it.optLong("highlightColor", 0xFFE53935))
+            SubtitleStyle(it.getInt("sizePx"), it.getDouble("yFraction").toFloat(), it.getLong("textColor"), it.getLong("bgColor"), it.optBoolean("highlight", false), it.optLong("highlightColor", 0xFFE53935), it.optString("font", SubtitleFonts.DEFAULT))
         } ?: SubtitleStyle(),
     )
 
