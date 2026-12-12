@@ -348,9 +348,22 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             val ex = TimelineExporter(app).also { exporter = it }
             val duck = if (s.timeline.duckMusic && s.timeline.tracks.any { it.kind == TrackKind.MUSIC }) duckEnvelope(s.timeline) else null
             val f = runExporter(ex, "Exportando video…") { cb -> ex.exportVideo(s.timeline, s.preset, out, cb, duck) }
-            _state.update { it.copy(result = ResultFile(f, "video/mp4", "Video exportado")) }
+            // Verificación: la duración real del archivo contra la de la línea de tiempo (un video "cortado" se avisa con números)
+            val real = withContext(Dispatchers.IO) {
+                try {
+                    val r = android.media.MediaMetadataRetriever()
+                    try { r.setDataSource(f.absolutePath); r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() } finally { r.release() }
+                } catch (e: Exception) { null }
+            }
+            val expected = s.timeline.totalMs
+            val title = if (real != null && kotlin.math.abs(real - expected) > maxOf(2_000L, expected / 50))
+                "Video exportado, pero dura ${fmtMs(real)} y la línea de tiempo tenía ${fmtMs(expected)}. Avísame con esos números."
+            else "Video exportado (${fmtMs(real ?: expected)})"
+            _state.update { it.copy(result = ResultFile(f, "video/mp4", title)) }
         }
     }
+
+    private fun fmtMs(ms: Long): String { val t = ms / 1000; return "%d:%02d".format(t / 60, t % 60) }
 
     fun extractAudio(wav: Boolean) {
         if (!requireClips()) return
