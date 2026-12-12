@@ -110,8 +110,8 @@ fun PreviewPlayer(state: EditorState, vm: ProjectViewModel, control: PlayerContr
             val rel = global - t.startMs
             val inside = rel >= 0 && rel < t.durationMs
             if (playing && inside) {
-                if (!p.isPlaying) { p.seekTo(rel); p.play() }
-                else if (kotlin.math.abs(p.currentPosition - rel) > 400) p.seekTo(rel)
+                if (!p.isPlaying) { p.seekTo(rel + t.trimStartMs); p.play() }
+                else if (kotlin.math.abs(p.currentPosition - t.trimStartMs - rel) > 400) p.seekTo(rel + t.trimStartMs)
             } else if (p.isPlaying) p.pause()
         }
     }

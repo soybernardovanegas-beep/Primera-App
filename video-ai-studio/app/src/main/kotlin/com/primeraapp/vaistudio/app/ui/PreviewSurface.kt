@@ -54,7 +54,13 @@ class PreviewSurface(context: Context) : FrameLayout(context) {
         texture.rotation = -rot.toFloat()                                                 // Media3 gira en sentido contrario al reloj
         texture.scaleX = (if (c?.flipH == true) -1f else 1f) * zoom
         texture.scaleY = zoom
-        texture.translationX = -(c?.panX ?: 0f) * (zoom - 1f) * cw / 2f
+        var reframe = 0f
+        if (c != null && c.reframeX != 0f && !rotated && bw > cw + 1f) {
+            val fx = if (c.flipH) -c.reframeX else c.reframeX
+            val tx = com.primeraapp.vaistudio.core.ReframeMath.shiftNdc(fx, va, cw / ch)       // en coordenadas -1..1 del video
+            reframe = tx * bw / 2f * zoom
+        }
+        texture.translationX = -(c?.panX ?: 0f) * (zoom - 1f) * cw / 2f + reframe
         texture.translationY = -(c?.panY ?: 0f) * (zoom - 1f) * ch / 2f
         val color = c?.color ?: ColorAdjust()
         if (color != appliedColor) {

@@ -19,3 +19,9 @@ test('PROMPT: idioma fijo o detección automática', () => {
   assert.match(PROMPT('inglés'), /en inglés/);
   assert.match(PROMPT(null), /MISMO idioma/);
 });
+
+test('PROMPT literal pide conservar muletillas solo cuando se activa', async () => {
+  const { PROMPT } = await import('./cues.mjs');
+  assert.match(PROMPT('español', true), /muletillas/);
+  assert.doesNotMatch(PROMPT('español'), /TRANSCRIPCIÓN LITERAL/);
+});

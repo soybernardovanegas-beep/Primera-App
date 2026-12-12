@@ -105,10 +105,13 @@ class TimelineExporter(private val context: Context) {
         for (t in timeline.tracks) {
             val room = timeline.totalMs - t.startMs
             if (room <= 0) continue
-            val clip = MediaItem.ClippingConfiguration.Builder().setEndPositionMs(minOf(t.durationMs, room)).build()
+            val len = minOf(t.durationMs, room)
+            val clip = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(t.trimStartMs).setEndPositionMs(t.trimStartMs + len).build()
             val mi = MediaItem.Builder().setUri(t.uri.toUri()).setClippingConfiguration(clip).build()
+            // la música entra y sale suave (0,8 s / 1,5 s) para no cortarse de golpe
+            val fade = if (t.kind == com.primeraapp.vaistudio.core.TrackKind.MUSIC) FadeAudioProcessor(com.primeraapp.vaistudio.core.ClipFx(fadeInMs = 800, fadeOutMs = 1500), len * 1000) else null
             val item = EditedMediaItem.Builder(mi).setRemoveVideo(true)
-                .setEffects(Effects(listOfNotNull(gain(t.volume), if (duck != null && t.kind == com.primeraapp.vaistudio.core.TrackKind.MUSIC) DuckAudioProcessor(duck, t.startMs) else null), emptyList())).build()
+                .setEffects(Effects(listOfNotNull(gain(t.volume), fade, if (duck != null && t.kind == com.primeraapp.vaistudio.core.TrackKind.MUSIC) DuckAudioProcessor(duck, t.startMs) else null), emptyList())).build()
             val sb = EditedMediaItemSequence.Builder()
             if (t.startMs > 0) sb.addGap(t.startMs * 1000)
             sequences += sb.addItem(item).build()
@@ -201,6 +204,7 @@ class TimelineExporter(private val context: Context) {
         video += ColorEffects.stabilize(c)
         video += ColorEffects.fx(c.fx, c.durationMs * 1000)
         video += ColorEffects.geometry(c)
+        if (c.reframeX != 0f) displayAspect(c)?.let { video += ColorEffects.reframe(c, it, p.width.toFloat() / p.height) }
         video += Presentation.createForWidthAndHeight(p.width, p.height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
         video += ColorEffects.frameZoom(c)
         return EditedMediaItem.Builder(mediaItem(c))
@@ -208,6 +212,18 @@ class TimelineExporter(private val context: Context) {
             .setEffects(Effects(audioEffects(c), video))
             .build()
     }
+
+    /** Proporción (ancho/alto) del video tal como se ve, con la rotación propia del archivo. Null si no se puede leer. */
+    private fun displayAspect(c: TimelineClip): Float? = runCatching {
+        val r = android.media.MediaMetadataRetriever()
+        try {
+            r.setDataSource(context, c.uri.toUri())
+            val w = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toFloat() ?: return@runCatching null
+            val h = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toFloat() ?: return@runCatching null
+            val rot = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            if (rot % 180 != 0) h / w else w / h
+        } finally { r.release() }
+    }.getOrNull()
 
     private fun audioEffects(c: TimelineClip): List<AudioProcessor> {
         val list = mutableListOf<AudioProcessor>()

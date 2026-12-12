@@ -44,3 +44,13 @@ Gasta del límite diario del **asistente**. No envía audio ni video.
 
 Recibe `{reels:[{title,reason,text}], tracks:[{id,name,tags,durationMs}]}` (nombres, estilos y duraciones de la biblioteca del usuario; **nunca audio**) y devuelve `{picks:[{reelIndex,trackId,why}]}`.
 El servidor valida: solo ids de la biblioteca, una canción por reel y sin repetir mientras alcancen. Gasta del límite del asistente.
+
+## Equipo: códigos por persona y panel de uso
+
+1. En tu PC: `node make-codes.mjs Ana Luis:20 Pedro:10` genera un código largo por persona (límite diario de subtítulos opcional con `:N`).
+2. Pega el JSON que imprime en la variable `ACCESS_CODES` de Render (y quita `APP_TOKEN`, o déjalo solo para ti).
+3. Define `ADMIN_CODE` con otro código largo, solo tuyo. Con ese código, `GET /admin/usage` (cabecera `x-app-token`) devuelve el uso de hoy de cada persona (nunca los códigos). La app lo muestra en IA → Soporte → "Uso del equipo".
+4. Los contadores viven en memoria: se reinician si Render reinicia el servicio.
+
+## Transcripción literal (`/transcribe?...&verbatim=1`)
+Conserva muletillas (eh, mm, este, o sea) como subtítulos cortos para poder quitarlas con "Quitar muletillas". No hay garantía de que el modelo las conserve siempre.

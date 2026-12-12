@@ -51,6 +51,26 @@ fun ProjectsScreen(state: EditorState, vm: ProjectViewModel, onOpened: () -> Uni
         Text("Se guardan solos mientras editas. Guardamos la estructura de edición, no copias de tus videos.",
             style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         Button(onClick = { vm.newProject(); onOpened() }, shape = RoundedCornerShape(16.dp)) { Text("Nuevo proyecto") }
+        val reelCount = state.projects.count { it.name.startsWith("Reel ") }
+        if (reelCount > 0) androidx.compose.material3.OutlinedButton(onClick = { vm.exportAllReels() }, enabled = state.busy == null, shape = RoundedCornerShape(16.dp)) { Text("Exportar todos los reels ($reelCount)") }
+        state.busy?.let { b -> Text(b.label, style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary) }
+        if (state.batchResults.isNotEmpty()) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            var note by remember(state.batchResults) { mutableStateOf<String?>(null) }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("${state.batchResults.size} reel(s) exportado(s)", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.OutlinedButton(onClick = {
+                        note = runCatching { state.batchResults.forEach { com.primeraapp.vaistudio.app.Files.saveToGallery(ctx, it) }; "Guardados en Movies/VideoAIStudio" }.getOrElse { "No pude guardar: ${it.message}" }
+                    }) { Text("Guardar todos") }
+                    androidx.compose.material3.OutlinedButton(onClick = {
+                        runCatching { ctx.startActivity(com.primeraapp.vaistudio.app.Files.shareManyIntent(ctx, state.batchResults)) }.onFailure { note = "No pude compartir: ${it.message}" }
+                    }) { Text("Compartir todos") }
+                }
+                note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary) }
+            }
+        }
+        state.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (state.projects.isEmpty()) Text("Aún no tienes proyectos. Importa un video para crear el primero.", color = VaiColors.TextSecondary)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(state.projects, key = { it.id }) { p ->

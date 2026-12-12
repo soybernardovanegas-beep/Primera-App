@@ -64,6 +64,18 @@ object ColorEffects {
         return listOf(MatrixTransformation { _ -> android.graphics.Matrix().apply { setScale(c.zoom, c.zoom); postTranslate(tx, ty) } })
     }
 
+    /**
+     * Reencuadre a vertical: desplaza la imagen (antes de ajustar al formato de salida) para que la persona quede en el centro
+     * del recorte. Va después de girar/espejar y antes de [Presentation]. [srcAspect] y [dstAspect] = ancho/alto.
+     */
+    fun reframe(c: TimelineClip, srcAspect: Float, dstAspect: Float): List<Effect> {
+        if (c.reframeX == 0f || c.rotation % 180 != 0) return emptyList()
+        val x = if (c.flipH) -c.reframeX else c.reframeX
+        val tx = com.primeraapp.vaistudio.core.ReframeMath.shiftNdc(x, srcAspect, dstAspect)
+        if (tx == 0f) return emptyList()
+        return listOf(MatrixTransformation { _ -> android.graphics.Matrix().apply { setTranslate(tx, 0f) } })
+    }
+
     /** Estabilización: desplaza y acerca la imagen según la corrección analizada. Va sobre la imagen original (antes de girar o recortar). */
     fun stabilize(c: TimelineClip): List<Effect> {
         val st = c.stab ?: return emptyList()

@@ -53,6 +53,18 @@ object Files {
         )
     }
 
+    fun shareManyIntent(context: Context, rs: List<ResultFile>): Intent {
+        val uris = ArrayList(rs.map { saveToGallery(context, it) })
+        return Intent.createChooser(
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "video/*"
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            },
+            "Compartir reels",
+        )
+    }
+
     /** Copia un audio elegido por el usuario a almacenamiento propio (no depende de permisos). */
     fun copyToApp(context: Context, uri: Uri, name: String): File {
         val dir = File(context.filesDir, "audio").apply { mkdirs() }

@@ -54,3 +54,12 @@ test('peek informa el uso sin gastarlo y no filtra a desconocidos', () => {
   assert.equal(u.kinds.generate.limit, 100);
   assert.equal(a.peek('nope'), null); assert.equal(a.peek(undefined), null);
 });
+
+test('team: lista a todos con su uso y nunca los códigos', () => {
+  const a = createAccess(cfg);
+  a.check('codigo-ana-123', 'transcribe');
+  const t = a.team();
+  assert.deepEqual(t.map((x) => x.name), ['Ana', 'Luis']);
+  assert.equal(t[0].kinds.transcribe.used, 1); assert.equal(t[0].kinds.transcribe.limit, 2);
+  assert.equal(JSON.stringify(t).includes('codigo-'), false);
+});

@@ -74,6 +74,7 @@ data class TimelineClip(
     val panX: Float = 0f,        // -1 (izquierda) .. 1 (derecha); solo tiene efecto con zoom > 1
     val panY: Float = 0f,        // -1 (arriba) .. 1 (abajo)
     val stab: StabTrack? = null, // estabilización analizada (solo se aplica al exportar)
+    val reframeX: Float = 0f,    // reencuadre a vertical: -1 (izquierda) .. 1 (derecha) = dónde está la persona en el video original; 0 = centro
 ) {
     /** Duración del clip en la línea de tiempo (ya aplicada la velocidad). */
     val durationMs: Long get() = ((endMs - startMs) / speed).roundToLong()
@@ -101,6 +102,7 @@ data class AudioTrack(
     val durationMs: Long,
     val startMs: Long = 0,
     val volume: Float = 1f,
+    val trimStartMs: Long = 0,   // desde dónde de la canción empieza a sonar (salta intros); durationMs ya es lo que queda desde ahí
 )
 
 /** Texto en pantalla. Colores ARGB. [yFraction] = posición vertical (0 arriba, 1 abajo). */
@@ -311,6 +313,36 @@ object TimelineOps {
     fun removeSubtitle(t: Timeline, id: String) = t.copy(subtitles = t.subtitles.filterNot { it.id == id })
     fun setDuckMusic(t: Timeline, on: Boolean) = t.copy(duckMusic = on)
     fun setSubtitleStyle(t: Timeline, s: SubtitleStyle) = t.copy(subtitleStyle = s.copy(yFraction = safeY(s.yFraction)))
+
+    fun setReframe(t: Timeline, clipId: String, x: Float) =
+        t.copy(clips = t.clips.map { if (it.id == clipId) it.copy(reframeX = x.coerceIn(-1f, 1f)) else it })
+
+    /**
+     * Quita tramos de la línea de tiempo ([cuts], en ms de la línea de tiempo, fin inclusive). Los subtítulos se reubican solos
+     * (los que caen dentro de lo quitado desaparecen).
+     */
+    fun removeTimeRanges(t: Timeline, cuts: List<LongRange>): Timeline {
+        if (cuts.isEmpty()) return t
+        val sorted = cuts.sortedBy { it.first }
+        var out = t
+        var acc = 0L
+        for (c in t.clips) {
+            val cs = acc; val ce = acc + c.durationMs; acc = ce
+            val hits = sorted.filter { it.last >= cs && it.first < ce }
+            if (hits.isEmpty()) continue
+            // lo que se conserva, en ms de la línea de tiempo, dentro de este clip
+            val keepTl = mutableListOf<LongRange>()
+            var cur = cs
+            for (h in hits) {
+                if (h.first > cur) keepTl += cur until minOf(h.first, ce)
+                cur = maxOf(cur, h.last + 1)
+            }
+            if (cur < ce) keepTl += cur until ce
+            val keepSrc = keepTl.map { (c.startMs + ((it.first - cs) * c.speed).roundToLong())..(c.startMs + ((it.last + 1 - cs) * c.speed).roundToLong()) }
+            out = keepRanges(out, c.id, keepSrc)
+        }
+        return out
+    }
 
     /**
      * Reemplaza el clip [clipId] por solo los tramos [keep] (en tiempo de la FUENTE, ms), conservando

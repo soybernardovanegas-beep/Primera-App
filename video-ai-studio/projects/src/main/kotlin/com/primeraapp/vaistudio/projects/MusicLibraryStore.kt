@@ -28,12 +28,12 @@ class MusicLibraryStore(val dir: File) {
     private fun write(all: List<MusicTrack>) {
         dir.mkdirs()
         val tmp = File(index.path + ".tmp")
-        tmp.writeText(JSONArray(all.map { JSONObject().put("id", it.id).put("name", it.name).put("file", it.fileName).put("dur", it.durationMs).put("tags", JSONArray(it.tags)) }).toString())
+        tmp.writeText(JSONArray(all.map { JSONObject().put("id", it.id).put("name", it.name).put("file", it.fileName).put("dur", it.durationMs).put("hook", it.hookMs).put("tags", JSONArray(it.tags)) }).toString())
         if (!tmp.renameTo(index)) { index.delete(); check(tmp.renameTo(index)) { "No pude guardar la biblioteca" } }
     }
 
     private fun parse(o: JSONObject): MusicTrack {
         val t = o.optJSONArray("tags")
-        return MusicTrack(o.getString("id"), o.getString("name"), o.getString("file"), o.getLong("dur"), (0 until (t?.length() ?: 0)).map { t!!.getString(it) })
+        return MusicTrack(o.getString("id"), o.getString("name"), o.getString("file"), o.getLong("dur"), (0 until (t?.length() ?: 0)).map { t!!.getString(it) }, o.optLong("hook", 0))
     }
 }

@@ -15,12 +15,14 @@ import com.primeraapp.vaistudio.ai.GeneratedContent
 import com.primeraapp.vaistudio.ai.TranscriptionClient
 import com.primeraapp.vaistudio.audio.CueAligner
 import com.primeraapp.vaistudio.audio.SilenceAnalyzer
+import com.primeraapp.vaistudio.video.FaceFramer
 import com.primeraapp.vaistudio.audio.SilenceDetector
 import com.primeraapp.vaistudio.core.AudioOverride
 import com.primeraapp.vaistudio.core.Srt
 import com.primeraapp.vaistudio.core.SubtitleCue
 import com.primeraapp.vaistudio.core.SubtitleRetime
 import com.primeraapp.vaistudio.core.SubtitleShape
+import com.primeraapp.vaistudio.core.Fillers
 import com.primeraapp.vaistudio.core.Glossary
 import com.primeraapp.vaistudio.core.SubtitleSplitter
 import com.primeraapp.vaistudio.core.SubtitleStyle
@@ -84,15 +86,24 @@ sealed interface AutoPlan {
     }
     data class Reels(override val forTimeline: Timeline, val windows: List<LongRange>, val reelSec: Int,
                      val titles: List<String> = emptyList(), val reasons: List<String> = emptyList(),
-                     val music: List<com.primeraapp.vaistudio.core.MusicTrack?> = emptyList(), val musicWhy: List<String> = emptyList(), val musicNote: String? = null) : AutoPlan {
+                     val music: List<com.primeraapp.vaistudio.core.MusicTrack?> = emptyList(), val musicWhy: List<String> = emptyList(), val musicNote: String? = null,
+                     val hook: Boolean = false) : AutoPlan {
         override val summary get() = "Crearía ${windows.size} reel(s) de ~$reelSec s como proyectos nuevos (el video actual no cambia):\n" +
             windows.mapIndexed { i, r ->
                 "${i + 1}) ${r.first.formatDuration()}–${(r.last + 1).formatDuration()}" + titles.getOrNull(i)?.let { " · $it" }.orEmpty() +
                     reasons.getOrNull(i)?.takeIf { it.isNotBlank() }?.let { "\n   $it" }.orEmpty() +
-                    music.getOrNull(i)?.let { "\n   ♪ ${it.name}" + musicWhy.getOrNull(i)?.takeIf { w -> w.isNotBlank() }?.let { w -> " ($w)" }.orEmpty() }.orEmpty()
+                    music.getOrNull(i)?.let { "\n   ♪ ${it.name}" + (if (it.hookMs > 0) " (desde ${it.hookMs.formatDuration()})" else "") + musicWhy.getOrNull(i)?.takeIf { w -> w.isNotBlank() }?.let { w -> " ($w)" }.orEmpty() }.orEmpty()
             }.joinToString("\n") + (musicNote?.let { "\n$it" } ?: "") +
             "\nCada uno lleva los subtítulos de su tramo. No incluye música ni voz en off."
         override val isEmpty get() = windows.isEmpty()
+    }
+    data class Fillers(override val forTimeline: Timeline, val cuts: List<LongRange>) : AutoPlan {
+        override val summary get() = "Quitaría ${cuts.size} muletilla(s) (${"%.1f".format(cuts.sumOf { it.last - it.first + 1 } / 1000.0)} s en total). Solo corta subtítulos que son puro relleno (eh, mmm, este, o sea…); no toca palabras sueltas dentro de una frase."
+        override val isEmpty get() = cuts.isEmpty()
+    }
+    data class Reframe(override val forTimeline: Timeline, val byClip: Map<String, Float>, val byFaces: Int) : AutoPlan {
+        override val summary get() = "Centraría la imagen en la persona en ${byClip.size} clip(s) (${byFaces} por cara detectada, ${byClip.size - byFaces} por movimiento). Es una posición fija por clip: si la persona se mueve mucho, no la sigue. Puedes deshacer."
+        override val isEmpty get() = byClip.isEmpty()
     }
     data class Color(override val forTimeline: Timeline, val byClip: Map<String, com.primeraapp.vaistudio.core.ColorAdjust>) : AutoPlan {
         override val summary get() = "Ajustaría el color de ${byClip.size} clip(s) (brillo/contraste suaves)."
@@ -128,6 +139,9 @@ data class EditorState(
     val glossary: String = "",
     val transcribeToken: String = "",
     val music: List<com.primeraapp.vaistudio.core.MusicTrack> = emptyList(),
+    val verbatim: Boolean = false,                    // transcripción literal (conserva muletillas)
+    val batchResults: List<ResultFile> = emptyList(), // reels exportados de una vez
+    val teamUsage: String? = null,
 ) {
     val timeline get() = history.present
     val selected: TimelineClip? get() = timeline.clips.firstOrNull { it.id == selectedClipId }
@@ -346,17 +360,63 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun runTask(f: suspend () -> Unit) {
         if (_state.value.busy != null) return
         job = viewModelScope.launch {
+            val t0 = System.currentTimeMillis(); var outcome = "OK"
             try { f() }
-            catch (e: CancellationException) { _state.update { it.copy(message = "Cancelado.") } }
-            catch (e: AudioCleaner.Cancelled) { _state.update { it.copy(message = "Cancelado.") } }
-            catch (e: Throwable) { _state.update { it.copy(message = e.message ?: "Algo salió mal.") } }
-            finally { _state.update { it.copy(busy = null) }; exporter = null }
+            catch (e: CancellationException) { outcome = "cancelado"; _state.update { it.copy(message = "Cancelado.") } }
+            catch (e: AudioCleaner.Cancelled) { outcome = "cancelado"; _state.update { it.copy(message = "Cancelado.") } }
+            catch (e: Throwable) { outcome = "ERROR: ${e.message ?: e.javaClass.simpleName}"; _state.update { it.copy(message = e.message ?: "Algo salió mal.") } }
+            finally {
+                Diag.record(app, _state.value.busy?.label ?: "tarea", System.currentTimeMillis() - t0, outcome)
+                _state.update { it.copy(busy = null) }; exporter = null
+            }
         }
     }
 
     private fun requireClips(): Boolean {
         if (_state.value.timeline.clips.isEmpty()) { _state.update { it.copy(message = "Primero importa un video.") }; return false }
         return true
+    }
+
+    /** Exporta una línea de tiempo. Si el procesamiento de imagen falla, reintenta con menos adornos y devuelve el nivel usado (0 = completo). */
+    private suspend fun exportWithRetries(tl: Timeline, preset: ExportPreset, out: File, prefix: String): Pair<File, Int> {
+        val ex = TimelineExporter(app).also { exporter = it }
+        val duck = if (tl.duckMusic && tl.tracks.any { it.kind == TrackKind.MUSIC }) duckEnvelope(tl) else null
+        var lite = 0
+        while (true) {
+            try {
+                val f = runExporter(ex, prefix + if (lite == 0) "Exportando video…" else "Reintentando en modo simple…") { cb -> ex.exportVideo(tl, preset, out, cb, duck, lite) }
+                return f to lite
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (e.message?.contains("FRAME_PROCESSING") != true || lite >= 3) throw e
+                CrashLog.append(app, "Exportación falló (nivel $lite): ${e.message}")
+                lite++
+            }
+        }
+    }
+
+    /** Exporta de una vez todos los proyectos cuyo nombre empieza con "Reel " (los que crea "Crear reels"). */
+    fun exportAllReels() {
+        val reels = _state.value.projects.filter { it.name.startsWith("Reel ") }
+        if (reels.isEmpty()) { showMessage("No hay proyectos de reels. Créalos en IA → Edición automática."); return }
+        runTask {
+            _state.update { it.copy(batchResults = emptyList(), result = null) }
+            val done = mutableListOf<ResultFile>(); val failed = mutableListOf<String>()
+            for ((i, meta) in reels.withIndex()) {
+                val p = withContext(Dispatchers.IO) { store.load(meta.id) }
+                if (p == null || p.timeline.clips.isEmpty()) { failed += "${meta.name}: no se pudo abrir"; continue }
+                val need = ExportPreset.all.firstOrNull { it.label == p.presetKey }?.let { it.estimateBytes(p.timeline.totalMs) } ?: 0L
+                if (need > 0 && freeBytes() < need * 2) { failed += "${meta.name}: poco espacio"; break }
+                val preset = ExportPreset.all.firstOrNull { it.label == p.presetKey } ?: ExportPreset.Vertical1080
+                try {
+                    val (f, lite) = exportWithRetries(p.timeline, preset, outFile("reel_${i + 1}_${System.currentTimeMillis()}.mp4"), "Reel ${i + 1} de ${reels.size}: ")
+                    done += ResultFile(f, "video/mp4", meta.name + if (lite > 0) " (modo simple)" else "")
+                    _state.update { it.copy(batchResults = done.toList()) }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { failed += "${meta.name}: ${e.message}"; CrashLog.append(app, "Reel ${meta.name} falló: ${e.message}") }
+            }
+            _state.update { it.copy(batchResults = done, message = "Exporté ${done.size} de ${reels.size} reel(s)." + if (failed.isNotEmpty()) " Fallaron: " + failed.joinToString("; ") else " Guárdalos o compártelos abajo.") }
+        }
     }
 
     fun exportVideo() {
@@ -368,23 +428,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             return
         }
         runTask {
-            val out = outFile("video_${System.currentTimeMillis()}.mp4")
-            val ex = TimelineExporter(app).also { exporter = it }
-            val duck = if (s.timeline.duckMusic && s.timeline.tracks.any { it.kind == TrackKind.MUSIC }) duckEnvelope(s.timeline) else null
-            // Si el procesamiento de imagen falla, se reintenta con menos adornos (y se avisa qué se quitó).
-            var lite = 0
-            var f: File
-            while (true) {
-                try {
-                    f = runExporter(ex, if (lite == 0) "Exportando video…" else "Reintentando en modo simple…") { cb -> ex.exportVideo(s.timeline, s.preset, out, cb, duck, lite) }
-                    break
-                } catch (e: CancellationException) { throw e }
-                catch (e: Exception) {
-                    if (e.message?.contains("FRAME_PROCESSING") != true || lite >= 3) throw e
-                    CrashLog.append(app, "Exportación falló (nivel $lite): ${e.message}")
-                    lite++
-                }
-            }
+            val (f, lite) = exportWithRetries(s.timeline, s.preset, outFile("video_${System.currentTimeMillis()}.mp4"), "")
             if (lite > 0) _state.update { it.copy(message = when (lite) {
                 1 -> "La exportación falló con el estilo completo de subtítulos, así que exporté con el método simple de subtítulos (rectángulo, sin sombra, sin letra especial)."
                 2 -> "Exporté SIN subtítulos ni textos en pantalla: el teléfono falló al dibujarlos."
@@ -697,7 +741,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             val m4a = extractM4a(if (parts.size > 1) TimelineOps.slice(timeline, from, to) else timeline, "Extrayendo audio$tag…")
             try {
                 _state.update { it.copy(busy = Busy("Transcribiendo$tag…")) }
-                val raw = withContext(Dispatchers.IO) { cl.transcribe(m4a, "audio/mp4", lang, to - from) }
+                val raw = withContext(Dispatchers.IO) { cl.transcribe(m4a, "audio/mp4", lang, to - from, _state.value.verbatim) }
                 _state.update { it.copy(busy = Busy("Ajustando tiempos a la voz$tag…")) }
                 val aligned = withContext(Dispatchers.Default) {
                     val lv = runCatching { SilenceAnalyzer.levels(app, Uri.fromFile(m4a)) }.getOrDefault(FloatArray(0))
@@ -842,6 +886,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(generated = c) }
         }
     }
+    fun setVerbatim(on: Boolean) = _state.update { it.copy(verbatim = on) }
     fun clearGenerated() = _state.update { it.copy(generated = null) }
 
     // ---------- Fase 4: color y plantillas ----------
@@ -939,7 +984,12 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                         app.contentResolver.openInputStream(uri)!!.use { i -> file.outputStream().use { o -> i.copyTo(o) } }
                         val dur = durationOf(file)
                         if (dur == null || dur < 5_000) { file.delete(); bad++ }
-                        else { musicStore.add(com.primeraapp.vaistudio.core.MusicTrack(id, safe.substringBeforeLast('.'), file.name, dur)); ok++ }
+                        else {
+                            val hook = runCatching {
+                                com.primeraapp.vaistudio.core.MusicPicker.hookStartMs(SilenceAnalyzer.levels(app, Uri.fromFile(file), { false }), SilenceAnalyzer.WINDOW_MS, dur, 15_000)
+                            }.getOrDefault(0L)
+                            musicStore.add(com.primeraapp.vaistudio.core.MusicTrack(id, safe.substringBeforeLast('.'), file.name, dur, hookMs = hook)); ok++
+                        }
                     } catch (e: Exception) { file.delete(); bad++ }
                 }
             }
@@ -1005,17 +1055,23 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     /** Reels elegidos por IA a partir del texto de los subtítulos (hay que generarlos antes). Solo se envía texto. */
-    fun analyzeReelsAi(count: Int, reelSec: Int, musicMode: String = "none") {
+    fun analyzeReelsAi(count: Int, reelSec: Int, musicMode: String = "none", hook: Boolean = false) {
         if (!requireClips()) return
         val t = _state.value.timeline
-        if (t.subtitles.size < 3) { showMessage("Primero genera los subtítulos (panel Subtítulos): la IA elige por lo que se dice."); return }
         runTask {
             val cl = client()
+            var t = t
+            if (t.subtitles.size < 3) {   // la IA elige por lo que se dice: si faltan los subtítulos, se generan ahora
+                val cues = Glossary.applyAll(transcribeToCues("es"), Glossary.parse(_state.value.glossary))
+                edit { tl -> TimelineOps.setSubtitles(tl, cues).let { r -> if (tl.subtitleStyle.isLegacyDefault) r.copy(subtitleStyle = SubtitleStyle()) else r } }
+                t = _state.value.timeline
+                if (t.subtitles.size < 3) error("No pude generar subtítulos suficientes (¿hay voz en el video?).")
+            }
             _state.update { it.copy(busy = Busy("La IA está eligiendo los reels…"), autoPlan = null) }
             val picks = withContext(Dispatchers.IO) { cl.reels(t.subtitles, count, reelSec, t.totalMs) }
             val windows = picks.map { p -> p.startMs..(p.endMs - 1) }
             val (music, why, note) = pickMusic(musicMode, t, windows, picks.map { p -> p.title }, picks.map { p -> p.reason })
-            _state.update { it.copy(autoPlan = AutoPlan.Reels(t, windows, reelSec, picks.map { p -> p.title }, picks.map { p -> p.reason }, music, why, note)) }
+            _state.update { it.copy(autoPlan = AutoPlan.Reels(t, windows, reelSec, picks.map { p -> p.title }, picks.map { p -> p.reason }, music, why, note, hook)) }
         }
     }
 
@@ -1033,9 +1089,15 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                         val dst = File(Files.audioDir(app), "lib_${m.id.take(8)}_${m.fileName}")   // nombre estable: varios reels comparten el archivo
                         if (src.exists()) {
                             if (!dst.exists()) src.copyTo(dst)
-                            tl = TimelineOps.addTrack(tl, AudioTrack(kind = TrackKind.MUSIC, uri = Uri.fromFile(dst).toString(), name = m.name, durationMs = m.durationMs, volume = 0.25f))
+                            val reelMs = tl.totalMs
+                            val trim = if (m.hookMs > 0 && m.durationMs - m.hookMs >= reelMs) m.hookMs else 0L   // salta la intro si queda canción suficiente
+                            tl = TimelineOps.addTrack(tl, AudioTrack(kind = TrackKind.MUSIC, uri = Uri.fromFile(dst).toString(), name = m.name, durationMs = m.durationMs - trim, volume = 0.25f, trimStartMs = trim))
                                 .copy(duckMusic = tl.subtitles.isNotEmpty())   // baja la música cuando hay voz
                         }
+                    }
+                    val title = plan.titles.getOrNull(i)?.trim().orEmpty()
+                    if (plan.hook && title.isNotEmpty() && tl.totalMs > 1_500) {   // título del reel como texto de gancho los primeros 3 s
+                        tl = TimelineOps.addText(tl, TextOverlay(text = title.take(60), startMs = 0, endMs = minOf(3_000L, tl.totalMs), yFraction = 0.18f))
                     }
                     store.save(id, name, tl, preset)
                 }
@@ -1044,6 +1106,38 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(autoPlan = null, message = "Creé ${plan.windows.size} reel(s). Ábrelos en Proyectos, revísalos y expórtalos.") }
         }
     }
+
+    /** Quita los subtítulos que son solo relleno (eh, mmm, este, o sea…) junto con su tramo de video. */
+    fun analyzeFillers() {
+        if (!requireClips()) return
+        val t = _state.value.timeline
+        if (t.subtitles.isEmpty()) { showMessage("Primero genera los subtítulos (con \"Incluir muletillas\" activado)."); return }
+        _state.update { it.copy(autoPlan = AutoPlan.Fillers(t, Fillers.ranges(t.subtitles))) }
+    }
+
+    /** Reencuadre a vertical: busca a la persona (caras; si no, movimiento) y centra el recorte en ella. Solo videos horizontales. */
+    fun analyzeReframe() = autoTask("Buscando a la persona en el video…") { t ->
+        val preset = _state.value.preset
+        val dst = preset.width.toFloat() / preset.height
+        val byClip = LinkedHashMap<String, Float>(); var byFaces = 0
+        t.clips.forEachIndexed { i, c ->
+            if (c.rotation % 180 != 0) return@forEachIndexed
+            val r = FaceFramer.analyze(app, Uri.parse(c.uri), c.startMs, c.endMs, { !job!!.isActive },
+                { p -> _state.update { s -> s.copy(busy = s.busy?.copy(progress = (i + p) / t.clips.size)) } })
+            if (r != null && r.aspect > dst * 1.05f && kotlin.math.abs(r.x) > 0.05f) { byClip[c.id] = r.x; if (r.byFaces) byFaces++ }
+        }
+        AutoPlan.Reframe(t, byClip, byFaces)
+    }
+
+    fun loadTeamUsage() {
+        runTask {
+            _state.update { it.copy(busy = Busy("Consultando el uso del equipo…")) }
+            val txt = withContext(Dispatchers.IO) { client().teamUsage() }
+            _state.update { it.copy(teamUsage = txt) }
+        }
+    }
+    fun diagnosticsReport(): String = Diag.report(app)
+    fun clearDiagnostics() = Diag.clear(app)
 
     fun applyAutoPlan() {
         val plan = _state.value.autoPlan ?: return
@@ -1056,6 +1150,8 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             is AutoPlan.Scenes -> edit { t -> plan.cuts.fold(t) { acc, ms -> TimelineOps.splitAt(acc, ms) } }
             is AutoPlan.Highlights -> edit { t0 -> plan.keepByClip.entries.fold(t0) { t, (id, k) -> TimelineOps.keepRanges(t, id, k) } }
             is AutoPlan.Reels -> Unit
+            is AutoPlan.Fillers -> edit { t0 -> TimelineOps.removeTimeRanges(t0, plan.cuts) }
+            is AutoPlan.Reframe -> edit { t0 -> plan.byClip.entries.fold(t0) { t, (id, x) -> TimelineOps.setReframe(t, id, x) } }
             is AutoPlan.Color -> edit { t0 -> plan.byClip.entries.fold(t0) { t, (id, c) -> TimelineOps.setColor(t, id, c) } }
         }
         _state.update { it.copy(autoPlan = null, selectedClipId = it.timeline.clips.firstOrNull()?.id, seekNonce = it.seekNonce + 1,

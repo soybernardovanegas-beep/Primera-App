@@ -5,7 +5,7 @@ import { timingSafeEqual } from 'node:crypto';
 export const KINDS = ['transcribe', 'assistant', 'generate'];
 export const DEFAULT_LIMITS = { transcribe: 30, assistant: 100, generate: 100 };
 
-function same(a, b) {
+export function same(a, b) {
   const x = Buffer.from(String(a)), y = Buffer.from(String(b));
   return x.length === y.length && timingSafeEqual(x, y);
 }
@@ -41,6 +41,18 @@ export function createAccess(config, now = () => new Date()) {
         out.kinds[kind] = { limit, used: n, remaining: limit === null ? null : Math.max(0, limit - n) };
       }
       return out;
+    },
+    /** Resumen de todo el equipo para el administrador: nombre, uso de hoy y límites. NUNCA incluye los códigos. */
+    team() {
+      return entries.map(([c, cfg]) => {
+        const kinds = {};
+        for (const kind of KINDS) {
+          const limit = (cfg.limits && kind in cfg.limits) ? cfg.limits[kind] : DEFAULT_LIMITS[kind];
+          const n = used.get(`${c}|${day()}|${kind}`) ?? 0;
+          kinds[kind] = { limit, used: n };
+        }
+        return { name: cfg.name || 'sin nombre', kinds };
+      });
     },
     /** Devuelve el uso si el servicio falla (no cobra intentos que no dieron resultado). */
     refund(code, kind) {

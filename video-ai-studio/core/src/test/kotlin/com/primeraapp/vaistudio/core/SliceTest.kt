@@ -34,4 +34,14 @@ class SliceTest {
         assertEquals(0L, r.subtitles[0].startMs); assertEquals(2_000L, r.subtitles[0].endMs)
         assertEquals(8_000L, r.subtitles[1].startMs); assertEquals(10_000L, r.subtitles[1].endMs)
     }
+
+    @Test fun removeTimeRangesCutsAcrossClipsAndSpeed() {
+        val t = Timeline(listOf(clip(10_000), clip(20_000, speed = 2f)), subtitles = listOf(
+            SubtitleCue(startMs = 1_000, endMs = 2_000, text = "a"), SubtitleCue(startMs = 3_000, endMs = 4_000, text = "b"), SubtitleCue(startMs = 12_000, endMs = 13_000, text = "c")))
+        // quita 3–4 s (clip 1) y 11–12 s (clip 2, que está a 2x)
+        val r = TimelineOps.removeTimeRanges(t, listOf(3_000L..3_999L, 11_000L..11_999L))
+        assertTrue("total=${r.totalMs}", kotlin.math.abs(r.totalMs - 18_000L) <= 5)
+        assertTrue(kotlin.math.abs(r.totalMs - 18_000L) <= 5)
+        assertEquals(listOf("a"), r.subtitles.filter { it.text != "c" }.map { it.text }.take(1))
+    }
 }

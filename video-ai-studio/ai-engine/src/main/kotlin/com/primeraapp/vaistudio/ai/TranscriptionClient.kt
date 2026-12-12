@@ -17,13 +17,13 @@ class TranscriptionClient(
     private val token: String,
     private val requireHttps: Boolean = true,
 ) {
-    fun transcribe(audio: File, mime: String, lang: String, durationMs: Long): List<SubtitleCue> {
+    fun transcribe(audio: File, mime: String, lang: String, durationMs: Long, verbatim: Boolean = false): List<SubtitleCue> {
         val base = baseUrl.trim().trimEnd('/')
         if (base.isEmpty() || token.isBlank()) throw TranscriptionException("Configura la dirección y el código del servicio de transcripción.")
         if (requireHttps && !base.startsWith("https://")) throw TranscriptionException("La dirección debe empezar con https:// (el audio viaja cifrado).")
         if (audio.length() > MAX_BYTES) throw TranscriptionException("El audio pesa ${audio.length() / 1_048_576} MB; el máximo es ${MAX_BYTES / 1_048_576} MB (~14 min).")
 
-        val conn = URL("$base/transcribe?lang=$lang&durationMs=$durationMs").openConnection() as HttpURLConnection
+        val conn = URL("$base/transcribe?lang=$lang&durationMs=$durationMs" + if (verbatim) "&verbatim=1" else "").openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
             conn.doOutput = true
@@ -80,6 +80,29 @@ class TranscriptionClient(
 
     fun generate(idea: String, lang: String = "es"): GeneratedContent =
         ContentParser.parse(postJson("/generate", JSONObject().put("idea", idea).put("lang", lang)))
+
+    /** Uso de hoy de todo el equipo. Solo funciona con el código de administrador. */
+    fun teamUsage(): String {
+        val base = checkConfig()
+        val conn = URL("$base/admin/usage").openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 15_000; conn.readTimeout = 20_000
+            conn.setRequestProperty("x-app-token", token)
+            val code = conn.responseCode
+            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText().orEmpty()
+            if (code == 401) throw TranscriptionException("Este código no es de administrador (define ADMIN_CODE en el servicio).")
+            if (code !in 200..299) throw TranscriptionException(describeError(code, text))
+            val team = JSONObject(text).getJSONArray("team")
+            val labels = listOf("transcribe" to "subtítulos", "assistant" to "asistente/reels/música", "generate" to "generador")
+            return (0 until team.length()).joinToString("\n") { i ->
+                val p = team.getJSONObject(i); val k = p.getJSONObject("kinds")
+                p.optString("name", "?") + ": " + labels.joinToString(", ") { (key, l) -> k.optJSONObject(key)?.let { x -> "$l ${x.optInt("used")}" + (if (x.isNull("limit")) "" else "/${x.optInt("limit")}") } ?: "$l -" }
+            }
+        } catch (e: TranscriptionException) { throw e
+        } catch (e: java.io.IOException) { throw TranscriptionException("No pude conectar con el servicio: ${e.message}")
+        } catch (e: org.json.JSONException) { throw TranscriptionException("El servicio respondió algo inesperado.")
+        } finally { conn.disconnect() }
+    }
 
     /** Uso de hoy de esta persona (no gasta nada). */
     fun usage(): Usage {

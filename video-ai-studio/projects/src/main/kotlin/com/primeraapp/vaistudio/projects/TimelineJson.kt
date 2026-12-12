@@ -48,6 +48,7 @@ object TimelineJson {
                 } ?: ColorAdjust(),
                 rotation = (it.optInt("rotation", 0) / 90 * 90).mod(360), flipH = it.optBoolean("flipH", false),
                 zoom = it.optDouble("zoom", 1.0).toFloat().coerceIn(1f, 4f), panX = it.optDouble("panX", 0.0).toFloat().coerceIn(-1f, 1f), panY = it.optDouble("panY", 0.0).toFloat().coerceIn(-1f, 1f),
+                reframeX = it.optDouble("reframeX", 0.0).toFloat().coerceIn(-1f, 1f),
                 stab = it.optJSONObject("stab")?.let { st ->
                     runCatching {
                         val dx = st.getJSONArray("dx"); val dy = st.getJSONArray("dy")
@@ -62,7 +63,7 @@ object TimelineJson {
         },
         tracks = o.optJSONArray("tracks").objects().map {
             AudioTrack(it.getString("id"), TrackKind.valueOf(it.getString("kind")), it.getString("uri"),
-                it.getString("name"), it.getLong("durationMs"), it.getLong("startMs"), it.getDouble("volume").toFloat())
+                it.getString("name"), it.getLong("durationMs"), it.getLong("startMs"), it.getDouble("volume").toFloat(), it.optLong("trimStartMs", 0))
         },
         texts = o.optJSONArray("texts").objects().map {
             TextOverlay(it.getString("id"), it.getString("text"), it.getLong("startMs"), it.getLong("endMs"),
@@ -84,6 +85,7 @@ object TimelineJson {
     private fun clip(c: TimelineClip) = JSONObject().put("id", c.id).put("assetId", c.assetId).put("uri", c.uri)
         .put("name", c.name).put("sourceDurationMs", c.sourceDurationMs).put("startMs", c.startMs)
         .put("endMs", c.endMs).put("speed", c.speed.toDouble()).put("volume", c.volume.toDouble()).put("muted", c.muted)
+        .apply { if (c.reframeX != 0f) put("reframeX", c.reframeX.toDouble()) }
         .apply { if (c.rotation != 0) put("rotation", c.rotation); if (c.flipH) put("flipH", true); if (c.zoom != 1f) put("zoom", c.zoom.toDouble()).put("panX", c.panX.toDouble()).put("panY", c.panY.toDouble()) }
         .apply { c.stab?.let { st -> put("stab", JSONObject().put("firstMs", st.firstMs).put("stepMs", st.stepMs).put("zoom", st.zoom.toDouble())
             .put("dx", org.json.JSONArray(st.dx.map { v -> v.toDouble() })).put("dy", org.json.JSONArray(st.dy.map { v -> v.toDouble() }))) } }
@@ -92,7 +94,7 @@ object TimelineJson {
             .put("saturation", c.color.saturation.toDouble()).put("filter", c.color.filter.name).put("temperature", c.color.temperature.toDouble())) }
 
     private fun track(t: AudioTrack) = JSONObject().put("id", t.id).put("kind", t.kind.name).put("uri", t.uri)
-        .put("name", t.name).put("durationMs", t.durationMs).put("startMs", t.startMs).put("volume", t.volume.toDouble())
+        .put("name", t.name).put("durationMs", t.durationMs).put("startMs", t.startMs).put("volume", t.volume.toDouble()).apply { if (t.trimStartMs != 0L) put("trimStartMs", t.trimStartMs) }
 
     private fun text(t: TextOverlay) = JSONObject().put("id", t.id).put("text", t.text).put("startMs", t.startMs)
         .put("endMs", t.endMs).put("sizePx", t.sizePx).put("yFraction", t.yFraction.toDouble())

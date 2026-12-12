@@ -160,12 +160,15 @@ private fun SubtitlesPanel(state: EditorState, vm: ProjectViewModel, enabled: Bo
                 if (state.transcribeUrl.isBlank() || state.transcribeToken.isBlank()) showConfig = true else { oneStep = true; showConsent = true }
             }, enabled = enabled) { Text("Podcast en 1 paso") }
             OutlinedButton(onClick = { showGlossary = true }) { Text("Diccionario") }
+            FilterChip(selected = state.verbatim, onClick = { vm.setVerbatim(!state.verbatim) }, label = { Text("Incluir muletillas") })
         }
+        if (state.verbatim) Text("La próxima transcripción conservará los \"eh\", \"mmm\", \"este\"… como subtítulos cortos para poder quitarlos. El modelo no siempre los conserva.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { pickSrt.launch(arrayOf("*/*")) }, enabled = enabled) { Text("Importar SRT") }
             OutlinedButton(onClick = { vm.exportSrt() }, enabled = cues.isNotEmpty()) { Text("Exportar SRT") }
             OutlinedButton(onClick = { adding = true }, enabled = enabled) { Text("Agregar en el cabezal") }
             if (cues.isNotEmpty()) OutlinedButton(onClick = { vm.shortenSubtitles() }) { Text("Acortar líneas") }
+            if (cues.isNotEmpty()) OutlinedButton(onClick = { vm.analyzeFillers() }) { Text("Quitar muletillas") }
             if (cues.isNotEmpty()) TextButton(onClick = { vm.clearSubtitles() }) { Text("Borrar todos") }
         }
         state.result?.takeIf { !it.isVideo && !it.isAudio }?.let { ResultActions(it) }
@@ -404,11 +407,14 @@ private fun AutoPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean
     var reelSec by remember { mutableStateOf(30) }
     var reelCount by remember { mutableStateOf(3) }
     var musicMode by remember { mutableStateOf("none") }
+    var hook by remember { mutableStateOf(true) }
     val plan = state.autoPlan
     Panel("Edición automática") {
         Text("Todo se calcula en tu teléfono, sin enviar nada. NO es inteligencia artificial: mira cambios de imagen, movimiento, volumen y brillo, así que no entiende qué pasa en el video. Siempre ves la propuesta antes de aplicarla. Tarda unos segundos por cada minuto de video.",
             style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         Button(onClick = { vm.analyzeScenes() }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Dividir por escenas") }
+        Button(onClick = { vm.analyzeReframe() }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Reencuadrar a vertical (sigue la cara)") }
+        Text("Para videos horizontales: centra el recorte vertical en la persona que habla. Usa el detector de caras de Android (caras de frente) o, si no hay, el movimiento. Posición fija por clip.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         Text("Resumen de mejores momentos (duración objetivo)", style = MaterialTheme.typography.bodySmall)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(15, 30, 45, 60).forEach { v -> FilterChip(selected = target == v, onClick = { target = v }, label = { Text("$v s") }) }
@@ -420,6 +426,7 @@ private fun AutoPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean
             listOf(2, 3, 5).forEach { v -> FilterChip(selected = reelCount == v, onClick = { reelCount = v }, label = { Text("$v reels") }) }
             listOf(15, 30, 45, 60).forEach { v -> FilterChip(selected = reelSec == v, onClick = { reelSec = v }, label = { Text("de $v s") }) }
         }
+        FilterChip(selected = hook, onClick = { hook = !hook }, label = { Text("Título como texto de gancho (3 s)") })
         Text("Música de fondo", style = MaterialTheme.typography.bodySmall)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = musicMode == "none", onClick = { musicMode = "none" }, label = { Text("Sin música") })
@@ -427,8 +434,8 @@ private fun AutoPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean
             FilterChip(selected = musicMode == "order", onClick = { musicMode = "order" }, label = { Text("En orden") })
         }
         if (musicMode != "none" && state.music.isEmpty()) Text("Tu biblioteca está vacía: sube canciones en el panel \"Mi música\".", style = MaterialTheme.typography.bodySmall, color = VaiColors.Violet)
-        Button(onClick = { vm.analyzeReelsAi(reelCount, reelSec, musicMode) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Crear reels con IA") }
-        Text("La IA lee el texto de los subtítulos (hay que generarlos antes) y elige tramos con gancho e idea completa. Solo se envía el texto a tu servicio, no el video ni el audio.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Button(onClick = { vm.analyzeReelsAi(reelCount, reelSec, musicMode, hook) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Crear reels con IA") }
+        Text("La IA lee el texto de los subtítulos (si faltan, los genera ella primero) y elige tramos con gancho e idea completa. Solo se envía el texto a tu servicio, no el video ni el audio.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         OutlinedButton(onClick = { vm.analyzeReels(reelCount, reelSec, musicMode) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Crear reels sin IA (movimiento y volumen)") }
         Button(onClick = { vm.analyzeAutoColor() }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Mejorar color automáticamente") }
         if (plan != null) {
@@ -456,6 +463,21 @@ private fun SupportPanel(state: EditorState, vm: ProjectViewModel) {
             style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         OutlinedButton(onClick = { vm.refreshUsage() }) { Text("Ver mi uso de hoy") }
         state.usageText?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        OutlinedButton(onClick = { vm.loadTeamUsage() }) { Text("Uso del equipo (administrador)") }
+        state.teamUsage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        var diag by remember { mutableStateOf<String?>(null) }
+        OutlinedButton(onClick = { diag = vm.diagnosticsReport() }) { Text("Diagnóstico (qué tarda y qué falla)") }
+        diag?.let { d ->
+            Text(d, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(android.content.Intent.EXTRA_SUBJECT, "Diagnóstico de Video AI Studio").putExtra(android.content.Intent.EXTRA_TEXT, d)
+                    ctx.startActivity(android.content.Intent.createChooser(i, "Compartir diagnóstico"))
+                }) { Text("Compartir") }
+                OutlinedButton(onClick = { vm.clearDiagnostics(); diag = vm.diagnosticsReport() }) { Text("Borrar") }
+            }
+        }
         OutlinedButton(onClick = { log = vm.crashLog() }) { Text("Ver registro de fallos") }
         log?.let { l ->
             if (l.isBlank()) Text("No hay fallos registrados.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)

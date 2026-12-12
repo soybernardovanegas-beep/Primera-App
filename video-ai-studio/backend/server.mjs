@@ -2,7 +2,7 @@
 // nunca en la app. Uso:  GEMINI_API_KEY=... APP_TOKEN=secreto node server.mjs
 // o, por persona y con límites: ACCESS_CODES='{"codigo-largo-1":{"name":"Ana","limits":{"transcribe":20}}}'
 import http from 'node:http';
-import { createAccess, loadConfig } from './access.mjs';
+import { createAccess, loadConfig, same } from './access.mjs';
 import { normalizeCues, PROMPT } from './cues.mjs';
 import { normalizePlan, normalizeContent, REELS_PROMPT, REELS_SCHEMA, normalizeReels, MUSIC_PROMPT, MUSIC_SCHEMA, normalizeMusic, ASSISTANT_PROMPT, ASSISTANT_SCHEMA, GENERATE_PROMPT, GENERATE_SCHEMA } from './actions.mjs';
 
@@ -23,12 +23,12 @@ async function readBody(req) {
   return Buffer.concat(chunks);
 }
 
-async function transcribe(audio, mime, lang, durationMs) {
+async function transcribe(audio, mime, lang, durationMs, verbatim = false) {
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': KEY },
     body: JSON.stringify({
-      contents: [{ parts: [{ text: PROMPT(lang === 'auto' ? null : (LANGS[lang] || LANGS.es)) }, { inline_data: { mime_type: mime, data: audio.toString('base64') } }] }],
+      contents: [{ parts: [{ text: PROMPT(lang === 'auto' ? null : (LANGS[lang] || LANGS.es), verbatim) }, { inline_data: { mime_type: mime, data: audio.toString('base64') } }] }],
       generationConfig: {
         temperature: 0, responseMimeType: 'application/json',
         responseSchema: { type: 'ARRAY', items: { type: 'OBJECT', properties: { start: { type: 'NUMBER' }, end: { type: 'NUMBER' }, text: { type: 'STRING' } }, required: ['start', 'end', 'text'] } },
@@ -76,6 +76,13 @@ http.createServer(async (req, res) => {
       const u = access.peek(req.headers['x-app-token']);
       return u ? send(200, u) : send(401, { error: 'no autorizado' });
     }
+    if (req.method === 'GET' && url.pathname === '/admin/usage') {
+      // solo el administrador (ADMIN_CODE, o APP_TOKEN si no hay ADMIN_CODE); nunca devuelve los códigos de nadie
+      const admin = process.env.ADMIN_CODE || process.env.APP_TOKEN;
+      const given = req.headers['x-app-token'];
+      if (!admin || typeof given !== 'string' || !same(admin, given)) return send(401, { error: 'no autorizado' });
+      return send(200, { day: new Date().toISOString().slice(0, 10), team: access.team() });
+    }
     if (req.method !== 'POST' || !['/transcribe', '/assistant', '/generate', '/reels', '/music'].includes(url.pathname)) return send(404, { error: 'no encontrado' });
     const kind = ['/reels', '/music'].includes(url.pathname) ? 'assistant' : url.pathname.slice(1); // los reels gastan del límite del asistente
     const code = req.headers['x-app-token'];
@@ -119,7 +126,7 @@ http.createServer(async (req, res) => {
     if (!/^audio\//.test(mime)) return send(415, { error: 'se espera audio/*' });
     const durationMs = Number(url.searchParams.get('durationMs')) || Infinity;
     const audio = await readBody(req);
-    const { cues, usage } = await transcribe(audio, mime, url.searchParams.get('lang') || 'es', durationMs);
+    const { cues, usage } = await transcribe(audio, mime, url.searchParams.get('lang') || 'es', durationMs, url.searchParams.get('verbatim') === '1');
     console.log(`transcribe ${audio.length}B -> ${cues.length} cues`, usage ? JSON.stringify(usage) : '');
     send(200, { cues, model: MODEL });
   } catch (e) {
