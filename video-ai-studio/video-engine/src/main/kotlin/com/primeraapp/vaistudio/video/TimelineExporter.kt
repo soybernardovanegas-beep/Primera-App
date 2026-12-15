@@ -119,9 +119,11 @@ class TimelineExporter(private val context: Context) {
         }
         val compBuilder = Composition.Builder(sequences).experimentalSetForceAudioTrack(true)
         val subs = if (timeline.subtitlesHidden) emptyList() else timeline.subtitles
-        if (lite < 2 && (timeline.texts.isNotEmpty() || subs.isNotEmpty())) {
+        val imageOverlays = if (lite < 2) timeline.images.mapNotNull { TimedImage.create(it, preset.width) } else emptyList()   // las que no se pueden leer se omiten
+        if (lite < 2 && (timeline.texts.isNotEmpty() || subs.isNotEmpty() || imageOverlays.isNotEmpty())) {
             val scale = preset.width / 1080f
             val overlays = mutableListOf<androidx.media3.effect.TextureOverlay>()
+            overlays += imageOverlays   // las imágenes van debajo de los textos y subtítulos
             timeline.texts.forEach { overlays += TimedText(it, scale) }
             // todos los subtítulos van en UN solo overlay (uno por frase cargaría la GPU en cada frame)
             if (subs.isNotEmpty()) overlays += if (lite == 0) SubtitleBitmapOverlay(subs, timeline.subtitleStyle, preset.width, preset.height)
@@ -237,6 +239,7 @@ class TimelineExporter(private val context: Context) {
         if (c.speed != 1f) list += SonicAudioProcessor().apply { setSpeed(c.speed) }
         gain(c.volume)?.let { list += it }
         if (c.fx.fadeInMs > 0 || c.fx.fadeOutMs > 0) list += FadeAudioProcessor(c.fx, c.durationMs * 1000)
+        list += ExactLengthAudioProcessor(c.durationMs * 1000)   // el audio dura lo mismo que la imagen: sin desfase acumulado de labios
         return list
     }
 
@@ -247,6 +250,47 @@ class TimelineExporter(private val context: Context) {
         }
     }
 
+}
+
+/** Imagen de apoyo con entrada/salida animada (la misma animación que los textos). Tarjeta cuadrada con esquinas redondeadas. */
+internal class TimedImage private constructor(private val o: com.primeraapp.vaistudio.core.ImageOverlay, private val card: android.graphics.Bitmap) : BitmapOverlay() {
+    override fun getBitmap(presentationTimeUs: Long): android.graphics.Bitmap = card
+
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+        val f = com.primeraapp.vaistudio.core.TextAnimator.frame(o.anim, presentationTimeUs / 1000, o.startMs, o.endMs)
+        return OverlaySettings.Builder()
+            .setAlphaScale(f.alpha)
+            .setScale(f.scale, f.scale)
+            .setBackgroundFrameAnchor(2f * o.xFraction - 1f, 1f - 2f * (o.yFraction + f.dy))   // x: -1 izquierda, 1 derecha; y: 1 arriba, -1 abajo
+            .build()
+    }
+
+    companion object {
+        fun create(o: com.primeraapp.vaistudio.core.ImageOverlay, frameWidth: Int): TimedImage? {
+            val path = android.net.Uri.parse(o.uri).path ?: return null
+            val side = (frameWidth * o.widthFraction).toInt().coerceIn(48, 1600)
+            return try {
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(path, bounds)
+                if (bounds.outWidth <= 0) return null
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= side) sample *= 2
+                val src = android.graphics.BitmapFactory.decodeFile(path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+                val card = android.graphics.Bitmap.createBitmap(side, side, android.graphics.Bitmap.Config.ARGB_8888)
+                val c = android.graphics.Canvas(card)
+                val r = side * 0.08f
+                val rect = android.graphics.RectF(0f, 0f, side.toFloat(), side.toFloat())
+                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+                c.save(); c.clipPath(android.graphics.Path().apply { addRoundRect(rect, r, r, android.graphics.Path.Direction.CW) })
+                c.drawBitmap(src, android.graphics.Rect(0, 0, src.width, src.height), rect, paint)   // se estira al cuadrado: las imágenes generadas ya son cuadradas
+                c.restore()
+                paint.style = android.graphics.Paint.Style.STROKE; paint.color = Color.WHITE; paint.strokeWidth = side * 0.02f
+                c.drawRoundRect(rect.apply { inset(paint.strokeWidth / 2, paint.strokeWidth / 2) }, r, r, paint)
+                src.recycle()
+                TimedImage(o, card)
+            } catch (e: Exception) { null } catch (e: OutOfMemoryError) { null }
+        }
+    }
 }
 
 /** Texto visible solo entre startMs y endMs (fuera de ese rango se dibuja transparente). */

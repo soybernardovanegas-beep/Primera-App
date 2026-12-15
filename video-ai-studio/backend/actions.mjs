@@ -192,3 +192,35 @@ export function normalizeMusic(raw, reelCount, tracks) {
   }
   return out.sort((a, b) => a.reelIndex - b.reelIndex);
 }
+
+// ---------- Imágenes de apoyo: la IA propone QUÉ ilustrar y CUÁNDO (recibe solo el texto de los subtítulos) ----------
+export const MAX_VISUALS = 6;
+export const VISUALS_PROMPT = (cues, max, lang) => `Eres editor de reels en ${lang}. Abajo está la transcripción de un video, una línea por subtítulo con formato "índice [segundo de inicio] texto".
+Elige hasta ${max} momentos en los que una IMAGEN ILUSTRATIVA pequeña en pantalla ayude a entender lo que se dice (un objeto, una metáfora visual simple, un concepto concreto). Para cada uno da: index (índice del subtítulo) y prompt: descripción en INGLÉS, de 8 a 25 palabras, de UN solo objeto o escena sencilla.
+Reglas estrictas: usa SOLO índices que existan; la imagen debe ilustrar lo que se dice, sin inventar cifras, promesas ni resultados; sin texto, letras ni números dentro de la imagen; sin marcas, logos ni personas reales o famosas; deja al menos 10 segundos entre una imagen y otra; la primera no antes del segundo 3. Si hay pocos momentos buenos, devuelve menos.
+Transcripción:
+${cues.map((c, i) => `${i} [${Math.round(c.start / 1000)}] ${String(c.text).slice(0, 240)}`).join('\n')}`;
+
+export const VISUALS_SCHEMA = {
+  type: 'OBJECT',
+  properties: { visuals: { type: 'ARRAY', items: { type: 'OBJECT', properties: { index: { type: 'INTEGER' }, prompt: { type: 'STRING' } }, required: ['index', 'prompt'] } } },
+  required: ['visuals'],
+};
+
+/** No se confía en el modelo: índices válidos, descripción de tamaño razonable, separación mínima y a lo sumo [max]. */
+export function normalizeVisuals(raw, cues, max) {
+  const want = Math.min(Math.max(1, Number(max) || 1), MAX_VISUALS);
+  const out = [];
+  for (const v of Array.isArray(raw?.visuals) ? raw.visuals : []) {
+    const i = Math.trunc(Number(v?.index));
+    if (!Number.isFinite(i) || i < 0 || i >= cues.length) continue;
+    const prompt = String(v?.prompt ?? '').replace(/\s+/g, ' ').trim();
+    if (prompt.length < 8 || prompt.length > 300) continue;
+    const startMs = cues[i].start;
+    if (startMs < 2000) continue;
+    if (out.some((o) => Math.abs(o.startMs - startMs) < 10000)) continue;
+    out.push({ startMs, endMs: Math.max(startMs + 2500, Math.min(cues[i].end + 1500, startMs + 4500)), prompt });
+    if (out.length >= want) break;
+  }
+  return out.sort((a, b) => a.startMs - b.startMs);
+}

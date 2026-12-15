@@ -122,6 +122,19 @@ data class TextOverlay(
     val anim: TextAnim = TextAnim.NONE,
 )
 
+/** Imagen de apoyo sobre el video (p. ej. generada con IA). Cuadrada; [xFraction]/[yFraction] = centro (0..1); [widthFraction] = ancho respecto al ancho del cuadro. */
+data class ImageOverlay(
+    val id: String = UUID.randomUUID().toString(),
+    val uri: String,
+    val startMs: Long,
+    val endMs: Long,
+    val xFraction: Float = 0.5f,
+    val yFraction: Float = 0.6f,
+    val widthFraction: Float = 0.4f,
+    val anim: TextAnim = TextAnim.POP,
+    val prompt: String = "",
+)
+
 /** Estilo único para todos los subtítulos. Colores ARGB. */
 data class SubtitleStyle(
     val sizePx: Int = 56,
@@ -172,6 +185,7 @@ data class Timeline(
     val subtitles: List<SubtitleCue> = emptyList(),
     val subtitleStyle: SubtitleStyle = SubtitleStyle(),
     val duckMusic: Boolean = false, // bajar la música cuando hay voz (se calcula al exportar)
+    val images: List<ImageOverlay> = emptyList(),
     val subtitlesHidden: Boolean = false, // ocultar los subtítulos (vista previa y exportación) sin borrarlos
 ) {
     val totalMs: Long get() = clips.sumOf { it.durationMs }
@@ -312,7 +326,8 @@ object TimelineOps {
         val cues = t.subtitles.filter { it.endMs > fromMs && it.startMs < toMs }.map {
             it.copy(id = UUID.randomUUID().toString(), startMs = (it.startMs - fromMs).coerceAtLeast(0), endMs = (it.endMs - fromMs).coerceAtMost(total))
         }.filter { it.endMs > it.startMs }
-        return base.copy(subtitles = cues, subtitleStyle = t.subtitleStyle, subtitlesHidden = t.subtitlesHidden)
+        val imgs = t.images.filter { it.endMs > fromMs && it.startMs < toMs }.map { it.copy(id = UUID.randomUUID().toString(), startMs = (it.startMs - fromMs).coerceAtLeast(0), endMs = (it.endMs - fromMs).coerceAtMost(total)) }
+        return base.copy(subtitles = cues, subtitleStyle = t.subtitleStyle, subtitlesHidden = t.subtitlesHidden, images = imgs)
     }
 
     /** Deja el video con a lo sumo [maxMs]: quita clips enteros del final y recorta el último. Reajusta lo que quede fuera. */
@@ -330,6 +345,7 @@ object TimelineOps {
             clips = kept,
             subtitles = t.subtitles.filter { it.startMs < total }.map { it.copy(endMs = minOf(it.endMs, total)) },
             texts = t.texts.filter { it.startMs < total }.map { it.copy(endMs = minOf(it.endMs, total)) },
+            images = t.images.filter { it.startMs < total }.map { it.copy(endMs = minOf(it.endMs, total)) },
             tracks = t.tracks.filter { it.startMs < total },
         )
     }
@@ -413,6 +429,7 @@ object TimelineOps {
                 if (b - a >= 100) sc.copy(startMs = a, endMs = b) else null
             },
             texts = t.texts.map { tx -> tx.copy(startMs = remap(tx.startMs), endMs = remap(tx.endMs).coerceAtLeast(remap(tx.startMs) + MIN_TEXT_MS)) },
+            images = t.images.map { im -> im.copy(startMs = remap(im.startMs), endMs = remap(im.endMs).coerceAtLeast(remap(im.startMs) + MIN_TEXT_MS)) },
             tracks = t.tracks.map { tr -> tr.copy(startMs = remap(tr.startMs)) },
         )
     }
@@ -431,6 +448,15 @@ object TimelineOps {
             if (it.id == o.id) o.copy(endMs = o.endMs.coerceAtLeast(o.startMs + MIN_TEXT_MS), yFraction = safeY(o.yFraction)) else it
         })
     fun removeText(t: Timeline, id: String) = t.copy(texts = t.texts.filterNot { it.id == id })
+
+    // ---- imágenes ----
+    fun addImage(t: Timeline, o: ImageOverlay): Timeline {
+        val total = t.totalMs
+        val start = o.startMs.coerceIn(0, maxOf(0, total - MIN_TEXT_MS))
+        val end = o.endMs.coerceIn(start + MIN_TEXT_MS, maxOf(total, start + MIN_TEXT_MS))
+        return t.copy(images = t.images + o.copy(startMs = start, endMs = end, widthFraction = o.widthFraction.coerceIn(0.1f, 1f), xFraction = o.xFraction.coerceIn(0f, 1f), yFraction = o.yFraction.coerceIn(0f, 1f)))
+    }
+    fun removeImage(t: Timeline, id: String) = t.copy(images = t.images.filterNot { it.id == id })
 
     fun setAudioOverride(t: Timeline, override: AudioOverride?) = t.copy(audioOverride = override)
 

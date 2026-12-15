@@ -302,3 +302,34 @@ class MusicNeedsAnalysisTest {
         assertFalse(m(0f).needsAnalysis)
     }
 }
+
+class VisualsTest {
+    private fun tl(ms: Long) = Timeline(listOf(TimelineClip(assetId = "a", uri = "content://v", name = "p.mp4", sourceDurationMs = ms)))
+    @Test fun fitDropsTooShortOverlappingAndExtraPlans() {
+        val plans = listOf(
+            VisualPlan(3_000, 6_000, "a red toolbox"), VisualPlan(7_000, 10_000, "demasiado cerca del anterior"),
+            VisualPlan(20_000, 21_000, "dura menos de 1,5 s"), VisualPlan(30_000, 90_000, "se corta al final del video"), VisualPlan(40_000, 44_000, " "))
+        val r = Visuals.fit(plans, 40_000, 5)
+        assertEquals(listOf(3_000L, 30_000L), r.map { it.startMs }); assertEquals(40_000L, r.last().endMs)
+        assertEquals(1, Visuals.fit(plans, 40_000, 1).size)
+    }
+    @Test fun landscapePutsImageInTopRightAndVerticalInCenter() {
+        val p = VisualPlan(3_000, 6_000, "x")
+        val land = Visuals.toOverlay(p, "file:///a.png", 16f / 9f); val vert = Visuals.toOverlay(p, "file:///a.png", 9f / 16f)
+        assertTrue(land.xFraction > 0.7f && land.yFraction < 0.4f)
+        assertEquals(0.5f, vert.xFraction); assertTrue(vert.widthFraction >= land.widthFraction)
+    }
+    @Test fun addImageClampsToTheVideoAndRemoveWorks() {
+        var t = TimelineOps.addImage(tl(10_000), ImageOverlay(uri = "u", startMs = 9_900, endMs = 50_000, widthFraction = 5f, xFraction = -1f))
+        val i = t.images.single()
+        assertTrue(i.endMs <= 10_000 && i.endMs - i.startMs >= TimelineOps.MIN_TEXT_MS)
+        assertEquals(1f, i.widthFraction); assertEquals(0f, i.xFraction)
+        assertTrue(TimelineOps.removeImage(t, i.id).images.isEmpty())
+    }
+    @Test fun reelCarriesImagesOfItsWindowShifted() {
+        val t = TimelineOps.addImage(tl(60_000), ImageOverlay(uri = "u", startMs = 25_000, endMs = 28_000))
+        val reel = TimelineOps.reel(t, 20_000, 40_000)
+        assertEquals(5_000L, reel.images.single().startMs)
+        assertTrue(TimelineOps.reel(t, 0, 10_000).images.isEmpty())
+    }
+}

@@ -158,3 +158,13 @@ class SubtitlesHiddenJsonTest {
         assertFalse(TimelineJson.fromJson(TimelineJson.toJson(Timeline(listOf(clip)))).subtitlesHidden)
     }
 }
+
+class ImagesJsonTest {
+    @Test fun imagesSurviveSaveAndOldProjectsHaveNone() {
+        val clip = TimelineClip(assetId = "a", uri = "content://v", name = "p.mp4", sourceDurationMs = 10_000)
+        val t = TimelineOps.addImage(Timeline(listOf(clip)), ImageOverlay(uri = "file:///x.png", startMs = 1000, endMs = 4000, xFraction = 0.8f, yFraction = 0.3f, widthFraction = 0.26f, anim = TextAnim.FADE, prompt = "a lightbulb"))
+        val back = TimelineJson.fromJson(TimelineJson.toJson(t)).images.single()
+        assertEquals("file:///x.png", back.uri); assertEquals(0.8f, back.xFraction, 0.001f); assertEquals(TextAnim.FADE, back.anim); assertEquals("a lightbulb", back.prompt)
+        assertTrue(TimelineJson.fromJson(TimelineJson.toJson(Timeline(listOf(clip)))).images.isEmpty())
+    }
+}

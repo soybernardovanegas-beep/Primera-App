@@ -79,6 +79,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -195,6 +197,19 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
                         }
                         Box(Modifier.offset(x = maxWidth / 2).width(1.dp).fillMaxHeight().background(gc2))
                         Box(Modifier.offset(y = maxHeight / 2).height(1.dp).fillMaxWidth().background(gc2))
+                    }
+                    state.timeline.images.filter { state.playheadMs in it.startMs..it.endMs }.forEach { im ->
+                        val f = com.primeraapp.vaistudio.core.TextAnimator.frame(im.anim, state.playheadMs, im.startMs, im.endMs)
+                        val bmp = remember(im.uri) { runCatching { android.graphics.BitmapFactory.decodeFile(android.net.Uri.parse(im.uri).path, android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 })?.asImageBitmap() }.getOrNull() }
+                        if (bmp != null) {
+                            val side = maxWidth * im.widthFraction
+                            androidx.compose.foundation.Image(bmp, null, contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+                                modifier = Modifier.align(Alignment.TopStart)
+                                    .offset(x = maxWidth * im.xFraction - side / 2, y = maxHeight * (im.yFraction + f.dy) - side / 2)
+                                    .size(side)
+                                    .graphicsLayer { alpha = f.alpha; scaleX = f.scale; scaleY = f.scale }
+                                    .clip(RoundedCornerShape(8.dp)).border(1.dp, Color.White, RoundedCornerShape(8.dp)))
+                        }
                     }
                     state.timeline.subtitles.takeIf { !state.timeline.subtitlesHidden }?.firstOrNull { state.playheadMs >= it.startMs && state.playheadMs < it.endMs }?.let { c ->
                         val st = state.timeline.subtitleStyle

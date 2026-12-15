@@ -5,8 +5,9 @@ import http from 'node:http';
 import { createAccess, loadConfig, same } from './access.mjs';
 import { callGemini } from './gemini.mjs';
 import { transcribeGroq } from './groq.mjs';
+import { generateImage } from './images.mjs';
 import { normalizeCues, PROMPT } from './cues.mjs';
-import { CALLOUTS_PROMPT, CALLOUTS_SCHEMA, normalizeCallouts, normalizePlan, normalizeContent, REELS_PROMPT, REELS_SCHEMA, normalizeReels, MUSIC_PROMPT, MUSIC_SCHEMA, normalizeMusic, ASSISTANT_PROMPT, ASSISTANT_SCHEMA, GENERATE_PROMPT, GENERATE_SCHEMA } from './actions.mjs';
+import { VISUALS_PROMPT, VISUALS_SCHEMA, normalizeVisuals, CALLOUTS_PROMPT, CALLOUTS_SCHEMA, normalizeCallouts, normalizePlan, normalizeContent, REELS_PROMPT, REELS_SCHEMA, normalizeReels, MUSIC_PROMPT, MUSIC_SCHEMA, normalizeMusic, ASSISTANT_PROMPT, ASSISTANT_SCHEMA, GENERATE_PROMPT, GENERATE_SCHEMA } from './actions.mjs';
 
 const PORT = process.env.PORT || 8787;
 const KEY = process.env.GEMINI_API_KEY;
@@ -15,6 +16,9 @@ const TEXT_MODEL = process.env.TEXT_MODEL || 'gemini-3.5-flash'; // asistente y 
 // Si el modelo principal está saturado (503), se prueba este. Cambian con TRANSCRIBE_FALLBACK_MODEL / TEXT_FALLBACK_MODEL.
 const TRANSCRIBE_FALLBACK = process.env.TRANSCRIBE_FALLBACK_MODEL || TEXT_MODEL;
 const TEXT_FALLBACK = process.env.TEXT_FALLBACK_MODEL || MODEL;
+// Imágenes: modelo de imágenes de Gemini (cuesta por imagen). Cambia con IMAGE_MODEL / IMAGE_FALLBACK_MODEL.
+const IMAGE_MODEL = process.env.IMAGE_MODEL || 'gemini-2.5-flash-image';
+const IMAGE_FALLBACK = process.env.IMAGE_FALLBACK_MODEL || '';
 const GROQ_KEY = process.env.GROQ_API_KEY; // opcional: respaldo si Gemini está saturado
 const GROQ_MODEL = process.env.GROQ_MODEL || 'whisper-large-v3-turbo';
 const MAX_BYTES = 14 * 1024 * 1024; // el límite de Gemini inline es 20 MB en total (base64 crece 33 %)
@@ -97,8 +101,8 @@ const server = http.createServer(async (req, res) => {
       if (!admin || typeof given !== 'string' || !same(admin, given)) return send(401, { error: 'no autorizado' });
       return send(200, { day: new Date().toISOString().slice(0, 10), team: access.team() });
     }
-    if (req.method !== 'POST' || !['/transcribe', '/assistant', '/generate', '/reels', '/music', '/callouts'].includes(url.pathname)) return send(404, { error: 'no encontrado' });
-    const kind = ['/reels', '/music', '/callouts'].includes(url.pathname) ? 'assistant' : url.pathname.slice(1); // los reels gastan del límite del asistente
+    if (req.method !== 'POST' || !['/transcribe', '/assistant', '/generate', '/reels', '/music', '/callouts', '/visuals', '/image'].includes(url.pathname)) return send(404, { error: 'no encontrado' });
+    const kind = ['/reels', '/music', '/callouts', '/visuals'].includes(url.pathname) ? 'assistant' : url.pathname.slice(1); // los reels gastan del límite del asistente
     const code = req.headers['x-app-token'];
     const gate = access.check(code, kind);
     if (!gate.ok) return send(gate.status, { error: gate.error });
@@ -120,6 +124,22 @@ const server = http.createServer(async (req, res) => {
       const reels = normalizeReels(await gemini(REELS_PROMPT(list, count, sec, LANGS[lang] || LANGS.es), REELS_SCHEMA), list, count, sec);
       console.log(`reels -> ${reels.length} de ${list.length} cues`);
       return send(200, { reels, model: TEXT_MODEL });
+    }
+    if (url.pathname === '/visuals') {
+      const { cues, max, lang } = await readJson(req);
+      const list = (Array.isArray(cues) ? cues : []).slice(0, 4000).map((c) => ({ start: Number(c?.start), end: Number(c?.end), text: String(c?.text ?? '') }))
+        .filter((c) => Number.isFinite(c.start) && Number.isFinite(c.end) && c.end > c.start && c.text.trim());
+      if (list.length < 3) return send(400, { error: 'Faltan subtítulos: genera los subtítulos primero.' });
+      const m = Math.min(Math.max(Number(max) || 3, 1), 6);
+      const visuals = normalizeVisuals(await gemini(VISUALS_PROMPT(list, m, LANGS[lang] || LANGS.es), VISUALS_SCHEMA), list, m);
+      console.log(`visuals -> ${visuals.length} de ${list.length} cues`);
+      return send(200, { visuals, model: TEXT_MODEL });
+    }
+    if (url.pathname === '/image') {
+      const { prompt } = await readJson(req);
+      const img = await generateImage({ key: KEY, models: [...new Set([IMAGE_MODEL, IMAGE_FALLBACK].filter(Boolean))], prompt, log: console.warn });
+      console.log(`image -> ${img.model} ${Math.round(img.data.length / 1024)} KB (base64)`);
+      return send(200, { mime: img.mime, data: img.data, model: img.model });
     }
     if (url.pathname === '/callouts') {
       const { cues, max, lang } = await readJson(req);

@@ -101,3 +101,9 @@ No verificado en teléfono: el volumen real de la intro/salida y que la salida s
 
 ## v38 – ocultar subtítulos
 - Editor (junto a «Aa») o IA → Subtítulos: «Ocultar subtítulos». Deben desaparecer de la vista previa y del video exportado; al mostrarlos vuelven (no se borran). Se deshace desde «Historial» y queda guardado en el proyecto.
+
+## v39 – imágenes con IA, sincronía de labios y subtítulos
+- IA → «Imágenes con IA (para reels)»: pide confirmación y muestra el costo. Crea N imágenes con Gemini; deben aparecer con animación en la vista previa y en el video exportado. Antes de usarla, en Render puede hacer falta `IMAGE_MODEL` (por defecto `gemini-2.5-flash-image`; si da 404, cambia al nombre vigente). Tope diario: `IMAGE_DAILY_LIMIT` (80 por defecto).
+- Horizontal: la imagen va en la esquina superior derecha; vertical: centrada, a media altura. Se quitan desde el mismo panel.
+- Labios: quita silencios en un video de varios minutos, exporta y mira al final del video: la voz debe seguir al movimiento de los labios (antes se desfasaba por cada corte).
+- Subtítulos: genera los subtítulos DESPUÉS de quitar silencios; al final del video deben coincidir con la voz. Si quedan 0,1–0,5 s corridos, usa IA → Subtítulos → «Antes/Después».

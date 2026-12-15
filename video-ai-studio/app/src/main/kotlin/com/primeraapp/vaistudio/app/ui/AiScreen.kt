@@ -85,6 +85,7 @@ fun AiScreen(state: EditorState, vm: ProjectViewModel, onEditor: () -> Unit) {
 
         PodcastPanel(state, vm, hasClips && idle, onEditor)
         CalloutsPanel(state, vm, hasClips && idle, onEditor)
+        ImagesPanel(state, vm, hasClips && idle, onEditor)
         SilencePanel(state, vm, hasClips && idle, onEditor)
         SubtitlesPanel(state, vm, hasClips && idle)
         MusicPanel(state, vm, idle)
@@ -181,6 +182,45 @@ private fun CalloutsPanel(state: EditorState, vm: ProjectViewModel, enabled: Boo
 }
 
 @Composable
+private fun ImagesPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean, onEditor: () -> Unit) {
+    var count by remember { mutableStateOf(3) }
+    var showConsent by remember { mutableStateOf(false) }
+    val configured = state.transcribeUrl.isNotBlank() && state.transcribeToken.isNotBlank()
+    Panel("Imágenes con IA (para reels)") {
+        Text("La IA elige momentos donde una imagen ayuda a entender lo que se dice, la crea con Gemini y la pone en pantalla con animación. Necesita los subtítulos. Úsalo sobre todo en los reels (proyectos cortos).",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Text("Cuántas como máximo", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(1, 2, 3, 4, 6).forEach { n -> FilterChip(selected = count == n, onClick = { count = n }, label = { Text("$n") }) }
+        }
+        Text("Cuesta dinero: cada imagen ≈ US$0,03–0,07 en tu cuenta de Gemini (precio de Google, puede cambiar). Con $count serían ≈ US$${"%.2f".format(count * 0.03)}–${"%.2f".format(count * 0.07)}.",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Button(onClick = { if (configured) showConsent = true else vm.showMessage("Primero configura el servicio de transcripción: Subtítulos → «Servicio».") },
+            enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Crear imágenes con IA") }
+        val imgs = state.timeline.images
+        if (imgs.isNotEmpty()) {
+            Text("En este proyecto (${imgs.size})", style = MaterialTheme.typography.bodySmall)
+            imgs.forEach { im ->
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${im.startMs.formatDuration()}–${im.endMs.formatDuration()} · ${im.prompt.take(50)}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { vm.removeImage(im.id) }) { Text("Quitar") }
+                }
+            }
+            TextButton(onClick = { vm.removeAllImages() }) { Text("Quitar todas") }
+        }
+        Text("Las imágenes son ilustraciones sin texto, marcas ni personas reales. No las uses como «prueba» de resultados de tu producto: son solo apoyo visual.",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+    }
+    if (showConsent) AlertDialog(
+        onDismissRequest = { showConsent = false },
+        title = { Text("Crear imágenes (cuesta dinero)") },
+        text = { Text("Se envía a tu servicio el TEXTO de tus subtítulos (no el audio ni el video) y las descripciones de las imágenes, que se crean con Gemini.\n\nCrearé hasta $count imágenes: ≈ US$${"%.2f".format(count * 0.03)}–${"%.2f".format(count * 0.07)} de tu saldo de Gemini. ¿Continuar?") },
+        confirmButton = { TextButton(onClick = { showConsent = false; vm.addAiImages(count); onEditor() }) { Text("Crear imágenes") } },
+        dismissButton = { TextButton(onClick = { showConsent = false }) { Text("Cancelar") } },
+    )
+}
+
+@Composable
 private fun SilencePanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean, onEditor: () -> Unit) {
     var sens by remember { mutableFloatStateOf(0.5f) }
     var minMs by remember { mutableStateOf(600L) }
@@ -250,6 +290,12 @@ private fun SubtitlesPanel(state: EditorState, vm: ProjectViewModel, enabled: Bo
             OutlinedButton(onClick = { vm.exportSrt() }, enabled = cues.isNotEmpty()) { Text("Exportar SRT") }
             OutlinedButton(onClick = { adding = true }, enabled = enabled) { Text("Agregar en el cabezal") }
             if (cues.isNotEmpty()) OutlinedButton(onClick = { vm.shortenSubtitles() }) { Text("Acortar líneas") }
+            if (cues.isNotEmpty()) {   // ajuste fino de sincronía: mueve todos los subtítulos juntos
+                OutlinedButton(onClick = { vm.shiftSubtitles(-500) }) { Text("Antes 0,5 s") }
+                OutlinedButton(onClick = { vm.shiftSubtitles(-100) }) { Text("Antes 0,1 s") }
+                OutlinedButton(onClick = { vm.shiftSubtitles(100) }) { Text("Después 0,1 s") }
+                OutlinedButton(onClick = { vm.shiftSubtitles(500) }) { Text("Después 0,5 s") }
+            }
             if (cues.isNotEmpty()) OutlinedButton(onClick = { vm.analyzeFillers() }) { Text("Quitar muletillas") }
             if (cues.isNotEmpty()) FilterChip(selected = state.timeline.subtitlesHidden, onClick = { vm.setSubtitlesHidden(!state.timeline.subtitlesHidden) }, label = { Text(if (state.timeline.subtitlesHidden) "Subtítulos ocultos (tocar para mostrar)" else "Ocultar subtítulos") })
             if (cues.isNotEmpty()) TextButton(onClick = { vm.clearSubtitles() }) { Text("Borrar todos") }

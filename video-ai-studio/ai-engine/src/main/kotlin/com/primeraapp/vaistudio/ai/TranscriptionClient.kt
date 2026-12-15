@@ -95,6 +95,16 @@ class TranscriptionClient(
         return CalloutParser.parse(postJson("/callouts", JSONObject().put("cues", arr).put("max", max).put("lang", lang)), durationMs, max)
     }
 
+    /** La IA propone qué imágenes ilustrar y cuándo. Solo viaja el TEXTO de los subtítulos. */
+    fun visuals(cues: List<SubtitleCue>, max: Int, durationMs: Long, lang: String = "es"): List<com.primeraapp.vaistudio.core.VisualPlan> {
+        val arr = org.json.JSONArray()
+        cues.forEach { arr.put(JSONObject().put("start", it.startMs).put("end", it.endMs).put("text", it.text)) }
+        return VisualParser.parse(postJson("/visuals", JSONObject().put("cues", arr).put("max", max).put("lang", lang)), durationMs, max)
+    }
+
+    /** Genera UNA imagen a partir de una descripción (cuesta dinero en Gemini). Devuelve los bytes (PNG/JPEG). Solo viaja la descripción. */
+    fun image(prompt: String): ByteArray = VisualParser.decodeImage(postJson("/image", JSONObject().put("prompt", prompt)))
+
     fun generate(idea: String, lang: String = "es"): GeneratedContent =
         ContentParser.parse(postJson("/generate", JSONObject().put("idea", idea).put("lang", lang)))
 

@@ -276,7 +276,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun Timeline.ownedFiles(app: Application): Set<File> {
         val dir = Files.audioDir(app).canonicalPath
-        return (listOfNotNull(audioOverride?.uri) + tracks.map { it.uri }).mapNotNull {
+        return (listOfNotNull(audioOverride?.uri) + tracks.map { it.uri } + images.map { it.uri }).mapNotNull {
             runCatching { Uri.parse(it).path?.let(::File) }.getOrNull()
         }.filter { runCatching { it.canonicalPath.startsWith(dir) }.getOrDefault(false) }.toSet()
     }
@@ -901,6 +901,50 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- imágenes de apoyo con IA ----------
+    /**
+     * La IA propone qué ilustrar (solo recibe el TEXTO de los subtítulos) y genera hasta [max] imágenes con Gemini
+     * (cada imagen cuesta dinero: ≈ US$0,03–0,07; el servicio tiene además un tope diario). Cada una se guarda apenas llega.
+     */
+    fun addAiImages(max: Int) {
+        if (!requireClips()) return
+        val t = _state.value.timeline
+        if (t.subtitles.size < 3) { showMessage("Primero genera los subtítulos (hacen falta al menos 3 frases): de ahí sale qué ilustrar."); return }
+        val aspect = presetAspect(_state.value.preset)
+        runTask {
+            val cl = client()
+            _state.update { it.copy(busy = Busy("La IA decide qué imágenes poner…")) }
+            val plans = retryWhenBusy("Buscando imágenes") { withContext(Dispatchers.IO) { cl.visuals(t.subtitles, max, t.totalMs) } }
+            if (plans.isEmpty()) { _state.update { it.copy(message = "La IA no encontró momentos donde una imagen ayude.") }; return@runTask }
+            val made = mutableListOf<com.primeraapp.vaistudio.core.ImageOverlay>()
+            var lastError: String? = null
+            try {
+                plans.forEachIndexed { i, p ->
+                    _state.update { it.copy(busy = Busy("Creando imagen ${i + 1} de ${plans.size}… (puede tardar unos segundos cada una)", i.toFloat() / plans.size)) }
+                    try {
+                        val bytes = retryWhenBusy("Creando imagen ${i + 1}") { withContext(Dispatchers.IO) { cl.image(p.prompt) } }
+                        val f = File(Files.audioDir(app), "img_${System.currentTimeMillis()}_$i.png")
+                        withContext(Dispatchers.IO) { f.writeBytes(bytes) }
+                        made += com.primeraapp.vaistudio.core.Visuals.toOverlay(p, Uri.fromFile(f).toString(), aspect)
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e
+                    } catch (e: Exception) { lastError = reasonOf(e) }
+                }
+            } finally {   // lo ya creado (y pagado) no se pierde aunque canceles o falle una
+                if (made.isNotEmpty()) withContext(kotlinx.coroutines.NonCancellable) {
+                    edit("Imágenes con IA") { tl -> made.fold(tl) { acc, o -> TimelineOps.addImage(acc, o) } }
+                }
+            }
+            _state.update { it.copy(message = when {
+                made.isEmpty() -> "No se pudo crear ninguna imagen. ${lastError.orEmpty()}"
+                lastError != null -> "Agregué ${made.size} de ${plans.size} imágenes; las demás fallaron: $lastError"
+                else -> "Agregué ${made.size} imagen(es) con animación. Puedes quitarlas en IA → Imágenes o deshacer desde «Historial»."
+            }) }
+        }
+    }
+
+    fun removeImage(id: String) = edit("Quitar imagen") { TimelineOps.removeImage(it, id) }
+    fun removeAllImages() = edit("Quitar imágenes") { t -> t.copy(images = emptyList()) }
+
     // ---------- textos animados según lo que se dice ----------
     /** Resalta las cifras que se dicen (precios, porcentajes, "10 mil"…). Todo en el teléfono, sin IA. */
     fun addCalloutsFromNumbers(max: Int) {
@@ -977,6 +1021,8 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                 .map { it.copy(startMs = (it.startMs - from).coerceAtLeast(0), endMs = minOf(it.endMs - from, len)) },
             texts = s.timeline.texts.filter { it.endMs > from && it.startMs < to }
                 .map { it.copy(startMs = (it.startMs - from).coerceAtLeast(0), endMs = minOf(it.endMs - from, len)) },
+            images = s.timeline.images.filter { it.endMs > from && it.startMs < to }
+                .map { it.copy(startMs = (it.startMs - from).coerceAtLeast(0), endMs = minOf(it.endMs - from, len)) },
         )
         runTask {
             val out = outFile("prueba_${System.currentTimeMillis()}.mp4")
@@ -1035,8 +1081,11 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(busy = Busy("Ajustando tiempos a la voz$tag…")) }
                 val aligned = withContext(Dispatchers.Default) {
                     val lv = runCatching { SilenceAnalyzer.levels(app, Uri.fromFile(m4a)) }.getOrDefault(FloatArray(0))
-                    val snapped = CueAligner.snap(raw.map { CueAligner.Span(it.startMs, it.endMs) }, lv, SilenceAnalyzer.WINDOW_MS)
-                    raw.mapIndexed { k, c -> c.copy(startMs = snapped[k].startMs, endMs = snapped[k].endMs) }
+                    // si el audio medido dura distinto de la línea de tiempo (empalmes de muchos cortes), se estiran los tiempos para que coincidan
+                    val k = com.primeraapp.vaistudio.core.SubtitleSync.stretchFactor(to - from, lv.size.toLong() * SilenceAnalyzer.WINDOW_MS)
+                    val stretched = com.primeraapp.vaistudio.core.SubtitleSync.stretch(raw, k)
+                    val snapped = CueAligner.snap(stretched.map { CueAligner.Span(it.startMs, it.endMs) }, lv, SilenceAnalyzer.WINDOW_MS)
+                    stretched.mapIndexed { j, c -> c.copy(startMs = snapped[j].startMs, endMs = snapped[j].endMs) }
                 }
                 aligned.flatMap { c ->
                     if (c.endMs - c.startMs > 5_000 || c.text.length > 44) SubtitleSplitter.split(c.text, c.startMs, c.endMs, maxChars = 22) else listOf(c)
@@ -1045,6 +1094,12 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         }
         if (all.isEmpty()) error("No se detectó voz para transcribir.")
         return all
+    }
+
+    /** Adelanta o atrasa TODOS los subtítulos (ajuste fino de sincronía). */
+    fun shiftSubtitles(deltaMs: Long) {
+        if (_state.value.timeline.subtitles.isEmpty()) return
+        edit("Mover subtítulos ${if (deltaMs > 0) "+" else ""}${"%.1f".format(deltaMs / 1000.0)} s") { com.primeraapp.vaistudio.core.SubtitleSync.shift(it, deltaMs) }
     }
 
     fun updateSubtitle(c: SubtitleCue) = edit("Editar subtítulo") { TimelineOps.updateSubtitle(it, c) }

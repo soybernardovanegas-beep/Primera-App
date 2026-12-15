@@ -10,6 +10,7 @@ import com.primeraapp.vaistudio.core.SubtitleCue
 import com.primeraapp.vaistudio.core.SubtitleFonts
 import com.primeraapp.vaistudio.core.SubtitleStyle
 import com.primeraapp.vaistudio.core.TextOverlay
+import com.primeraapp.vaistudio.core.ImageOverlay
 import com.primeraapp.vaistudio.core.Timeline
 import com.primeraapp.vaistudio.core.TimelineClip
 import com.primeraapp.vaistudio.core.TrackKind
@@ -32,6 +33,7 @@ object TimelineJson {
         put("subtitles", JSONArray().also { a -> t.subtitles.forEach { a.put(JSONObject().put("id", it.id).put("startMs", it.startMs).put("endMs", it.endMs).put("text", it.text)) } })
         if (t.duckMusic) put("duckMusic", true)
         if (t.subtitlesHidden) put("subtitlesHidden", true)
+        if (t.images.isNotEmpty()) put("images", JSONArray(t.images.map { i -> JSONObject().put("id", i.id).put("uri", i.uri).put("startMs", i.startMs).put("endMs", i.endMs).put("x", i.xFraction.toDouble()).put("y", i.yFraction.toDouble()).put("w", i.widthFraction.toDouble()).put("anim", i.anim.name).put("prompt", i.prompt) }))
         put("subtitleStyle", t.subtitleStyle.let { JSONObject().put("sizePx", it.sizePx).put("yFraction", it.yFraction.toDouble()).put("textColor", it.textColor).put("bgColor", it.bgColor).put("highlight", it.highlight).put("highlightColor", it.highlightColor).put("font", it.font).put("shape", it.shape.name) })
     }
 
@@ -77,6 +79,10 @@ object TimelineJson {
         },
         duckMusic = o.optBoolean("duckMusic", false),
         subtitlesHidden = o.optBoolean("subtitlesHidden", false),
+        images = o.optJSONArray("images").objects().map {
+            ImageOverlay(it.getString("id"), it.getString("uri"), it.getLong("startMs"), it.getLong("endMs"), it.optDouble("x", 0.5).toFloat(), it.optDouble("y", 0.6).toFloat(), it.optDouble("w", 0.4).toFloat(),
+                runCatching { com.primeraapp.vaistudio.core.TextAnim.valueOf(it.optString("anim", "POP")) }.getOrDefault(com.primeraapp.vaistudio.core.TextAnim.POP), it.optString("prompt", ""))
+        },
         subtitleStyle = o.optJSONObject("subtitleStyle")?.let {
             SubtitleStyle(it.getInt("sizePx"), it.getDouble("yFraction").toFloat(), it.getLong("textColor"), it.getLong("bgColor"), it.optBoolean("highlight", false), it.optLong("highlightColor", 0xFFE53935), it.optString("font", SubtitleFonts.DEFAULT), runCatching { com.primeraapp.vaistudio.core.SubtitleShape.valueOf(it.optString("shape", "RECT")) }.getOrDefault(com.primeraapp.vaistudio.core.SubtitleShape.RECT))
         } ?: SubtitleStyle(),

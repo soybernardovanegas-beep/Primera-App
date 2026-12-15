@@ -2,8 +2,9 @@
 // se reinician si el servidor se reinicia (suficiente para uso personal/de equipo; para vender hace falta una base de datos).
 import { timingSafeEqual } from 'node:crypto';
 
-export const KINDS = ['transcribe', 'assistant', 'generate'];
-export const DEFAULT_LIMITS = { transcribe: 30, assistant: 100, generate: 100 };
+export const KINDS = ['transcribe', 'assistant', 'generate', 'image'];
+// 'image' cuesta dinero por imagen (≈ US$0,03–0,07): por eso tiene tope diario también para el propietario.
+export const DEFAULT_LIMITS = { transcribe: 30, assistant: 100, generate: 100, image: 40 };
 
 export function same(a, b) {
   const x = Buffer.from(String(a)), y = Buffer.from(String(b));
@@ -73,6 +74,6 @@ export function loadConfig(env) {
     for (const [c, v] of Object.entries(cfg)) if (c.length < 8) throw new Error('Cada código debe tener al menos 8 caracteres');
     return cfg;
   }
-  if (env.APP_TOKEN) return { [env.APP_TOKEN]: { name: 'propietario', limits: { transcribe: null, assistant: null, generate: null } } };
+  if (env.APP_TOKEN) return { [env.APP_TOKEN]: { name: 'propietario', limits: { transcribe: null, assistant: null, generate: null, image: Number(env.IMAGE_DAILY_LIMIT) || 80 } } };
   throw new Error('Falta ACCESS_CODES o APP_TOKEN');
 }
