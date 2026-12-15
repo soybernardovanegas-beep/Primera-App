@@ -129,3 +129,6 @@ No verificado en teléfono: el volumen real de la intro/salida y que la salida s
 
 ## v45 — Encuadre al exportar (cambio de método)
 El "ver más del cuadro" ahora recorta una ventana más ancha del video y la acomoda con barras arriba y abajo (antes se encogía la imagen y el tamaño del cuadro cambiaba). Exporta un reel con "Medio": sin franja negra lateral, persona centrada.
+
+## v46 — Reels con la persona centrada
+Al crear reels, la app busca a la persona (caras; si no, movimiento) en cada video de origen y centra el recorte vertical en ella. Antes los reels quedaban con recorte al centro y la persona salía ladeada. Crea un reel y exporta: la persona debe verse centrada.

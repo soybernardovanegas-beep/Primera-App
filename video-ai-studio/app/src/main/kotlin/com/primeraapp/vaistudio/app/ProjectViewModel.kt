@@ -1493,12 +1493,22 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         val preset = _state.value.preset.label
         val slots = com.primeraapp.vaistudio.core.TextLayout.forAspect(presetAspect(_state.value.preset))
         val fit = _state.value.reelFit
+        val dst = presetAspect(_state.value.preset)
         viewModelScope.launch {
+            _state.update { it.copy(busy = Busy("Buscando a la persona para centrarla en cada reel…")) }
             withContext(Dispatchers.IO) {
+                // Posición de la persona por video de origen (una sola vez por archivo): sin esto el recorte vertical queda en el centro y la persona sale ladeada.
+                val personX = HashMap<String, Float>()
+                plan.forTimeline.clips.groupBy { it.uri }.forEach { (uri, cs) ->
+                    if (cs.first().rotation % 180 != 0) return@forEach
+                    val r = runCatching { FaceFramer.analyze(app, Uri.parse(uri), cs.minOf { it.startMs }, cs.maxOf { it.endMs }) }.getOrNull()
+                    if (r != null && r.aspect > dst * 1.05f && kotlin.math.abs(r.x) > 0.05f) personX[uri] = r.x
+                }
                 plan.windows.forEachIndexed { i, r ->
                     val name = "Reel ${i + 1} – " + (plan.titles.getOrNull(i)?.takeIf { it.isNotBlank() } ?: base)
                     val id = store.create(name)
                     var tl = TimelineOps.reel(plan.forTimeline, r.first, r.last + 1).let { x -> TimelineOps.setFitAll(x, fit) }   // encuadre elegido para los reels
+                    tl = tl.clips.fold(tl) { t, c -> personX[c.uri]?.takeIf { c.reframeX == 0f }?.let { x -> TimelineOps.setReframe(t, c.id, x) } ?: t }
                     plan.music.getOrNull(i)?.let { m ->
                         val src = musicStore.file(m)
                         val dst = File(Files.audioDir(app), "lib_${m.id.take(8)}_${m.fileName}")   // nombre estable: varios reels comparten el archivo
@@ -1518,7 +1528,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                 }
             }
             refreshProjects()
-            _state.update { it.copy(autoPlan = null, message = "Creé ${plan.windows.size} reel(s). Ábrelos en Proyectos, revísalos y expórtalos.") }
+            _state.update { it.copy(busy = null, autoPlan = null, message = "Creé ${plan.windows.size} reel(s). Ábrelos en Proyectos, revísalos y expórtalos.") }
         }
     }
 
