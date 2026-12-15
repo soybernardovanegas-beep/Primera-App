@@ -146,6 +146,7 @@ data class EditorState(
     val autoPlan: AutoPlan? = null,
     val usageText: String? = null,
     val userTemplates: List<com.primeraapp.vaistudio.core.UserTemplate> = emptyList(),
+    val reelPacks: List<com.primeraapp.vaistudio.core.ReelPack> = emptyList(),
     val generated: GeneratedContent? = null,
     val transcribeUrl: String = "",
     val glossary: String = "",
@@ -169,7 +170,7 @@ data class EditorState(
      * diccionario, música, plantillas, formato, etc.). Antes se perdían y había que escribir el código en cada proyecto nuevo.
      */
     fun forNewProject() = EditorState(
-        projects = projects, preset = preset, dpPerSecond = dpPerSecond, userTemplates = userTemplates,
+        projects = projects, preset = preset, dpPerSecond = dpPerSecond, userTemplates = userTemplates, reelPacks = reelPacks,
         transcribeUrl = transcribeUrl, transcribeToken = transcribeToken, glossary = glossary, music = music, verbatim = verbatim, reelFit = reelFit,
     )
 
@@ -193,13 +194,14 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("vai", android.content.Context.MODE_PRIVATE)
     // Los almacenes van ANTES de cualquier bloque init: un init que los usara antes de crearlos daba NullPointerException al abrir la app.
     private val musicStore by lazy { com.primeraapp.vaistudio.projects.MusicLibraryStore(File(app.filesDir, "musica")) }
+    private val reelPackStore by lazy { com.primeraapp.vaistudio.projects.ReelPackStore(File(app.filesDir, "paquetes_reel.json")) }
     private val templateStore by lazy { com.primeraapp.vaistudio.projects.TemplateStore(File(app.filesDir, "plantillas.json")) }
 
     init {
         _state.update { it.copy(transcribeUrl = prefs.getString("tUrl", "") ?: "", transcribeToken = prefs.getString("tToken", "") ?: "", glossary = prefs.getString("glossary", "") ?: "") }
     }
 
-    init { loadUserTemplates(); loadMusic() }
+    init { loadUserTemplates(); loadReelPacks(); loadMusic() }
 
     init {
         // Mientras haya una tarea larga, servicio en primer plano (no se congela con otra app/pantalla bloqueada).
@@ -1622,6 +1624,26 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     fun discardAutoPlan() = _state.update { it.copy(autoPlan = null) }
 
     // ---------- plantillas del usuario ----------
+
+    fun loadReelPacks() { viewModelScope.launch { val l = withContext(Dispatchers.IO) { reelPackStore.list() }; _state.update { it.copy(reelPacks = l) } } }
+
+    /** Guarda el estilo actual (subtítulos, encuadre de reels, formato) más gancho y música como paquete reutilizable. */
+    fun saveReelPack(name: String, hook: Boolean, musicMode: String) {
+        if (name.isBlank()) { showMessage("Ponle un nombre al paquete."); return }
+        val s = _state.value
+        val p = com.primeraapp.vaistudio.core.ReelPack(name = name.trim().take(40), style = s.timeline.subtitleStyle, fit = s.reelFit, hook = hook, musicMode = musicMode, presetLabel = s.preset.label)
+        viewModelScope.launch { withContext(Dispatchers.IO) { reelPackStore.save(p) }; loadReelPacks(); showMessage("Paquete \"${p.name}\" guardado.") }
+    }
+
+    fun deleteReelPack(id: String) { viewModelScope.launch { withContext(Dispatchers.IO) { reelPackStore.delete(id) }; loadReelPacks() } }
+
+    /** Aplica el paquete: estilo de subtítulos del video abierto, encuadre de reels y formato. Gancho y música los pone la pantalla. */
+    fun applyReelPack(p: com.primeraapp.vaistudio.core.ReelPack) {
+        setSubtitleStyle(p.style)
+        setReelFit(p.fit)
+        ExportPreset.all.firstOrNull { it.label == p.presetLabel }?.let { setPreset(it) }
+        showMessage("Paquete \"${p.name}\" aplicado: estilo de subtítulos del video abierto, encuadre y formato.")
+    }
 
     fun loadUserTemplates() { viewModelScope.launch { val l = withContext(Dispatchers.IO) { templateStore.list() }; _state.update { it.copy(userTemplates = l) } } }
 

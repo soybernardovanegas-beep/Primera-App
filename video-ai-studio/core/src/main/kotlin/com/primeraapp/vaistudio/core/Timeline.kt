@@ -160,6 +160,17 @@ data class SubtitleStyle(
     companion object { const val MIN_SIZE = 30; const val MAX_SIZE = 130 }
 }
 
+/** Paquete de estilo para reels: subtítulos, encuadre, gancho, música y formato, para repetir el mismo look con un toque. */
+data class ReelPack(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val style: SubtitleStyle,
+    val fit: Float,
+    val hook: Boolean,
+    val musicMode: String,   // "none" | "ai" | "order"
+    val presetLabel: String,
+)
+
 enum class SubtitleShape(val label: String) { RECT("Rectángulo"), ROUNDED("Redondeado"), NONE("Sin fondo (con sombra)") }
 
 /** Tipografías disponibles en cualquier Android (familias del sistema). */

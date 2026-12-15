@@ -146,3 +146,10 @@ La vista previa calculaba la posición del zoom contando también el ajuste del 
 4. IA: tarjeta «Ruta para crear reels» arriba (✓ hecho, ▶ siguiente).
 5. IA → Soporte → «Ver mi uso de hoy»: avisa (⚠) al 80 % del límite; el uso del equipo ahora incluye imágenes.
 Ya existían: «Probar 10 s desde aquí» (Editor → Exportar) y «Exportar todos los reels» (Proyectos).
+
+## v50 — Cinco mejoras (2, 4, 5, 7, 10)
+1. **Palabras clave en color:** Editor → «Aa» → «Palabras clave en color» (+ color). Se ve en vista previa y al exportar: 1–2 palabras por subtítulo (cifras primero, luego las más largas).
+2. **Nivelar volumen:** IA → «Nivelar volumen de la voz entre clips» → ver la propuesta → Aplicar (se puede deshacer). Útil con varios clips de distinto volumen.
+3. **Paquetes de estilo:** IA → reels → «Guardar estilo actual como paquete»; «Usar» lo aplica (estilo de subtítulos del video abierto, encuadre, formato, gancho y música).
+4. **Marcas de proyecto:** Proyectos → botón «Estado» (Revisar / Listo para publicar / Descartado) y filtros Revisar / Listos / Descartados.
+5. **Aviso al terminar:** inicia una exportación larga (>10 s), sal de la app: al terminar llega una notificación «listo» (si diste permiso de notificaciones). No avisa si la app está a la vista.

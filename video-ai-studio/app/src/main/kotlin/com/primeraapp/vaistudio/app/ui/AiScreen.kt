@@ -562,6 +562,25 @@ private fun AutoPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean
             listOf(15, 30, 45, 60).forEach { v -> FilterChip(selected = reelSec == v, onClick = { reelSec = v }, label = { Text("de $v s") }) }
         }
         FilterChip(selected = hook, onClick = { hook = !hook }, label = { Text("Título como texto de gancho (3 s)") })
+        Text("Paquetes de estilo", style = MaterialTheme.typography.titleSmall)
+        Text("Guarda el estilo de subtítulos, el encuadre, el formato, el gancho y la música que tienes ahora como un paquete, y úsalo luego con un toque. Al usarlo cambia el estilo de subtítulos del video abierto.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        var packName by remember { mutableStateOf("") }
+        var savingPack by remember { mutableStateOf(false) }
+        state.reelPacks.forEach { p ->
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(p.name + " · " + (if (p.hook) "gancho" else "sin gancho") + " · " + when (p.musicMode) { "ai" -> "música IA"; "order" -> "música en orden"; else -> "sin música" }, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = { vm.applyReelPack(p); hook = p.hook; musicMode = p.musicMode }) { Text("Usar") }
+                TextButton(onClick = { vm.deleteReelPack(p.id) }) { Text("Borrar") }
+            }
+        }
+        OutlinedButton(onClick = { savingPack = true }) { Text("Guardar estilo actual como paquete") }
+        if (savingPack) AlertDialog(
+            onDismissRequest = { savingPack = false },
+            title = { Text("Nombre del paquete") },
+            text = { OutlinedTextField(packName, { packName = it }, singleLine = true, label = { Text("Por ejemplo: Podcast vertical") }) },
+            confirmButton = { TextButton(onClick = { vm.saveReelPack(packName, hook, musicMode); savingPack = false; packName = "" }) { Text("Guardar") } },
+            dismissButton = { TextButton(onClick = { savingPack = false }) { Text("Cancelar") } },
+        )
         Text("Encuadre de los reels (si el video es horizontal)", style = MaterialTheme.typography.bodySmall)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0f to "Llenar (recorta)", 0.5f to "Medio", 1f to "Todo el cuadro").forEach { (v, l) ->
