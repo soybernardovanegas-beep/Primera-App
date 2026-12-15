@@ -50,7 +50,8 @@ class PreviewSurface(context: Context) : FrameLayout(context) {
         val (childW, childH) = if (rotated) bh to bw else bw to bh                         // medidas sin rotar
         val lp = texture.layoutParams as LayoutParams
         if (lp.width != childW.toInt() || lp.height != childH.toInt()) { lp.width = childW.toInt(); lp.height = childH.toInt(); lp.gravity = Gravity.CENTER; texture.layoutParams = lp }
-        val zoom = c?.zoom ?: 1f
+        val fitK = com.primeraapp.vaistudio.core.FrameFit.scale(va, cw / ch, c?.fitAmount ?: 0f)   // ver más del cuadro (barras)
+        val zoom = (c?.zoom ?: 1f) * fitK
         texture.rotation = -rot.toFloat()                                                 // Media3 gira en sentido contrario al reloj
         texture.scaleX = (if (c?.flipH == true) -1f else 1f) * zoom
         texture.scaleY = zoom

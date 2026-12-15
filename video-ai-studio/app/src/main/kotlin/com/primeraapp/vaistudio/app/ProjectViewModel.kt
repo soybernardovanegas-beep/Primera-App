@@ -154,6 +154,7 @@ data class EditorState(
     val saveError: String? = null,
     val duplicateImports: List<TimelineClip> = emptyList(), // videos que ya estaban en el proyecto: esperan tu decisión
     val exportReview: List<com.primeraapp.vaistudio.core.ReviewIssue>? = null, // avisos antes de exportar
+    val reelFit: Float = 0.5f,                        // reels: cuánto del cuadro se ve (0 = llena la pantalla recortando, 1 = todo el cuadro)
     val reelMarkMs: Long? = null,                     // reels manuales: inicio marcado
     val reelRanges: List<LongRange> = emptyList(),    // reels manuales: tramos elegidos por la persona
 ) {
@@ -163,7 +164,7 @@ data class EditorState(
      */
     fun forNewProject() = EditorState(
         projects = projects, preset = preset, dpPerSecond = dpPerSecond, userTemplates = userTemplates,
-        transcribeUrl = transcribeUrl, transcribeToken = transcribeToken, glossary = glossary, music = music, verbatim = verbatim,
+        transcribeUrl = transcribeUrl, transcribeToken = transcribeToken, glossary = glossary, music = music, verbatim = verbatim, reelFit = reelFit,
     )
 
     /** Hay cambios que todavía no se escribieron en disco. */
@@ -1491,12 +1492,13 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         val base = _state.value.projectName.ifBlank { "Video" }
         val preset = _state.value.preset.label
         val slots = com.primeraapp.vaistudio.core.TextLayout.forAspect(presetAspect(_state.value.preset))
+        val fit = _state.value.reelFit
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 plan.windows.forEachIndexed { i, r ->
                     val name = "Reel ${i + 1} – " + (plan.titles.getOrNull(i)?.takeIf { it.isNotBlank() } ?: base)
                     val id = store.create(name)
-                    var tl = TimelineOps.reel(plan.forTimeline, r.first, r.last + 1)
+                    var tl = TimelineOps.reel(plan.forTimeline, r.first, r.last + 1).let { x -> TimelineOps.setFitAll(x, fit) }   // encuadre elegido para los reels
                     plan.music.getOrNull(i)?.let { m ->
                         val src = musicStore.file(m)
                         val dst = File(Files.audioDir(app), "lib_${m.id.take(8)}_${m.fileName}")   // nombre estable: varios reels comparten el archivo
@@ -1615,6 +1617,10 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun rotateSelected() = withSelected("Girar") { t, id -> TimelineOps.rotate(t, id) }
     fun flipSelected() = withSelected("Espejo") { t, id -> TimelineOps.toggleFlip(t, id) }
+
+    fun setFit(amount: Float) = withSelected("Ver más del cuadro") { t, id -> TimelineOps.setFit(t, id, amount) }
+    fun setFitAll(amount: Float) = edit("Ver más del cuadro (todos)") { TimelineOps.setFitAll(it, amount) }
+    fun setReelFit(amount: Float) = _state.update { it.copy(reelFit = amount) }
 
     fun setFrame(zoom: Float, panX: Float, panY: Float) = withSelected("Encuadre") { t, id -> TimelineOps.setFrame(t, id, zoom, panX, panY) }
     /** Mover el cabezal arrastrando la línea de tiempo (no cambia la selección). */

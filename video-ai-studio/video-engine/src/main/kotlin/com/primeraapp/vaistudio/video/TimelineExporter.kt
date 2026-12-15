@@ -215,6 +215,10 @@ class TimelineExporter(private val context: Context) {
         video += ColorEffects.geometry(c)
         if (c.reframeX != 0f) displayAspect(c)?.let { video += ColorEffects.reframe(c, it, p.width.toFloat() / p.height) }
         video += Presentation.createForWidthAndHeight(p.width, p.height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
+        if (c.fitAmount > 0f) displayAspect(c)?.let { a ->
+            val src = if (c.rotation % 180 != 0) 1f / a else a
+            video += ColorEffects.fit(com.primeraapp.vaistudio.core.FrameFit.scale(src, p.width.toFloat() / p.height, c.fitAmount))
+        }
         video += ColorEffects.frameZoom(c)
         return EditedMediaItem.Builder(mediaItem(c))
             .setRemoveAudio(removeAudio || c.muted)

@@ -561,6 +561,12 @@ private fun AutoPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean
             listOf(15, 30, 45, 60).forEach { v -> FilterChip(selected = reelSec == v, onClick = { reelSec = v }, label = { Text("de $v s") }) }
         }
         FilterChip(selected = hook, onClick = { hook = !hook }, label = { Text("Título como texto de gancho (3 s)") })
+        Text("Encuadre de los reels (si el video es horizontal)", style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(0f to "Llenar (recorta)", 0.5f to "Medio", 1f to "Todo el cuadro").forEach { (v, l) ->
+                FilterChip(selected = kotlin.math.abs(state.reelFit - v) < 0.05f, onClick = { vm.setReelFit(v) }, label = { Text(l) })
+            }
+        }
         Text("Música de fondo", style = MaterialTheme.typography.bodySmall)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = musicMode == "none", onClick = { musicMode = "none" }, label = { Text("Sin música") })

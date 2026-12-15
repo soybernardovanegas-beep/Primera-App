@@ -51,6 +51,7 @@ object TimelineJson {
                 } ?: ColorAdjust(),
                 rotation = (it.optInt("rotation", 0) / 90 * 90).mod(360), flipH = it.optBoolean("flipH", false),
                 zoom = it.optDouble("zoom", 1.0).toFloat().coerceIn(1f, 4f), panX = it.optDouble("panX", 0.0).toFloat().coerceIn(-1f, 1f), panY = it.optDouble("panY", 0.0).toFloat().coerceIn(-1f, 1f),
+                fitAmount = it.optDouble("fit", 0.0).toFloat().coerceIn(0f, 1f),
                 reframeX = it.optDouble("reframeX", 0.0).toFloat().coerceIn(-1f, 1f),
                 stab = it.optJSONObject("stab")?.let { st ->
                     runCatching {
@@ -95,6 +96,7 @@ object TimelineJson {
         .put("name", c.name).put("sourceDurationMs", c.sourceDurationMs).put("startMs", c.startMs)
         .put("endMs", c.endMs).put("speed", c.speed.toDouble()).put("volume", c.volume.toDouble()).put("muted", c.muted)
         .apply { if (c.reframeX != 0f) put("reframeX", c.reframeX.toDouble()) }
+        .apply { if (c.fitAmount != 0f) put("fit", c.fitAmount.toDouble()) }
         .apply { if (c.rotation != 0) put("rotation", c.rotation); if (c.flipH) put("flipH", true); if (c.zoom != 1f) put("zoom", c.zoom.toDouble()).put("panX", c.panX.toDouble()).put("panY", c.panY.toDouble()) }
         .apply { c.stab?.let { st -> put("stab", JSONObject().put("firstMs", st.firstMs).put("stepMs", st.stepMs).put("zoom", st.zoom.toDouble())
             .put("dx", org.json.JSONArray(st.dx.map { v -> v.toDouble() })).put("dy", org.json.JSONArray(st.dy.map { v -> v.toDouble() }))) } }

@@ -793,6 +793,16 @@ private fun FramePanel(clip: com.primeraapp.vaistudio.core.TimelineClip, vm: Pro
     Panel("Zoom a la imagen") {
         Text("Acerca la imagen del video (también puedes pellizcar sobre la vista previa y arrastrar con un dedo para moverla). Se ve en la vista previa y en el video exportado.",
             style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Text("Cuánto del cuadro se ve", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(0f to "Llenar pantalla", 0.5f to "Medio", 1f to "Todo el cuadro").forEach { (v, l) ->
+                FilterChip(selected = kotlin.math.abs(clip.fitAmount - v) < 0.05f, onClick = { vm.setFit(v) }, label = { Text(l) })
+            }
+        }
+        Slider(clip.fitAmount, { vm.setFit(it) }, valueRange = 0f..1f)
+        Text("Un video horizontal en pantalla vertical se recorta y solo se ve la parte central. «Todo el cuadro» muestra la imagen completa con barras arriba y abajo (ahí caben los textos); «Medio» es un punto intermedio. En videos que ya son verticales no cambia nada.",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        OutlinedButton(onClick = { vm.setFitAll(clip.fitAmount) }) { Text("Aplicar a todos los clips") }
         Text("Acercamiento ${(clip.zoom * 100).toInt()} %", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         Slider(clip.zoom, { vm.setFrame(it, clip.panX, clip.panY) }, valueRange = 1f..4f)
         if (clip.zoom > 1f) {

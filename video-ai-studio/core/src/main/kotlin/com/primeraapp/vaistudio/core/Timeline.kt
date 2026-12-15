@@ -74,6 +74,7 @@ data class TimelineClip(
     val panX: Float = 0f,        // -1 (izquierda) .. 1 (derecha); solo tiene efecto con zoom > 1
     val panY: Float = 0f,        // -1 (arriba) .. 1 (abajo)
     val stab: StabTrack? = null, // estabilización analizada (solo se aplica al exportar)
+    val fitAmount: Float = 0f,   // cuánto del cuadro se ve: 0 = llena la pantalla (recorta los lados), 1 = se ve todo el cuadro (con barras arriba y abajo)
     val reframeX: Float = 0f,    // reencuadre a vertical: -1 (izquierda) .. 1 (derecha) = dónde está la persona en el video original; 0 = centro
 ) {
     /** Duración del clip en la línea de tiempo (ya aplicada la velocidad). */
@@ -287,6 +288,9 @@ object TimelineOps {
     fun setFrame(t: Timeline, clipId: String, zoom: Float, panX: Float, panY: Float) = update(t, clipId) {
         it.copy(zoom = zoom.coerceIn(1f, 4f), panX = panX.coerceIn(-1f, 1f), panY = panY.coerceIn(-1f, 1f))
     }
+
+    fun setFit(t: Timeline, clipId: String, amount: Float) = update(t, clipId) { it.copy(fitAmount = amount.coerceIn(0f, 1f)) }
+    fun setFitAll(t: Timeline, amount: Float) = t.copy(clips = t.clips.map { it.copy(fitAmount = amount.coerceIn(0f, 1f)) })
 
     fun setStab(t: Timeline, clipId: String, s: StabTrack?) = update(t, clipId) { it.copy(stab = s) }
 

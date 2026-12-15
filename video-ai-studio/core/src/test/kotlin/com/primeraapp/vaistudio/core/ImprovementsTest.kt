@@ -346,3 +346,29 @@ class MusicFadeTest {
         assertEquals(3000L, AudioTrack(kind = TrackKind.MUSIC, uri = "u", name = "n", durationMs = 1000).fadeOutMs)   // las pistas normales también se apagan en 3 s
     }
 }
+
+class FrameFitTest {
+    private val wide = 16f / 9f; private val tall = 9f / 16f
+    @Test fun fillKeepsOldBehaviourAndWholeShowsEverything() {
+        assertEquals(1f, FrameFit.scale(wide, tall, 0f), 1e-6f)
+        val whole = FrameFit.scale(wide, tall, 1f)
+        assertEquals(tall / wide, whole, 1e-4f)                        // 16:9 en 9:16 cabe a ~32 % de tamaño
+        assertEquals(1f, FrameFit.visibleWidth(wide, tall, 1f), 1e-3f)  // se ve todo el ancho
+        assertEquals(tall / wide, FrameFit.visibleWidth(wide, tall, 0f), 1e-4f)   // llenar: solo ~32 % del ancho
+    }
+    @Test fun middleShowsAboutHalfOfTheWidth() {
+        val v = FrameFit.visibleWidth(wide, tall, 0.5f)
+        assertTrue(v in 0.45f..0.52f)
+    }
+    @Test fun alreadyVerticalVideoIsUnchangedAndBadInputIsSafe() {
+        assertEquals(1f, FrameFit.scale(tall, tall, 1f), 1e-6f)
+        assertEquals(1f, FrameFit.scale(0f, tall, 1f)); assertEquals(1f, FrameFit.scale(wide, 0f, 1f))
+        assertTrue(FrameFit.scale(wide, tall, 5f) >= tall / wide - 1e-4f)
+    }
+    @Test fun setFitClampsAndFitAllAppliesToEveryClip() {
+        val a = TimelineClip(id = "a", assetId = "a", uri = "u", name = "a", sourceDurationMs = 5000); val b = a.copy(id = "b")
+        val t = TimelineOps.setFitAll(Timeline(listOf(a, b)), 3f)
+        assertTrue(t.clips.all { it.fitAmount == 1f })
+        assertEquals(0.4f, TimelineOps.setFit(t, "a", 0.4f).clips[0].fitAmount); assertEquals(1f, TimelineOps.setFit(t, "a", 0.4f).clips[1].fitAmount)
+    }
+}

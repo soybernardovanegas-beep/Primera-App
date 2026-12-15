@@ -114,3 +114,7 @@ No verificado en teléfono: el volumen real de la intro/salida y que la salida s
 ## v41 – música más suave y reels de tramos elegidos
 - Podcast con música de intro/salida: la entrada debe sonar más baja, subir poco a poco (≈2,5 s) y apagarse progresivamente (intro ≈4,5 s, salida ≈8 s). La música de reels también se apaga en ≈3 s.
 - IA → Edición automática → «Reels de tramos que yo elijo»: en Editor mueve el cabezal, vuelve a IA, «Marcar inicio»; mueve el cabezal al final, «Agregar tramo». Con 1 o más tramos: «Crear reels de estos tramos» → ves la propuesta → «Crear proyectos». Usa la música y el gancho elegidos arriba.
+
+## v42 – encuadre: ver más del cuadro
+- Con un video HORIZONTAL: Editor → selecciona el clip → «Zoom a la imagen» → «Cuánto del cuadro se ve»: «Llenar pantalla» (como antes, ~1/3 del ancho), «Medio» (~la mitad) y «Todo el cuadro» (con barras arriba y abajo). Debe verse igual en la vista previa y en el video exportado. En videos verticales no cambia nada.
+- IA → Reels → «Encuadre de los reels»: por defecto «Medio». Crea un reel y revisa que la persona se vea más completa; el gancho y los subtítulos caen en las barras.

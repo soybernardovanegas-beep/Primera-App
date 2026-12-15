@@ -179,3 +179,12 @@ class TrackFadeJsonTest {
         assertEquals(3000L, TimelineJson.fromJson(json).tracks.single().fadeOutMs)
     }
 }
+
+class FitJsonTest {
+    @Test fun fitSurvivesSaveAndOldProjectsFill() {
+        val clip = TimelineClip(assetId = "a", uri = "content://v", name = "p.mp4", sourceDurationMs = 10_000)
+        val back = TimelineJson.fromJson(TimelineJson.toJson(TimelineOps.setFitAll(Timeline(listOf(clip)), 0.5f))).clips.single()
+        assertEquals(0.5f, back.fitAmount, 1e-6f)
+        assertEquals(0f, TimelineJson.fromJson(TimelineJson.toJson(Timeline(listOf(clip)))).clips.single().fitAmount, 0f)
+    }
+}
