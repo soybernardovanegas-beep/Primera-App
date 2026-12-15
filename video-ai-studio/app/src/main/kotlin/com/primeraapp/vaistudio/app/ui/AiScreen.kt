@@ -64,6 +64,7 @@ fun AiScreen(state: EditorState, vm: ProjectViewModel, onEditor: () -> Unit, scr
     ) {
         Text("Herramientas IA", style = MaterialTheme.typography.headlineMedium)
 
+        ReelRoute(state, onEditor)
         state.busy?.let { b ->
             Card(colors = CardDefaults.cardColors(containerColor = VaiColors.GraphiteHigh)) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -647,6 +648,31 @@ private fun SupportPanel(state: EditorState, vm: ProjectViewModel) {
                     OutlinedButton(onClick = { vm.clearCrashLog(); log = "" }) { Text("Borrar") }
                 }
             }
+        }
+    }
+}
+
+/** Ruta para sacar reels, paso por paso: lo que ya está hecho y cuál sigue. Solo orienta; cada paso se hace en su panel. */
+@Composable
+private fun ReelRoute(state: EditorState, onEditor: () -> Unit) {
+    val steps = listOf(
+        Triple("Importa tu video", state.timeline.clips.isNotEmpty(), "En Inicio o Editor, importa el video largo."),
+        Triple("Genera los subtítulos", state.timeline.subtitles.isNotEmpty(), "Panel «Subtítulos» más abajo: transcribe con IA."),
+        Triple("Elige la música (opcional)", state.timeline.tracks.any { it.kind == com.primeraapp.vaistudio.core.TrackKind.MUSIC } || state.projects.any { it.name.startsWith("Reel ") }, "Se puede agregar al crear los reels o después en el Editor."),
+        Triple("Crea los reels", state.projects.any { it.name.startsWith("Reel ") }, "Panel «Edición automática»: «Crear reels con IA» o con los tramos que tú elijas."),
+        Triple("Revisa y exporta", false, "En Proyectos: abre un reel, revísalo y usa «Exportar todos los reels»."),
+    )
+    val next = steps.indexOfFirst { !it.second }
+    Card(colors = CardDefaults.cardColors(containerColor = VaiColors.GraphiteHigh)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Ruta para crear reels", style = MaterialTheme.typography.titleSmall)
+            steps.forEachIndexed { i, (name, done, hint) ->
+                val mark = if (done) "✓" else if (i == next) "▶" else "○"
+                Text("$mark  ${i + 1}. $name", color = if (i == next) VaiColors.Violet else if (done) VaiColors.TextSecondary else VaiColors.TextPrimary,
+                    style = MaterialTheme.typography.bodyMedium)
+                if (i == next) Text(hint, style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+            }
+            if (next == 0) TextButton(onClick = onEditor) { Text("Ir al Editor") }
         }
     }
 }

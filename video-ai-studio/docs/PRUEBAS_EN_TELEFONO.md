@@ -138,3 +138,11 @@ En Editor → Zoom/encuadre: slider "Centrar a la persona" (-1…1) y una línea
 
 ## v48 — La vista previa muestra lo mismo que la exportación (zoom + posición)
 La vista previa calculaba la posición del zoom contando también el ajuste del cuadro; la exportación no. Ahora coinciden. Si un clip tiene "Posición horizontal" movida (zoom > 100 %), la vista previa ya muestra el corrimiento igual que el video exportado. "Quitar zoom" lo deja centrado.
+
+## v49 — Mejoras de uso
+1. Editor → Encuadre: chips de cuadro arriba; zoom/posición/persona en «Ajustes avanzados»; si un clip tiene zoom o imagen movida aparece aviso amarillo y «Restablecer zoom y posición».
+2. Línea de tiempo: cada clip muestra un fotograma de fondo y una línea «⚠ zoom… · imagen movida · 1.2x · cuadro…» cuando hay valores especiales.
+3. Proyectos: buscador y filtro Todos/Reels/Otros, con conteo.
+4. IA: tarjeta «Ruta para crear reels» arriba (✓ hecho, ▶ siguiente).
+5. IA → Soporte → «Ver mi uso de hoy»: avisa (⚠) al 80 % del límite; el uso del equipo ahora incluye imágenes.
+Ya existían: «Probar 10 s desde aquí» (Editor → Exportar) y «Exportar todos los reels» (Proyectos).
