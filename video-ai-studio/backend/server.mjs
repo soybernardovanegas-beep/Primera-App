@@ -33,9 +33,11 @@ async function readBody(req) {
 async function transcribe(audio, mime, lang, durationMs, verbatim = false) {
   try { return await transcribeGemini(audio, mime, lang, durationMs, verbatim); }
   catch (e) {
-    if (!GROQ_KEY || e.status !== 503) throw e;   // solo la saturación de Gemini pasa al respaldo
-    console.warn('Gemini saturado: uso Groq como respaldo');
-    const raw = await transcribeGroq({ key: GROQ_KEY, audio, mime, lang, model: GROQ_MODEL });
+    if (!GROQ_KEY || ![502, 503].includes(e.status) || /Audio demasiado/.test(e.message)) throw e;   // cualquier fallo de Gemini (saturado, modelo inexistente…) pasa al respaldo
+    console.warn(`Gemini falló (${e.message} ${e.detail ?? ''}): uso Groq como respaldo`);
+    let raw;
+    try { raw = await transcribeGroq({ key: GROQ_KEY, audio, mime, lang, model: GROQ_MODEL }); }
+    catch (g) { throw Object.assign(new Error(`${e.message}. Respaldo Groq: ${g.message}`), { status: g.status, detail: g.detail }); }
     return { cues: normalizeCues(raw, durationMs), usage: null, model: `groq:${GROQ_MODEL}` };
   }
 }
@@ -79,7 +81,8 @@ const server = http.createServer(async (req, res) => {
     res.setHeader('access-control-expose-headers', 'x-remaining');
   }
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
-  const send = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
+  // Si se responde antes de terminar de recibir el audio (error de acceso, límite…), se sigue leyendo el resto: así la app recibe el motivo en vez de "Broken pipe".
+  const send = (code, obj) => { if (!req.complete) req.resume(); res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
   try {
     const url = new URL(req.url, 'http://x');
     if (req.method === 'GET' && url.pathname === '/health') return send(200, { ok: true });

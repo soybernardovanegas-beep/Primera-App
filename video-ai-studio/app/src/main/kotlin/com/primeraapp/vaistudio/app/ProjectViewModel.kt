@@ -910,6 +910,9 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** Extrae el audio de la línea de tiempo, lo transcribe y ajusta los tiempos a la voz real. Dentro de [runTask]. */
     /** Si Gemini está saturado un momento (502/503/504), espera y reintenta hasta 2 veces antes de rendirse; así una parte de un podcast largo no tira todo el trabajo. */
+    /** Motivo corto y real del fallo (antes se decía siempre "Gemini saturado", aunque fuera otro error). */
+    private fun reasonOf(e: Exception): String = (e.message ?: "sin detalle").replace(Regex("\\s*Es pasajero.*$"), "").take(160)
+
     private suspend fun <T> retryWhenBusy(label: String, f: suspend () -> T): T {
         var attempt = 0
         while (true) {
@@ -918,7 +921,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                 if (!e.busy || attempt >= 2) throw e
                 attempt++
                 val wait = 15 * attempt
-                for (s in wait downTo 1) { _state.update { it.copy(busy = Busy("$label: Gemini está saturado, reintento en $s s ($attempt de 2)…")) }; kotlinx.coroutines.delay(1000) }
+                for (s in wait downTo 1) { _state.update { it.copy(busy = Busy("$label: reintento en $s s ($attempt de 2). Motivo: ${reasonOf(e)}")) }; kotlinx.coroutines.delay(1000) }
             }
         }
     }

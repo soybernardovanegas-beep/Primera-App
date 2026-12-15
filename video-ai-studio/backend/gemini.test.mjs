@@ -24,9 +24,9 @@ test('si todo sigue saturado, avisa con 503 y un mensaje claro', async () => {
   assert.equal(t.calls.length, 5);
 });
 test('errores que no son pasajeros (clave mala, petición inválida) no se reintentan', async () => {
-  for (const s of [400, 401, 403, 404]) {
+  for (const s of [400, 401, 403]) {
     const t = run([err(s), ok({})]);
-    await assert.rejects(t.p, (e) => e.status === 502 && e.message === `Gemini respondió ${s}`); assert.equal(t.calls.length, 1);
+    await assert.rejects(t.p, (e) => e.status === 502 && e.message === `Gemini respondió ${s} con A`); assert.equal(t.calls.length, 1);
   }
 });
 test('un fallo de red también se reintenta', async () => {
@@ -38,4 +38,13 @@ test('respeta Retry-After (máximo 10 s)', async () => {
 });
 test('sin modelo de respaldo funciona igual', async () => {
   const t = run([err(500), ok({ w: 4 })], ['A']); assert.equal((await t.p).model, 'A');
+});
+
+test('modelo inexistente (404) pasa al siguiente modelo', async () => {
+  const t = run([err(404), ok({ z: 3 })]);
+  const r = await t.p; assert.equal(r.model, 'B'); assert.deepEqual(t.calls, ['A', 'B']);
+});
+test('404 en el único/último modelo es un error claro', async () => {
+  const t = run([err(404), err(404)]);
+  await assert.rejects(t.p, (e) => e.status === 502 && /404 con B/.test(e.message));
 });
