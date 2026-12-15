@@ -173,6 +173,8 @@ class TranscriptionClient(
             429 -> reason ?: "Llegaste al límite diario de uso."
             in BUSY_CODES -> "Gemini (la IA de Google) está saturado en este momento (código $code" + (reason?.let { ": $it" }.orEmpty()) +
                 "). Es pasajero: espera un minuto y vuelve a intentar. Este intento no gastó tu límite diario."
+            301, 302, 303, 307, 308 -> "La dirección del servicio está mal: redirige a otra página (código $code). Debe ser solo la dirección del backend, por ejemplo https://video-ai-backend-6nc8.onrender.com, sin nada después."
+            404 -> "No encontré el servicio en esa dirección (código 404). Revisa que sea solo la dirección del backend, sin nada después."
             else -> "El servicio respondió $code" + (reason?.let { ": $it" }.orEmpty())
         }
     }

@@ -105,6 +105,12 @@ class TranscriptionClientTest {
         assertEquals(1, accepted)
     }
 
+    @Test fun redirectMeansWrongAddressAndIsExplained() {
+        status = 302; reply = ""
+        val e = assertThrows(TranscriptionException::class.java) { client().transcribe(audio, "audio/mp4", "es", 1) }
+        assertTrue(e.message!!.contains("dirección")); assertFalse(e.busy)
+    }
+
     @Test fun badCodeIsNotRetried() {
         status = 401; reply = """{"error":"no autorizado"}"""
         assertFalse(assertThrows(TranscriptionException::class.java) { client().transcribe(audio, "audio/mp4", "es", 1) }.busy)
