@@ -231,7 +231,7 @@ private fun SubtitlesPanel(state: EditorState, vm: ProjectViewModel, enabled: Bo
     val st = state.timeline.subtitleStyle
 
     Panel("Subtítulos") {
-        Text("Se queman en el video al exportar. Puedes generarlos con IA, importar un .srt o escribirlos tú.",
+        Text("Se queman en el video al exportar (salvo que los ocultes; ocultarlos no los borra). Puedes generarlos con IA, importar un .srt o escribirlos tú.",
             style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
@@ -251,6 +251,7 @@ private fun SubtitlesPanel(state: EditorState, vm: ProjectViewModel, enabled: Bo
             OutlinedButton(onClick = { adding = true }, enabled = enabled) { Text("Agregar en el cabezal") }
             if (cues.isNotEmpty()) OutlinedButton(onClick = { vm.shortenSubtitles() }) { Text("Acortar líneas") }
             if (cues.isNotEmpty()) OutlinedButton(onClick = { vm.analyzeFillers() }) { Text("Quitar muletillas") }
+            if (cues.isNotEmpty()) FilterChip(selected = state.timeline.subtitlesHidden, onClick = { vm.setSubtitlesHidden(!state.timeline.subtitlesHidden) }, label = { Text(if (state.timeline.subtitlesHidden) "Subtítulos ocultos (tocar para mostrar)" else "Ocultar subtítulos") })
             if (cues.isNotEmpty()) TextButton(onClick = { vm.clearSubtitles() }) { Text("Borrar todos") }
         }
         state.result?.takeIf { !it.isVideo && !it.isAudio }?.let { ResultActions(it) }

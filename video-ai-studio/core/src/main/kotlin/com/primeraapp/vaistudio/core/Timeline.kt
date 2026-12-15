@@ -172,6 +172,7 @@ data class Timeline(
     val subtitles: List<SubtitleCue> = emptyList(),
     val subtitleStyle: SubtitleStyle = SubtitleStyle(),
     val duckMusic: Boolean = false, // bajar la música cuando hay voz (se calcula al exportar)
+    val subtitlesHidden: Boolean = false, // ocultar los subtítulos (vista previa y exportación) sin borrarlos
 ) {
     val totalMs: Long get() = clips.sumOf { it.durationMs }
 
@@ -311,7 +312,7 @@ object TimelineOps {
         val cues = t.subtitles.filter { it.endMs > fromMs && it.startMs < toMs }.map {
             it.copy(id = UUID.randomUUID().toString(), startMs = (it.startMs - fromMs).coerceAtLeast(0), endMs = (it.endMs - fromMs).coerceAtMost(total))
         }.filter { it.endMs > it.startMs }
-        return base.copy(subtitles = cues, subtitleStyle = t.subtitleStyle)
+        return base.copy(subtitles = cues, subtitleStyle = t.subtitleStyle, subtitlesHidden = t.subtitlesHidden)
     }
 
     /** Deja el video con a lo sumo [maxMs]: quita clips enteros del final y recorta el último. Reajusta lo que quede fuera. */
@@ -339,6 +340,7 @@ object TimelineOps {
     fun updateSubtitle(t: Timeline, cue: SubtitleCue) = setSubtitles(t, t.subtitles.map { if (it.id == cue.id) cue else it })
     fun removeSubtitle(t: Timeline, id: String) = t.copy(subtitles = t.subtitles.filterNot { it.id == id })
     fun setDuckMusic(t: Timeline, on: Boolean) = t.copy(duckMusic = on)
+    fun setSubtitlesHidden(t: Timeline, hidden: Boolean) = t.copy(subtitlesHidden = hidden)
     fun setSubtitleStyle(t: Timeline, s: SubtitleStyle) = t.copy(subtitleStyle = s.copy(yFraction = safeY(s.yFraction)))
 
     fun setReframe(t: Timeline, clipId: String, x: Float) =

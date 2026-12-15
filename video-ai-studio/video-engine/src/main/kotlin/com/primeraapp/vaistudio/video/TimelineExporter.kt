@@ -118,13 +118,14 @@ class TimelineExporter(private val context: Context) {
             sequences += sb.addItem(item).build()
         }
         val compBuilder = Composition.Builder(sequences).experimentalSetForceAudioTrack(true)
-        if (lite < 2 && (timeline.texts.isNotEmpty() || timeline.subtitles.isNotEmpty())) {
+        val subs = if (timeline.subtitlesHidden) emptyList() else timeline.subtitles
+        if (lite < 2 && (timeline.texts.isNotEmpty() || subs.isNotEmpty())) {
             val scale = preset.width / 1080f
             val overlays = mutableListOf<androidx.media3.effect.TextureOverlay>()
             timeline.texts.forEach { overlays += TimedText(it, scale) }
             // todos los subtítulos van en UN solo overlay (uno por frase cargaría la GPU en cada frame)
-            if (timeline.subtitles.isNotEmpty()) overlays += if (lite == 0) SubtitleBitmapOverlay(timeline.subtitles, timeline.subtitleStyle, preset.width, preset.height)
-                else SubtitleOverlay(timeline.subtitles, timeline.subtitleStyle, scale, simple = true)
+            if (subs.isNotEmpty()) overlays += if (lite == 0) SubtitleBitmapOverlay(subs, timeline.subtitleStyle, preset.width, preset.height)
+                else SubtitleOverlay(subs, timeline.subtitleStyle, scale, simple = true)
             compBuilder.setEffects(Effects(emptyList(), listOf(OverlayEffect(overlays))))
         }
         val composition = compBuilder.build()

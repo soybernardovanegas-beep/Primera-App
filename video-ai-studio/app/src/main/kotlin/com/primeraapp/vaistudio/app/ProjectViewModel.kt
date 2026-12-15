@@ -972,7 +972,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         if (to - from < 500) { showMessage("Mueve el cabezal antes del final para probar."); return }
         val len = to - from
         val part = TimelineOps.slice(s.timeline, from, to).copy(
-            subtitleStyle = s.timeline.subtitleStyle,
+            subtitleStyle = s.timeline.subtitleStyle, subtitlesHidden = s.timeline.subtitlesHidden,
             subtitles = s.timeline.subtitles.filter { it.endMs > from && it.startMs < to }
                 .map { it.copy(startMs = (it.startMs - from).coerceAtLeast(0), endMs = minOf(it.endMs - from, len)) },
             texts = s.timeline.texts.filter { it.endMs > from && it.startMs < to }
@@ -1547,6 +1547,8 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         const val STAB_W = 96
         const val STAB_H = 54
     }
+
+    fun setSubtitlesHidden(hidden: Boolean) = edit(if (hidden) "Ocultar subtítulos" else "Mostrar subtítulos") { TimelineOps.setSubtitlesHidden(it, hidden) }
 
     fun setDuckMusic(on: Boolean) = edit("Bajar música con voz") { TimelineOps.setDuckMusic(it, on) }
 

@@ -196,7 +196,7 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
                         Box(Modifier.offset(x = maxWidth / 2).width(1.dp).fillMaxHeight().background(gc2))
                         Box(Modifier.offset(y = maxHeight / 2).height(1.dp).fillMaxWidth().background(gc2))
                     }
-                    state.timeline.subtitles.firstOrNull { state.playheadMs >= it.startMs && state.playheadMs < it.endMs }?.let { c ->
+                    state.timeline.subtitles.takeIf { !state.timeline.subtitlesHidden }?.firstOrNull { state.playheadMs >= it.startMs && state.playheadMs < it.endMs }?.let { c ->
                         val st = state.timeline.subtitleStyle
                         val sizeSp = st.sizePx * maxWidth.value / 1080f
                         SubtitleSample(c.text, st, maxWidth.value, Modifier.align(Alignment.TopCenter)
@@ -224,6 +224,7 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
             }
             Text("${state.playheadMs.formatDuration()} / ${state.timeline.totalMs.formatDuration()}")
             Spacer(Modifier.weight(1f))
+            if (state.timeline.subtitles.isNotEmpty()) FilterChip(selected = state.timeline.subtitlesHidden, onClick = { vm.setSubtitlesHidden(!state.timeline.subtitlesHidden) }, label = { Text(if (state.timeline.subtitlesHidden) "Subt. ocultos" else "Ocultar subt.") })
             OutlinedButton(onClick = { subMenu = true }) { Text("Aa") }
             FilterChip(selected = grid, onClick = { grid = !grid }, label = { Text("Cuadrícula") })
         }

@@ -148,3 +148,13 @@ class MusicProfileStoreTest {
         assertEquals(listOf("energética"), l.getValue("a").tags); assertEquals(listOf("divertida"), l.getValue("b").tags)
     }
 }
+
+class SubtitlesHiddenJsonTest {
+    private val clip = TimelineClip(assetId = "a", uri = "content://v", name = "p.mp4", sourceDurationMs = 10_000)
+    @Test fun hiddenFlagSurvivesSaveAndDefaultsToVisible() {
+        val t = TimelineOps.setSubtitlesHidden(Timeline(listOf(clip), subtitles = listOf(SubtitleCue(startMs = 0, endMs = 1000, text = "hola"))), true)
+        val back = TimelineJson.fromJson(TimelineJson.toJson(t))
+        assertTrue(back.subtitlesHidden); assertEquals(1, back.subtitles.size)   // ocultos, no borrados
+        assertFalse(TimelineJson.fromJson(TimelineJson.toJson(Timeline(listOf(clip)))).subtitlesHidden)
+    }
+}

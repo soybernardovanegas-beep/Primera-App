@@ -98,3 +98,6 @@ No verificado en teléfono: el volumen real de la intro/salida y que la salida s
 ## v37 – las canciones se escuchan una sola vez
 - Primera vez con la IA de música: «Escuchando tus canciones (solo esta vez)…». Cancela a la mitad y vuelve a pedirlo: debe seguir donde quedó, no desde cero.
 - Para elegir música de otros reels o clips ya no debe volver a aparecer ese mensaje (salvo canciones nuevas).
+
+## v38 – ocultar subtítulos
+- Editor (junto a «Aa») o IA → Subtítulos: «Ocultar subtítulos». Deben desaparecer de la vista previa y del video exportado; al mostrarlos vuelven (no se borran). Se deshace desde «Historial» y queda guardado en el proyecto.
