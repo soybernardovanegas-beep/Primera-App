@@ -1632,6 +1632,9 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     fun setFitAll(amount: Float) = edit("Ver más del cuadro (todos)") { TimelineOps.setFitAll(it, amount) }
     fun setReelFit(amount: Float) = _state.update { it.copy(reelFit = amount) }
 
+    /** Dónde está la persona en el video horizontal (-1 izquierda … 1 derecha): el recorte vertical se centra ahí. */
+    fun setReframeSelected(x: Float) = withSelected("Centrar persona") { t, id -> TimelineOps.setReframe(t, id, x) }
+    fun setReframeAll(x: Float) = edit("Centrar persona en todos") { t -> t.clips.fold(t) { acc, c -> TimelineOps.setReframe(acc, c.id, x) } }
     fun setFrame(zoom: Float, panX: Float, panY: Float) = withSelected("Encuadre") { t, id -> TimelineOps.setFrame(t, id, zoom, panX, panY) }
     /** Mover el cabezal arrastrando la línea de tiempo (no cambia la selección). */
     fun dragTimeline(deltaDp: Float, dpPerMs: Float) = _state.update { s ->

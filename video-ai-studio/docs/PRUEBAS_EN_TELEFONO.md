@@ -132,3 +132,6 @@ El "ver más del cuadro" ahora recorta una ventana más ancha del video y la aco
 
 ## v46 — Reels con la persona centrada
 Al crear reels, la app busca a la persona (caras; si no, movimiento) en cada video de origen y centra el recorte vertical en ella. Antes los reels quedaban con recorte al centro y la persona salía ladeada. Crea un reel y exporta: la persona debe verse centrada.
+
+## v47 — Control manual de "Centrar a la persona" + datos del video original
+En Editor → Zoom/encuadre: slider "Centrar a la persona" (-1…1) y una línea con resolución, giro, fps y códec del original. Úsalo para centrar a mano y compara vista previa vs exportación.

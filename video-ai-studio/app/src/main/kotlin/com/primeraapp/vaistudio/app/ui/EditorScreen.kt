@@ -803,6 +803,26 @@ private fun FramePanel(clip: com.primeraapp.vaistudio.core.TimelineClip, vm: Pro
         Text("Un video horizontal en pantalla vertical se recorta y solo se ve la parte central. «Todo el cuadro» muestra la imagen completa con barras arriba y abajo (ahí caben los textos); «Medio» es un punto intermedio. En videos que ya son verticales no cambia nada.",
             style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         OutlinedButton(onClick = { vm.setFitAll(clip.fitAmount) }) { Text("Aplicar a todos los clips") }
+        Text("Centrar a la persona (video horizontal)", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Slider(clip.reframeX, { vm.setReframeSelected(it) }, valueRange = -1f..1f)
+        Text("Mueve hacia donde está la persona en el video original (derecha = +). Se ve en la vista previa y al exportar.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        OutlinedButton(onClick = { vm.setReframeAll(clip.reframeX) }) { Text("Aplicar a todos los clips") }
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        var info by androidx.compose.runtime.remember(clip.uri) { androidx.compose.runtime.mutableStateOf("") }
+        androidx.compose.runtime.LaunchedEffect(clip.uri) {
+            info = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val r = android.media.MediaMetadataRetriever()
+                    try {
+                        r.setDataSource(ctx, android.net.Uri.parse(clip.uri))
+                        fun m(k: Int) = r.extractMetadata(k) ?: "?"
+                        "Original: ${m(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)}×${m(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)}, giro ${m(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)}°, " +
+                            "${m(android.media.MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)} fps, ${m(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE)}"
+                    } finally { r.release() }
+                }.getOrDefault("")
+            }
+        }
+        if (info.isNotEmpty()) Text("$info · persona ${"%.2f".format(clip.reframeX)} · ajuste ${"%.2f".format(clip.fitAmount)}", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         Text("Acercamiento ${(clip.zoom * 100).toInt()} %", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         Slider(clip.zoom, { vm.setFrame(it, clip.panX, clip.panY) }, valueRange = 1f..4f)
         if (clip.zoom > 1f) {
