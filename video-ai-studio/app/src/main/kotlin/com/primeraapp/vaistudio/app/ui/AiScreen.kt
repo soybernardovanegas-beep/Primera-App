@@ -64,7 +64,6 @@ fun AiScreen(state: EditorState, vm: ProjectViewModel, onEditor: () -> Unit, scr
     ) {
         Text("Herramientas IA", style = MaterialTheme.typography.headlineMedium)
 
-        ReelRoute(state, onEditor)
         state.busy?.let { b ->
             Card(colors = CardDefaults.cardColors(containerColor = VaiColors.GraphiteHigh)) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -84,20 +83,23 @@ fun AiScreen(state: EditorState, vm: ProjectViewModel, onEditor: () -> Unit, scr
         }
         if (!hasClips) Text("Importa un video en Inicio para usar estas herramientas.", color = VaiColors.TextSecondary)
 
-        PodcastPanel(state, vm, hasClips && idle, onEditor)
-        CalloutsPanel(state, vm, hasClips && idle, onEditor)
-        ImagesPanel(state, vm, hasClips && idle, onEditor)
-        SilencePanel(state, vm, hasClips && idle, onEditor)
-        SubtitlesPanel(state, vm, hasClips && idle)
-        MusicPanel(state, vm, idle)
-        AutoPanel(state, vm, hasClips && idle, onEditor)
-        SupportPanel(state, vm)
-        AssistantPanel(state, vm, hasClips && idle)
-        GeneratorPanel(state, vm, idle)
-
-        Panel("Aún no disponible") {
-            Text("Subtítulos animados palabra por palabra y mejora de video (estabilización, resolución) llegan después. No hay botones falsos aquí.",
-                style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+        val tabs = listOf("Reels", "Subtítulos", "Audio", "Creativo", "Soporte")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            tabs.forEachIndexed { i, l -> FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(l) }) }
+        }
+        when (tab) {
+            0 -> { ReelRoute(state, onEditor); AutoPanel(state, vm, hasClips && idle, onEditor); PodcastPanel(state, vm, hasClips && idle, onEditor); ImagesPanel(state, vm, hasClips && idle, onEditor) }
+            1 -> { SubtitlesPanel(state, vm, hasClips && idle); CalloutsPanel(state, vm, hasClips && idle, onEditor); SilencePanel(state, vm, hasClips && idle, onEditor) }
+            2 -> MusicPanel(state, vm, idle)
+            3 -> { AssistantPanel(state, vm, hasClips && idle); GeneratorPanel(state, vm, idle) }
+            else -> {
+                SupportPanel(state, vm)
+                Panel("Aún no disponible") {
+                    Text("Subtítulos animados palabra por palabra y mejora de video (estabilización, resolución) llegan después. No hay botones falsos aquí.",
+                        style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+                }
+            }
         }
     }
 }

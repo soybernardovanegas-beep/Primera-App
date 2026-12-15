@@ -138,7 +138,10 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel, scroll: androidx.comp
         else micPermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var showHistory by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+    // Parte fija: aviso de tarea, vista previa y controles de reproducción. Siempre a la vista mientras cambias ajustes abajo.
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         state.busy?.let { b ->
             Card(colors = CardDefaults.cardColors(containerColor = VaiColors.GraphiteHigh)) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -162,7 +165,6 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel, scroll: androidx.comp
 
         var grid by remember { mutableStateOf(false) }
         var subMenu by remember { mutableStateOf(false) }
-        var showHistory by remember { mutableStateOf(false) }
         if (showHistory) HistoryDialog(state, vm) { showHistory = false }
         if (subMenu) AlertDialog(
             onDismissRequest = { subMenu = false },
@@ -173,7 +175,7 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel, scroll: androidx.comp
         // ---- Vista previa (con la proporción del formato de exportación) ----
         val ratio = state.preset.width.toFloat() / state.preset.height
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val shape = if (ratio < 1f) Modifier.height(320.dp).aspectRatio(ratio) else Modifier.fillMaxWidth().aspectRatio(ratio)
+            val shape = if (ratio < 1f) Modifier.height(230.dp).aspectRatio(ratio) else Modifier.fillMaxWidth().aspectRatio(ratio)
             BoxWithConstraints(shape.clip(RoundedCornerShape(20.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
                 if (state.timeline.clips.isEmpty()) Text("Importa un video para previsualizarlo", color = VaiColors.TextSecondary)
                 else {
@@ -243,6 +245,9 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel, scroll: androidx.comp
             OutlinedButton(onClick = { subMenu = true }) { Text("Aa") }
             FilterChip(selected = grid, onClick = { grid = !grid }, label = { Text("Cuadrícula") })
         }
+    }
+    // Parte que se desplaza: línea de tiempo, herramientas y panel de la pestaña elegida.
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Barra de posición: se mueve sola al reproducir; arrástrala para ir a cualquier punto del video.
         if (state.timeline.totalMs > 0) Slider(
             value = state.playheadMs.coerceIn(0, state.timeline.totalMs).toFloat(),
@@ -276,11 +281,23 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel, scroll: androidx.comp
         if (state.timeline.clips.size == 1) Text("Las flechas «Mover» cambian el orden entre clips: con un solo clip no hay a dónde moverlo. Divide el clip o agrega otro. Para mover música o voz usa su panel «Música y voz en off».", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         OutlinedButton(onClick = pickVideo, shape = RoundedCornerShape(16.dp)) { Text("Agregar videos") }
 
-        state.selected?.let { ClipPanel(it, state, vm); FramePanel(it, vm); StabPanel(it, state, vm); ColorPanel(it, vm); FxPanel(it, vm) }
-        TextPanel(state, vm)
-        TracksPanel(state, vm, onPickMusic = { pickMusic.launch(arrayOf("audio/*")) }, onRecord = onRecordClick)
-        AudioPanel(state, vm) { pickAudio.launch(arrayOf("audio/*")) }
-        ExportPanel(state, vm)
+        // ---- Pestañas: una sola categoría de ajustes a la vez, en vez de una lista larga ----
+        var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+        val tabs = listOf("Clip", "Encuadre", "Imagen", "Texto", "Audio", "Exportar")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            tabs.forEachIndexed { i, l -> FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(l) }) }
+        }
+        val sel = state.selected
+        if (sel == null && tab in 0..2) Text("Toca un clip en la línea de tiempo para ajustarlo.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        when (tab) {
+            0 -> sel?.let { ClipPanel(it, state, vm) }
+            1 -> sel?.let { FramePanel(it, vm) }
+            2 -> sel?.let { ColorPanel(it, vm); FxPanel(it, vm); StabPanel(it, state, vm) }
+            3 -> TextPanel(state, vm)
+            4 -> { TracksPanel(state, vm, onPickMusic = { pickMusic.launch(arrayOf("audio/*")) }, onRecord = onRecordClick); AudioPanel(state, vm) { pickAudio.launch(arrayOf("audio/*")) } }
+            else -> ExportPanel(state, vm)
+        }
+    }
     }
 }
 

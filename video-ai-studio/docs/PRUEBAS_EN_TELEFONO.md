@@ -153,3 +153,8 @@ Ya existían: «Probar 10 s desde aquí» (Editor → Exportar) y «Exportar tod
 3. **Paquetes de estilo:** IA → reels → «Guardar estilo actual como paquete»; «Usar» lo aplica (estilo de subtítulos del video abierto, encuadre, formato, gancho y música).
 4. **Marcas de proyecto:** Proyectos → botón «Estado» (Revisar / Listo para publicar / Descartado) y filtros Revisar / Listos / Descartados.
 5. **Aviso al terminar:** inicia una exportación larga (>10 s), sal de la app: al terminar llega una notificación «listo» (si diste permiso de notificaciones). No avisa si la app está a la vista.
+
+## v51 — Menos scroll: pestañas y vista previa fija
+1. Editor: la vista previa y los botones de reproducción quedan fijos arriba; abajo se desplazan línea de tiempo, herramientas y una fila de pestañas (Clip · Encuadre · Imagen · Texto · Audio · Exportar). Solo se muestra una categoría a la vez.
+2. IA: pestañas Reels · Subtítulos · Audio · Creativo · Soporte (la «Ruta para crear reels» está en Reels).
+3. Comprueba: que el pellizco/arrastre sobre la vista previa sigue funcionando, que al cambiar de pestaña no pierdes la posición, y que en pantallas pequeñas la vista previa fija no estorba.
