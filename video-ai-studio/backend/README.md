@@ -63,3 +63,6 @@ Los errores 429/500/502/503/504 de Gemini casi siempre son pasajeros («modelo s
 - Al desplegar una versión nueva, Render apaga el servicio con SIGTERM: ahora termina las peticiones en curso (hasta 25 s) antes de salir, en lugar de cortar una subida de audio a la mitad.
 - La app envía `Connection: close` para no reutilizar conexiones viejas, y reintenta 2 veces si se corta.
 
+
+## Respaldo con Groq (opcional)
+Si Gemini sigue saturado tras sus reintentos y existe la variable `GROQ_API_KEY`, la transcripción pasa a Whisper en Groq (`whisper-large-v3-turbo`, cambiable con `GROQ_MODEL`). Solo aplica a `/transcribe`. La clave se crea en la cuenta de Groq y se pone **solo en las variables de Render** (nunca en la app ni en el chat). Sin la variable, todo funciona como antes. La respuesta indica `model: "groq:..."` cuando se usó el respaldo. Whisper suele quitar las muletillas por su cuenta, así que "Quitar muletillas" puede detectar menos con este respaldo.

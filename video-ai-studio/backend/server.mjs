@@ -4,6 +4,7 @@
 import http from 'node:http';
 import { createAccess, loadConfig, same } from './access.mjs';
 import { callGemini } from './gemini.mjs';
+import { transcribeGroq } from './groq.mjs';
 import { normalizeCues, PROMPT } from './cues.mjs';
 import { normalizePlan, normalizeContent, REELS_PROMPT, REELS_SCHEMA, normalizeReels, MUSIC_PROMPT, MUSIC_SCHEMA, normalizeMusic, ASSISTANT_PROMPT, ASSISTANT_SCHEMA, GENERATE_PROMPT, GENERATE_SCHEMA } from './actions.mjs';
 
@@ -14,6 +15,8 @@ const TEXT_MODEL = process.env.TEXT_MODEL || 'gemini-3.5-flash'; // asistente y 
 // Si el modelo principal está saturado (503), se prueba este. Cambian con TRANSCRIBE_FALLBACK_MODEL / TEXT_FALLBACK_MODEL.
 const TRANSCRIBE_FALLBACK = process.env.TRANSCRIBE_FALLBACK_MODEL || TEXT_MODEL;
 const TEXT_FALLBACK = process.env.TEXT_FALLBACK_MODEL || MODEL;
+const GROQ_KEY = process.env.GROQ_API_KEY; // opcional: respaldo si Gemini está saturado
+const GROQ_MODEL = process.env.GROQ_MODEL || 'whisper-large-v3-turbo';
 const MAX_BYTES = 14 * 1024 * 1024; // el límite de Gemini inline es 20 MB en total (base64 crece 33 %)
 const LANGS = { es: 'español', en: 'inglés', pt: 'portugués', fr: 'francés' };
 
@@ -28,6 +31,16 @@ async function readBody(req) {
 }
 
 async function transcribe(audio, mime, lang, durationMs, verbatim = false) {
+  try { return await transcribeGemini(audio, mime, lang, durationMs, verbatim); }
+  catch (e) {
+    if (!GROQ_KEY || e.status !== 503) throw e;   // solo la saturación de Gemini pasa al respaldo
+    console.warn('Gemini saturado: uso Groq como respaldo');
+    const raw = await transcribeGroq({ key: GROQ_KEY, audio, mime, lang, model: GROQ_MODEL });
+    return { cues: normalizeCues(raw, durationMs), usage: null, model: `groq:${GROQ_MODEL}` };
+  }
+}
+
+async function transcribeGemini(audio, mime, lang, durationMs, verbatim) {
   const { json: j, model } = await callGemini({
     key: KEY, models: [...new Set([MODEL, TRANSCRIBE_FALLBACK])], log: console.warn,
     body: {
