@@ -23,6 +23,7 @@ class ProjectStoreTest {
         t = TimelineOps.setAudioOverride(t, AudioOverride("file:///limpio.wav", "Audio limpio", 9_000, 1.2f))
         t = TimelineOps.addTrack(t, AudioTrack("t1", TrackKind.MUSIC, "file:///m.m4a", "música", 30_000, 500, 0.4f))
         t = TimelineOps.addText(t, TextOverlay("x1", "Hola \"mundo\"\nlínea 2", 1000, 3000, 72, 0.3f, 0xFF000000, 0xFFFFD400))
+        t = TimelineOps.addText(t, TextOverlay("x2", "Animado", 4000, 6000, 64, 0.4f, 0xFF000000, 0xFFFFD400, TextAnim.POP))
         t = t.copy(subtitles = listOf(SubtitleCue("s1", 100, 2000, "Hola\nqué tal \"bien\"")), subtitleStyle = SubtitleStyle(70, 0.4f, 0xFFFFFFFF, 0xFF000000))
         return t
     }

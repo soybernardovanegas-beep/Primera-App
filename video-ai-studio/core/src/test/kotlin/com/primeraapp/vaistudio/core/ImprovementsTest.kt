@@ -175,3 +175,30 @@ class SubtitleReuseTest {
         assertFalse(SubtitleReuse.covers(tl(100_000, listOf(95_000L to 99_000L))))
     }
 }
+
+class TextAnimatorTest {
+    @Test fun invisibleOutsideTheWindowAndFullyVisibleInTheMiddle() {
+        for (a in TextAnim.values()) {
+            if (a == TextAnim.NONE) continue
+            assertEquals(0f, TextAnimator.frame(a, 999, 1000, 4000).alpha, 0f)
+            assertEquals(0f, TextAnimator.frame(a, 4001, 1000, 4000).alpha, 0f)
+            val mid = TextAnimator.frame(a, 2500, 1000, 4000)
+            assertEquals(1f, mid.alpha, 0.001f); assertEquals(1f, mid.scale, 0.001f); assertEquals(0f, mid.dy, 0.001f)
+        }
+    }
+    @Test fun noneIsAlwaysSolidInsideTheWindow() {
+        assertEquals(AnimFrame(1f, 1f, 0f), TextAnimator.frame(TextAnim.NONE, 1000, 1000, 4000))
+        assertEquals(AnimFrame(1f, 1f, 0f), TextAnimator.frame(TextAnim.NONE, 4000, 1000, 4000))
+    }
+    @Test fun popGrowsAndSlideRisesAtTheStart() {
+        val p0 = TextAnimator.frame(TextAnim.POP, 1000, 1000, 4000); val p1 = TextAnimator.frame(TextAnim.POP, 1200, 1000, 4000)
+        assertTrue(p0.scale < p1.scale && p0.alpha < p1.alpha)
+        val s0 = TextAnimator.frame(TextAnim.SLIDE, 1000, 1000, 4000)
+        assertTrue(s0.dy > 0.05f && s0.alpha == 0f)
+    }
+    @Test fun fadesOutAtTheEndAndShortTextsStillWork() {
+        assertTrue(TextAnimator.frame(TextAnim.FADE, 3950, 1000, 4000).alpha < 0.5f)
+        val f = TextAnimator.frame(TextAnim.POP, 1150, 1000, 1300)   // dura 300 ms: entrada y salida se acortan
+        assertTrue(f.alpha > 0f && f.alpha <= 1f)
+    }
+}

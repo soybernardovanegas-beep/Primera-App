@@ -205,11 +205,13 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
                     state.timeline.texts.filter { state.playheadMs in it.startMs..it.endMs }.forEach { o ->
                         val sizeSp = o.sizePx * maxWidth.value / 1080f
                         val lines = maxOf(1, (o.text.length + 21) / 22)
+                        val f = com.primeraapp.vaistudio.core.TextAnimator.frame(o.anim, state.playheadMs, o.startMs, o.endMs)
                         Text(
                             o.text, fontSize = sizeSp.sp, lineHeight = (sizeSp * 1.2f).sp,
                             color = Color(o.textColor.toInt()), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             modifier = Modifier.align(Alignment.TopCenter)
-                                .offset(y = maxHeight * o.yFraction - (sizeSp * 1.2f * lines / 2).dp)
+                                .offset(y = maxHeight * (o.yFraction + f.dy) - (sizeSp * 1.2f * lines / 2).dp)
+                                .graphicsLayer { alpha = f.alpha; scaleX = f.scale; scaleY = f.scale }
                                 .background(Color(o.bgColor.toInt())).padding(horizontal = 6.dp),
                         )
                     }
@@ -636,6 +638,7 @@ private fun TextDialog(initial: TextOverlay, isNew: Boolean, onSave: (TextOverla
     var end by remember { mutableStateOf("%.1f".format(initial.endMs / 1000.0)) }
     var size by remember { mutableStateOf(initial.sizePx) }
     var y by remember { mutableFloatStateOf(initial.yFraction) }
+    var anim by remember { mutableStateOf(initial.anim) }
     var style by remember { mutableStateOf(textStyles.firstOrNull { it.second == initial.textColor && it.third == initial.bgColor } ?: textStyles[0]) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -655,6 +658,10 @@ private fun TextDialog(initial: TextOverlay, isNew: Boolean, onSave: (TextOverla
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     textStyles.forEach { st -> FilterChip(selected = style == st, onClick = { style = st }, label = { Text(st.first) }) }
                 }
+                Text("Animación", style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.primeraapp.vaistudio.core.TextAnim.values().forEach { a -> FilterChip(selected = anim == a, onClick = { anim = a }, label = { Text(a.label) }) }
+                }
                 Text("Posición vertical", style = MaterialTheme.typography.bodySmall)
                 Slider(y, { y = it }, valueRange = 0.14f..0.65f)
             }
@@ -664,7 +671,7 @@ private fun TextDialog(initial: TextOverlay, isNew: Boolean, onSave: (TextOverla
                 val s = ((start.replace(',', '.').toDoubleOrNull() ?: 0.0) * 1000).toLong().coerceAtLeast(0)
                 val e = ((end.replace(',', '.').toDoubleOrNull() ?: 3.0) * 1000).toLong()
                 onSave(initial.copy(text = text.trim(), startMs = s, endMs = e, sizePx = size, yFraction = y,
-                    textColor = style.second, bgColor = style.third))
+                    textColor = style.second, bgColor = style.third, anim = anim))
             }) { Text("Guardar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },

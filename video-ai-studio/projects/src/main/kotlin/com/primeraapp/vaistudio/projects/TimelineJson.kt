@@ -67,7 +67,8 @@ object TimelineJson {
         },
         texts = o.optJSONArray("texts").objects().map {
             TextOverlay(it.getString("id"), it.getString("text"), it.getLong("startMs"), it.getLong("endMs"),
-                it.getInt("sizePx"), it.getDouble("yFraction").toFloat(), it.getLong("textColor"), it.getLong("bgColor"))
+                it.getInt("sizePx"), it.getDouble("yFraction").toFloat(), it.getLong("textColor"), it.getLong("bgColor"),
+                runCatching { com.primeraapp.vaistudio.core.TextAnim.valueOf(it.optString("anim", "NONE")) }.getOrDefault(com.primeraapp.vaistudio.core.TextAnim.NONE))
         },
         // proyectos guardados antes de la Fase 3 no tienen estos campos
         subtitles = o.optJSONArray("subtitles").objects().map {
@@ -98,5 +99,5 @@ object TimelineJson {
 
     private fun text(t: TextOverlay) = JSONObject().put("id", t.id).put("text", t.text).put("startMs", t.startMs)
         .put("endMs", t.endMs).put("sizePx", t.sizePx).put("yFraction", t.yFraction.toDouble())
-        .put("textColor", t.textColor).put("bgColor", t.bgColor)
+        .put("textColor", t.textColor).put("bgColor", t.bgColor).apply { if (t.anim != com.primeraapp.vaistudio.core.TextAnim.NONE) put("anim", t.anim.name) }
 }

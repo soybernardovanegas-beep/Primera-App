@@ -264,11 +264,11 @@ internal class TimedText(private val o: TextOverlay, private val scale: Float) :
     override fun getText(presentationTimeUs: Long): SpannableString = spannable
 
     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
-        val ms = presentationTimeUs / 1000
-        val visible = ms in o.startMs..o.endMs
+        val f = com.primeraapp.vaistudio.core.TextAnimator.frame(o.anim, presentationTimeUs / 1000, o.startMs, o.endMs)
         return OverlaySettings.Builder()
-            .setAlphaScale(if (visible) 1f else 0f)
-            .setBackgroundFrameAnchor(0f, 1f - 2f * o.yFraction) // y: 1 = arriba, -1 = abajo
+            .setAlphaScale(f.alpha)
+            .setScale(f.scale, f.scale)
+            .setBackgroundFrameAnchor(0f, 1f - 2f * (o.yFraction + f.dy)) // y: 1 = arriba, -1 = abajo
             .build()
     }
 

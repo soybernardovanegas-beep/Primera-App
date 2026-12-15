@@ -107,6 +107,9 @@ data class AudioTrack(
 )
 
 /** Texto en pantalla. Colores ARGB. [yFraction] = posición vertical (0 arriba, 1 abajo). */
+/** Cómo entra y sale un texto en pantalla. */
+enum class TextAnim(val label: String) { NONE("Sin animación"), FADE("Aparecer"), POP("Pop"), SLIDE("Subir") }
+
 data class TextOverlay(
     val id: String = UUID.randomUUID().toString(),
     val text: String,
@@ -116,6 +119,7 @@ data class TextOverlay(
     val yFraction: Float = 0.45f,
     val textColor: Long = 0xFF000000,
     val bgColor: Long = 0xFFFFD400,
+    val anim: TextAnim = TextAnim.NONE,
 )
 
 /** Estilo único para todos los subtítulos. Colores ARGB. */
