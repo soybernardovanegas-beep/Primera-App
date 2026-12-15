@@ -122,3 +122,7 @@ No verificado en teléfono: el volumen real de la intro/salida y que la salida s
 ## v43 — Se conserva el desplazamiento al cambiar de pestaña
 1. En Editor baja hasta el final, ve a IA, vuelve a Editor: debe quedar donde estabas (no arriba).
 2. Igual con IA, Plantillas y la lista de Proyectos.
+
+## v44 — Encuadre de reels al exportar
+1. Exporta un reel de un video horizontal con encuadre "Medio": la persona debe verse centrada, sin barra negra a un lado (solo arriba/abajo).
+2. El texto del gancho debe verse completo y centrado, no cortado por la izquierda.

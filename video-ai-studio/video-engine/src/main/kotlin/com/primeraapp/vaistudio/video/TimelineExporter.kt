@@ -213,11 +213,19 @@ class TimelineExporter(private val context: Context) {
         video += ColorEffects.stabilize(c)
         video += ColorEffects.fx(c.fx, c.durationMs * 1000)
         video += ColorEffects.geometry(c)
-        if (c.reframeX != 0f) displayAspect(c)?.let { video += ColorEffects.reframe(c, it, p.width.toFloat() / p.height) }
+        val fitActive = c.fitAmount > 0f
+        if (c.reframeX != 0f && !fitActive) displayAspect(c)?.let { video += ColorEffects.reframe(c, it, p.width.toFloat() / p.height) }
         video += Presentation.createForWidthAndHeight(p.width, p.height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
         if (c.fitAmount > 0f) displayAspect(c)?.let { a ->
             val src = if (c.rotation % 180 != 0) 1f / a else a
-            video += ColorEffects.fit(com.primeraapp.vaistudio.core.FrameFit.scale(src, p.width.toFloat() / p.height, c.fitAmount))
+            val dst = p.width.toFloat() / p.height
+            val k = com.primeraapp.vaistudio.core.FrameFit.scale(src, dst, c.fitAmount)
+            // el recentrado de la persona se mide con el nuevo tamaño y sin dejar bordes vacíos
+            val shift = if (c.reframeX != 0f && c.rotation % 180 == 0) {
+                val x = if (c.flipH) -c.reframeX else c.reframeX
+                com.primeraapp.vaistudio.core.FrameFit.shiftOut(x, src, dst, k)
+            } else 0f
+            video += ColorEffects.fit(k, shift)
         }
         video += ColorEffects.frameZoom(c)
         return EditedMediaItem.Builder(mediaItem(c))
@@ -297,27 +305,44 @@ internal class TimedImage private constructor(private val o: com.primeraapp.vais
     }
 }
 
-/** Texto visible solo entre startMs y endMs (fuera de ese rango se dibuja transparente). */
-internal class TimedText(private val o: TextOverlay, private val scale: Float) : GlTextOverlay() {
-    private val spannable: SpannableString = build()
+/** Texto visible solo entre startMs y endMs. Se dibuja nosotros en un bitmap centrado (fondo por línea) para que nunca quede cortado ni corrido. */
+internal class TimedText(private val o: TextOverlay, private val scale: Float) : BitmapOverlay() {
+    private val bitmap: android.graphics.Bitmap = build()
 
-    private fun build(): SpannableString {
-        val s = SpannableString(TextWrap.safe(o.text))
-        val len = s.length
-        s.setSpan(AbsoluteSizeSpan((o.sizePx * scale).toInt().coerceAtLeast(12)), 0, len, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        s.setSpan(ForegroundColorSpan(o.textColor.toInt()), 0, len, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        if (Color.alpha(o.bgColor.toInt()) > 0) s.setSpan(BackgroundColorSpan(o.bgColor.toInt()), 0, len, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        return s
+    private fun build(): android.graphics.Bitmap {
+        val maxW = (1080 * scale * 0.94f).toInt()
+        val paint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = (o.sizePx * scale).coerceAtLeast(12f); color = o.textColor.toInt(); typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        val txt = TextWrap.safe(o.text)
+        val pad = paint.textSize * 0.22f
+        val inner = (maxW - 2 * pad).toInt().coerceAtLeast(40)
+        val layout = android.text.StaticLayout.Builder.obtain(txt, 0, txt.length, paint, inner).setAlignment(android.text.Layout.Alignment.ALIGN_CENTER).build()
+        var widest = 0f
+        for (i in 0 until layout.lineCount) widest = maxOf(widest, layout.getLineWidth(i))
+        val w = (widest + 2 * pad).toInt().coerceIn(8, maxW); val h = (layout.height + 2 * pad).toInt().coerceAtLeast(8)
+        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        if (Color.alpha(o.bgColor.toInt()) > 0) {
+            val bg = android.graphics.Paint().apply { color = o.bgColor.toInt() }
+            for (i in 0 until layout.lineCount) {   // un rectángulo por renglón, centrado
+                val lw = layout.getLineWidth(i); val cx = w / 2f
+                c.drawRect(cx - lw / 2 - pad * 0.5f, pad + layout.getLineTop(i), cx + lw / 2 + pad * 0.5f, pad + layout.getLineBottom(i), bg)
+            }
+        }
+        c.translate((w - layout.width) / 2f, pad)
+        layout.draw(c)
+        return bmp
     }
 
-    override fun getText(presentationTimeUs: Long): SpannableString = spannable
+    override fun getBitmap(presentationTimeUs: Long): android.graphics.Bitmap = bitmap
 
     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
         val f = com.primeraapp.vaistudio.core.TextAnimator.frame(o.anim, presentationTimeUs / 1000, o.startMs, o.endMs)
         return OverlaySettings.Builder()
             .setAlphaScale(f.alpha)
             .setScale(f.scale, f.scale)
-            .setBackgroundFrameAnchor(0f, 1f - 2f * (o.yFraction + f.dy)) // y: 1 = arriba, -1 = abajo
+            .setBackgroundFrameAnchor(0f, 1f - 2f * (o.yFraction + f.dy)) // x centrado; y: 1 = arriba, -1 = abajo
             .build()
     }
 

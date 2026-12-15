@@ -18,4 +18,15 @@ object FrameFit {
         val k = scale(srcAspect, dstAspect, amount)
         return if (srcAspect > dstAspect) (dstAspect / srcAspect / k).coerceAtMost(1f) else 1f
     }
+
+    /**
+     * Desplazamiento horizontal (coordenadas -1..1 de la pantalla) para centrar a la persona en [x] (-1..1 del video) cuando la imagen
+     * ya está encogida por [k]. Nunca más de lo que sobra a cada lado, para no dejar bordes negros.
+     */
+    fun shiftOut(x: Float, srcAspect: Float, dstAspect: Float, k: Float): Float {
+        if (srcAspect <= dstAspect || dstAspect <= 0f) return 0f
+        val half = k * srcAspect / dstAspect          // medio ancho de la imagen en pantalla (1 = justo el ancho)
+        val room = (half - 1f).coerceAtLeast(0f)
+        return (-x * half).coerceIn(-room, room)
+    }
 }

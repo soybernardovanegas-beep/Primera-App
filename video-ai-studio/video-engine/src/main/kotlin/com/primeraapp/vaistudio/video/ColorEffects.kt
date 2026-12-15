@@ -55,8 +55,9 @@ object ColorEffects {
         else listOf(ScaleAndRotateTransformation.Builder().setRotationDegrees(c.rotation.toFloat()).setScale(if (c.flipH) -1f else 1f, 1f).build())
 
     /** Ver más del cuadro: encoge la imagen ya ajustada al formato (barras arriba y abajo). Va justo después de [Presentation]. */
-    fun fit(k: Float): List<Effect> =
-        if (k >= 0.999f) emptyList() else listOf(MatrixTransformation { _ -> android.graphics.Matrix().apply { setScale(k, k) } })
+    fun fit(k: Float, shift: Float = 0f): List<Effect> =
+        if (k >= 0.999f && shift == 0f) emptyList()
+        else listOf(MatrixTransformation { _ -> android.graphics.Matrix().apply { setScale(k, k); postTranslate(shift, 0f) } })
 
     /**
      * Acercamiento fijo de la imagen. Va DESPUÉS de ajustar al formato de salida, para que el zoom y la posición se midan
