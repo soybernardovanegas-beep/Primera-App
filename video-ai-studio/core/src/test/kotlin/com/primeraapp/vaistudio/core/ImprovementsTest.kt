@@ -241,3 +241,29 @@ class MusicFeaturesTest {
         assertTrue(MusicFeatures.volumeFor(t(-60f), base) <= base * 1.6f + 0.0001f)
     }
 }
+
+class CalloutsTest {
+    private fun cue(s: Long, text: String) = SubtitleCue(id = "c$s", startMs = s, endMs = s + 4_000, text = text)
+    @Test fun findsPricesPercentagesAndRoundAmountsButNotSmallCounts() {
+        val cues = listOf(
+            cue(0, "Hoy cuesta $94.900 con envío gratis"), cue(10_000, "Ahorras el 50 por ciento"),
+            cue(20_000, "Son tres pasos y solo 1 minuto"), cue(30_000, "Más de 10 mil personas"),
+            cue(40_000, "Llegó en 2 días"),
+        )
+        val r = Callouts.fromNumbers(cues, 10)
+        assertEquals(listOf("$94.900", "50%", "10 mil"), r.map { it.text })
+        assertTrue(r.all { it.kind == "dato" })
+    }
+    @Test fun keepsTheBestOnesSpacedApartAndInOrder() {
+        val cues = listOf(cue(0, "cuesta $50.000"), cue(3_000, "y $60.000"), cue(20_000, "el 30%"))
+        val r = Callouts.fromNumbers(cues, 2)
+        assertEquals(2, r.size); assertTrue(r[0].startMs < r[1].startMs); assertTrue(r[1].startMs - r[0].startMs >= Callouts.MIN_GAP_MS)
+    }
+    @Test fun overlaysAreAnimatedStayInsideTheVideoAndAvoidExistingTexts() {
+        val base = Timeline(listOf(TimelineClip(assetId = "a", uri = "u", name = "n", sourceDurationMs = 30_000)))
+        val t = TimelineOps.addText(base, TextOverlay(text = "ya hay", startMs = 9_000, endMs = 12_000))
+        val out = Callouts.toOverlays(t, listOf(Callout(10_000, 14_000, "50%", "dato"), Callout(20_000, 24_000, "Ideas", "idea"), Callout(29_500, 33_000, "Tarde", "seccion")))
+        assertEquals(listOf("Ideas"), out.map { it.text })   // la primera choca con un texto; la última queda sin tiempo
+        assertTrue(out.all { it.anim != TextAnim.NONE && it.endMs <= 30_000 })
+    }
+}

@@ -88,6 +88,13 @@ class TranscriptionClient(
         return MusicParser.parse(postJson("/music", JSONObject().put("reels", r).put("tracks", t).put("lang", lang)), reels.size, tracks.map { it.id }.toSet())
     }
 
+    /** La IA propone textos animados cortos para los momentos importantes. Solo viaja el TEXTO de los subtítulos (no audio ni video). */
+    fun callouts(cues: List<SubtitleCue>, max: Int, durationMs: Long, lang: String = "es"): List<com.primeraapp.vaistudio.core.Callout> {
+        val arr = org.json.JSONArray()
+        cues.forEach { arr.put(JSONObject().put("start", it.startMs).put("end", it.endMs).put("text", it.text)) }
+        return CalloutParser.parse(postJson("/callouts", JSONObject().put("cues", arr).put("max", max).put("lang", lang)), durationMs, max)
+    }
+
     fun generate(idea: String, lang: String = "es"): GeneratedContent =
         ContentParser.parse(postJson("/generate", JSONObject().put("idea", idea).put("lang", lang)))
 

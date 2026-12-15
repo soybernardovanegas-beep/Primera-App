@@ -79,3 +79,12 @@ No verificado en teléfono: el volumen real de la intro/salida y que la salida s
 ## v34 — Podcast completo reutiliza subtítulos
 1. Con un proyecto que ya tiene subtítulos de todo el video y sin silencios nuevos que cortar, "Editar podcast completo" (sin "Quitar muletillas") no extrae audio ni transcribe: aplica el estilo y la música enseguida. El mensaje final dice "usé los que ya tenías".
 2. Con "Quitar muletillas" activado, sí vuelve a transcribir (modo literal).
+
+## v35 — Música mejorada y textos animados
+**Música**
+1. IA → Mi música: las canciones nuevas se analizan al subirlas (energía, ritmo, volumen). Las que ya tenías se analizan la primera vez que pidas música «por IA» (verás «Escuchando tus canciones…»; con muchas canciones tarda).
+2. Las canciones sin estilos reciben sugerencias automáticas (tranquila, energética…). Los estilos que tú pusiste no se tocan.
+3. Prueba un reel o un podcast con música «Elegida por IA»: la explicación de la elección debe mencionar energía/tono. El volumen de la música queda parejo entre canciones fuertes y suaves.
+**Textos animados**
+4. Editor → Texto: al crear o editar un texto hay «Animación» (Sin animación, Aparecer, Pop, Subir). Mira la vista previa y exporta un tramo corto («Probar 10 s») para comprobar que se ve igual.
+5. IA → «Textos animados según lo que se dice»: con subtítulos hechos, «Resaltar cifras (sin IA)» pone precios y porcentajes; «Ideas clave con IA» pide a la IA (solo se envía texto). Se deshace desde «Historial».

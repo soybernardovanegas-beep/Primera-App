@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MUSIC_PROMPT, energyWord, normalizePlan, normalizeContent, normalizeReels, normalizeMusic, MAX_ACTIONS } from './actions.mjs';
+import { CALLOUTS_PROMPT, normalizeCallouts, MUSIC_PROMPT, energyWord, normalizePlan, normalizeContent, normalizeReels, normalizeMusic, MAX_ACTIONS } from './actions.mjs';
 
 test('limita rangos y rellena valores por defecto', () => {
   const p = normalizePlan({ actions: [{ type: 'set_speed', speed: 99 }, { type: 'remove_silences', sensitivity: 5, minSilenceMs: 10 }, { type: 'trim_to_duration', seconds: 'x' }], unsupported: [] });
@@ -68,4 +68,22 @@ test('el prompt de música incluye energía y ritmo medidos de cada canción', (
   assert.match(p, /x1 \| Rápida \| energética \| 120 \| energía alta \| 128 bpm/);
   assert.match(p, /x2 \| Vieja \| sin estilos \| 90 \| energía sin medir \| ritmo no medido/);
   assert.equal(energyWord(0.2), 'energía baja'); assert.equal(energyWord(0.5), 'energía media');
+});
+
+test('textos animados: solo índices válidos, texto corto, separados y sin inventar tipos', () => {
+  const cues = Array.from({ length: 12 }, (_, i) => ({ start: i * 5000, end: i * 5000 + 4000, text: 'frase ' + i }));
+  const raw = { callouts: [
+    { index: 0, text: 'Muy temprano', kind: 'idea' },          // antes del segundo 2: se descarta
+    { index: 2, text: '$94.900', kind: 'dato' },
+    { index: 3, text: 'Otro muy cerca', kind: 'idea' },        // a 5 s del anterior: se descarta
+    { index: 99, text: 'No existe', kind: 'idea' },
+    { index: 5, text: 'una frase demasiado larga para mostrar', kind: 'idea' },
+    { index: 6, text: 'Envío gratis', kind: 'raro' },
+    { index: 10, text: 'Garantía 10 días', kind: 'seccion' },
+  ] };
+  const r = normalizeCallouts(raw, cues, 5);
+  assert.deepEqual(r.map((c) => [c.text, c.kind]), [['$94.900', 'dato'], ['Envío gratis', 'idea'], ['Garantía 10 días', 'seccion']]);
+  assert.ok(r.every((c) => c.endMs - c.startMs >= 1800 && c.endMs - c.startMs <= 3500));
+  assert.equal(normalizeCallouts(raw, cues, 2).length, 2);
+  assert.match(CALLOUTS_PROMPT(cues, 4, 'español'), /NO inventes cifras/);
 });

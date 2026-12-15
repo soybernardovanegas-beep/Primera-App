@@ -899,6 +899,37 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- textos animados según lo que se dice ----------
+    /** Resalta las cifras que se dicen (precios, porcentajes, "10 mil"…). Todo en el teléfono, sin IA. */
+    fun addCalloutsFromNumbers(max: Int) {
+        if (!requireClips()) return
+        val t = _state.value.timeline
+        if (t.subtitles.isEmpty()) { showMessage("Primero genera los subtítulos: de ahí salen las cifras."); return }
+        val found = com.primeraapp.vaistudio.core.Callouts.fromNumbers(t.subtitles, max)
+        if (found.isEmpty()) { showMessage("No encontré cifras (precios, porcentajes, «10 mil»…) en los subtítulos."); return }
+        applyCallouts(found, "las cifras")
+    }
+
+    /** La IA elige qué ideas resaltar. Solo se envía el TEXTO de los subtítulos. */
+    fun addCalloutsAi(max: Int) {
+        if (!requireClips()) return
+        val t = _state.value.timeline
+        if (t.subtitles.size < 3) { showMessage("Primero genera los subtítulos (hacen falta al menos 3 frases)."); return }
+        runTask {
+            _state.update { it.copy(busy = Busy("La IA busca qué resaltar…")) }
+            val cl = client()
+            val items = retryWhenBusy("Buscando textos") { withContext(Dispatchers.IO) { cl.callouts(t.subtitles, max, t.totalMs) } }
+            if (items.isEmpty()) _state.update { it.copy(message = "La IA no encontró momentos claros para resaltar.") } else applyCallouts(items, "las ideas")
+        }
+    }
+
+    private fun applyCallouts(items: List<com.primeraapp.vaistudio.core.Callout>, what: String) {
+        val overlays = com.primeraapp.vaistudio.core.Callouts.toOverlays(_state.value.timeline, items)
+        if (overlays.isEmpty()) { showMessage("No hay lugar libre para $what (chocan con otros textos o con el final del video)."); return }
+        edit("Textos animados") { tl -> overlays.fold(tl) { acc, o -> TimelineOps.addText(acc, o) } }
+        showMessage("Agregué ${overlays.size} texto(s) animado(s). Edítalos o quítalos en «Texto», o deshaz desde «Historial».")
+    }
+
     /** Solo la música de intro y salida (el podcast ya está editado). Con "ai" solo se envía texto de los subtítulos. */
     fun podcastMusicOnly(musicMode: String) {
         if (!requireClips()) return

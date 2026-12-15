@@ -6,7 +6,7 @@ import { createAccess, loadConfig, same } from './access.mjs';
 import { callGemini } from './gemini.mjs';
 import { transcribeGroq } from './groq.mjs';
 import { normalizeCues, PROMPT } from './cues.mjs';
-import { normalizePlan, normalizeContent, REELS_PROMPT, REELS_SCHEMA, normalizeReels, MUSIC_PROMPT, MUSIC_SCHEMA, normalizeMusic, ASSISTANT_PROMPT, ASSISTANT_SCHEMA, GENERATE_PROMPT, GENERATE_SCHEMA } from './actions.mjs';
+import { CALLOUTS_PROMPT, CALLOUTS_SCHEMA, normalizeCallouts, normalizePlan, normalizeContent, REELS_PROMPT, REELS_SCHEMA, normalizeReels, MUSIC_PROMPT, MUSIC_SCHEMA, normalizeMusic, ASSISTANT_PROMPT, ASSISTANT_SCHEMA, GENERATE_PROMPT, GENERATE_SCHEMA } from './actions.mjs';
 
 const PORT = process.env.PORT || 8787;
 const KEY = process.env.GEMINI_API_KEY;
@@ -97,8 +97,8 @@ const server = http.createServer(async (req, res) => {
       if (!admin || typeof given !== 'string' || !same(admin, given)) return send(401, { error: 'no autorizado' });
       return send(200, { day: new Date().toISOString().slice(0, 10), team: access.team() });
     }
-    if (req.method !== 'POST' || !['/transcribe', '/assistant', '/generate', '/reels', '/music'].includes(url.pathname)) return send(404, { error: 'no encontrado' });
-    const kind = ['/reels', '/music'].includes(url.pathname) ? 'assistant' : url.pathname.slice(1); // los reels gastan del límite del asistente
+    if (req.method !== 'POST' || !['/transcribe', '/assistant', '/generate', '/reels', '/music', '/callouts'].includes(url.pathname)) return send(404, { error: 'no encontrado' });
+    const kind = ['/reels', '/music', '/callouts'].includes(url.pathname) ? 'assistant' : url.pathname.slice(1); // los reels gastan del límite del asistente
     const code = req.headers['x-app-token'];
     const gate = access.check(code, kind);
     if (!gate.ok) return send(gate.status, { error: gate.error });
@@ -120,6 +120,16 @@ const server = http.createServer(async (req, res) => {
       const reels = normalizeReels(await gemini(REELS_PROMPT(list, count, sec, LANGS[lang] || LANGS.es), REELS_SCHEMA), list, count, sec);
       console.log(`reels -> ${reels.length} de ${list.length} cues`);
       return send(200, { reels, model: TEXT_MODEL });
+    }
+    if (url.pathname === '/callouts') {
+      const { cues, max, lang } = await readJson(req);
+      const list = (Array.isArray(cues) ? cues : []).slice(0, 4000).map((c) => ({ start: Number(c?.start), end: Number(c?.end), text: String(c?.text ?? '') }))
+        .filter((c) => Number.isFinite(c.start) && Number.isFinite(c.end) && c.end > c.start && c.text.trim());
+      if (list.length < 3) return send(400, { error: 'Faltan subtítulos: genera los subtítulos primero.' });
+      const m = Math.min(Math.max(Number(max) || 4, 1), 12);
+      const callouts = normalizeCallouts(await gemini(CALLOUTS_PROMPT(list, m, LANGS[lang] || LANGS.es), CALLOUTS_SCHEMA), list, m);
+      console.log(`callouts -> ${callouts.length} de ${list.length} cues`);
+      return send(200, { callouts, model: TEXT_MODEL });
     }
     if (url.pathname === '/music') {
       const { reels, tracks, lang } = await readJson(req);

@@ -84,6 +84,7 @@ fun AiScreen(state: EditorState, vm: ProjectViewModel, onEditor: () -> Unit) {
         if (!hasClips) Text("Importa un video en Inicio para usar estas herramientas.", color = VaiColors.TextSecondary)
 
         PodcastPanel(state, vm, hasClips && idle, onEditor)
+        CalloutsPanel(state, vm, hasClips && idle, onEditor)
         SilencePanel(state, vm, hasClips && idle, onEditor)
         SubtitlesPanel(state, vm, hasClips && idle)
         MusicPanel(state, vm, idle)
@@ -116,7 +117,7 @@ private fun PodcastPanel(state: EditorState, vm: ProjectViewModel, enabled: Bool
             }
         }
         Text(when (musicMode) {
-            "ai" -> "La IA lee cómo empieza y cómo termina el episodio y elige dos canciones distintas de tu biblioteca (solo recibe nombres, estilos y ese texto; nunca el audio de las canciones)."
+            "ai" -> "La IA lee cómo empieza y cómo termina el episodio y elige dos canciones distintas de tu biblioteca (solo recibe nombres, estilos, la energía y el ritmo que tu teléfono midió al escuchar cada canción, y ese texto; nunca el audio)."
             "order" -> "Usa las dos primeras canciones de tu biblioteca, sin consultar a la IA."
             else -> "No agrega música."
         }, style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
@@ -146,6 +147,35 @@ private fun PodcastPanel(state: EditorState, vm: ProjectViewModel, enabled: Bool
             }
         },
         confirmButton = { TextButton(onClick = { showConsent = false; vm.podcastFull(lang, musicMode, fillers); onEditor() }) { Text("Enviar y editar") } },
+        dismissButton = { TextButton(onClick = { showConsent = false }) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+private fun CalloutsPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean, onEditor: () -> Unit) {
+    var count by remember { mutableStateOf(5) }
+    var showConsent by remember { mutableStateOf(false) }
+    val configured = state.transcribeUrl.isNotBlank() && state.transcribeToken.isNotBlank()
+    Panel("Textos animados según lo que se dice") {
+        Text("Pone en pantalla, con una animación corta, las cifras y las ideas clave cuando se dicen. Necesita los subtítulos. Todo se puede cambiar o deshacer.",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Text("Cuántos como máximo", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(3, 5, 8, 12).forEach { n -> FilterChip(selected = count == n, onClick = { count = n }, label = { Text("$n") }) }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { vm.addCalloutsFromNumbers(count); onEditor() }, enabled = enabled) { Text("Resaltar cifras (sin IA)") }
+            Button(onClick = { if (configured) showConsent = true else vm.showMessage("Primero configura el servicio de transcripción: Subtítulos → «Servicio».") },
+                enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Ideas clave con IA") }
+        }
+        Text("Las cifras salen solo de lo que se dice (precios, porcentajes, «10 mil»). La IA solo puede resaltar lo que está en tu video: no inventa datos.",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+    }
+    if (showConsent) AlertDialog(
+        onDismissRequest = { showConsent = false },
+        title = { Text("Enviar texto a internet") },
+        text = { Text("Se envía el TEXTO de tus subtítulos (no el audio ni el video) cifrado a tu servicio:\n${state.transcribeUrl}\n\nUsa un modelo de Google para elegir qué resaltar. ¿Continuar?") },
+        confirmButton = { TextButton(onClick = { showConsent = false; vm.addCalloutsAi(count); onEditor() }) { Text("Enviar y resaltar") } },
         dismissButton = { TextButton(onClick = { showConsent = false }) { Text("Cancelar") } },
     )
 }

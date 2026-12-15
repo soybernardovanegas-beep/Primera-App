@@ -93,6 +93,38 @@ export function normalizeContent(raw) {
 }
 
 // ---------- Reels: la IA elige tramos por lo que se dice (recibe solo el texto de los subtítulos) ----------
+export const MAX_CALLOUTS = 12;
+export const CALLOUTS_PROMPT = (cues, max, lang) => `Eres editor de video en ${lang}. Abajo está la transcripción de un video, una línea por subtítulo con formato "índice [segundo de inicio] texto".
+Elige hasta ${max} momentos en los que conviene mostrar un TEXTO ANIMADO muy corto en pantalla que resalte lo que se dice. Para cada uno da: index (índice del subtítulo), text (máximo 4 palabras y 24 caracteres) y kind: "dato" (cifra, precio, porcentaje o plazo que se dice), "idea" (concepto clave) o "seccion" (cambio de tema, funciona como título).
+Reglas estrictas: usa SOLO índices que existan; el texto debe salir de lo que se dice en ese momento: NO inventes cifras, precios, promesas, resultados ni testimonios; no copies el subtítulo entero; deja al menos 8 segundos entre un texto y otro; el primero no antes del segundo 3. Si hay pocos momentos buenos, devuelve menos.
+Transcripción:
+${cues.map((c, i) => `${i} [${Math.round(c.start / 1000)}] ${String(c.text).slice(0, 240)}`).join('\n')}`;
+
+export const CALLOUTS_SCHEMA = {
+  type: 'OBJECT',
+  properties: { callouts: { type: 'ARRAY', items: { type: 'OBJECT', properties: { index: { type: 'INTEGER' }, text: { type: 'STRING' }, kind: { type: 'STRING' } }, required: ['index', 'text', 'kind'] } } },
+  required: ['callouts'],
+};
+
+/** No se confía en el modelo: índices válidos, texto corto, tipos conocidos, separación mínima y a lo sumo [max]. */
+export function normalizeCallouts(raw, cues, max) {
+  const want = Math.min(Math.max(1, Number(max) || 1), MAX_CALLOUTS);
+  const out = [];
+  for (const c of Array.isArray(raw?.callouts) ? raw.callouts : []) {
+    const i = Math.trunc(Number(c?.index));
+    if (!Number.isFinite(i) || i < 0 || i >= cues.length) continue;
+    const text = String(c?.text ?? '').trim().replace(/\s+/g, ' ');
+    if (!text || text.length > 24 || text.split(' ').length > 4) continue;
+    const startMs = cues[i].start;
+    if (startMs < 3000 && out.length === 0 && startMs < 2000) continue;
+    if (out.some((o) => Math.abs(o.startMs - startMs) < 8000)) continue;
+    const kind = ['dato', 'idea', 'seccion'].includes(c?.kind) ? c.kind : 'idea';
+    out.push({ startMs, endMs: Math.max(startMs + 1800, Math.min(cues[i].end, startMs + 3500)), text, kind });
+    if (out.length >= want) break;
+  }
+  return out.sort((a, b) => a.startMs - b.startMs);
+}
+
 export const MAX_REELS = 8;
 export const REELS_PROMPT = (cues, count, reelSec, lang) => `Eres editor de reels (TikTok, Reels, Shorts) en ${lang}. Abajo está la transcripción de un video, una línea por subtítulo con formato "índice [segundo de inicio] texto".
 Elige ${count} momentos para reels de unos ${reelSec} segundos cada uno. Cada reel es un tramo CONTINUO que empieza en un subtítulo (startIndex) y termina en otro (endIndex), sin cortar frases a la mitad.
