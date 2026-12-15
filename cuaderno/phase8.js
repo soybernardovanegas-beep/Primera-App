@@ -3,15 +3,15 @@
 Object.assign(I18N.es, {
   ciT: 'Revisar tu día', ciAsk: 'Cuéntame cómo te fue hoy', ciLl: 'Llamadas', ciPl: 'Presentaciones (planes)', ciSg: 'Personas en seguimiento', ciPr: 'Nuevos prospectos',
   ciSave: 'Guardar y enviar', ciSkip: 'Ahora no', ciSaved: 'Cierre guardado', ciSent: 'Enviado a tu tabla ✓', ciPend: 'Guardado. Se enviará cuando haya conexión', ciNoConn: 'Guardado. Falta conectar tu hoja (Ajustes → Cierre del día)',
-  ciSet: 'Cierre del día', ciOn: 'Preguntarme cada noche', ciHour: 'Hora', ciConn: 'Conexión con Google Sheets', ciUrl: 'URL de la aplicación web', ciTok: 'Clave (token)', ciCols: 'Columnas de la hoja', ciSheet: 'Pestaña', ciTest: 'Probar conexión', ciOk: 'Conectado: fila', ciFail: 'No se pudo', ciHelp: 'Pasos: abre tu hoja → Extensiones → Apps Script → pega el script de la carpeta apps-script → Implementar → Aplicación web (ejecutar como yo, acceso: cualquiera) → copia la URL aquí.', ciSendNow: 'Reenviar', ciToday: 'Hoy'
+  ciSet: 'Cierre del día', ciOn: 'Preguntarme cada noche', ciHour: 'Hora de la notificación', ciWHour: 'Mostrar en el widget desde', ciConn: 'Conexión con Google Sheets', ciUrl: 'URL de la aplicación web', ciTok: 'Clave (token)', ciCols: 'Columnas de la hoja', ciSheet: 'Pestaña', ciTest: 'Probar conexión', ciOk: 'Conectado: fila', ciFail: 'No se pudo', ciHelp: 'Pasos: abre tu hoja → Extensiones → Apps Script → pega el script de la carpeta apps-script → Implementar → Aplicación web (ejecutar como yo, acceso: cualquiera) → copia la URL aquí.', ciSendNow: 'Reenviar', ciToday: 'Hoy'
 });
 Object.assign(I18N.en, {
   ciT: 'Review your day', ciAsk: 'Tell me how your day went', ciLl: 'Calls', ciPl: 'Presentations (plans)', ciSg: 'People in follow-up', ciPr: 'New prospects',
   ciSave: 'Save and send', ciSkip: 'Not now', ciSaved: 'Saved', ciSent: 'Sent to your sheet ✓', ciPend: 'Saved. Will send when online', ciNoConn: 'Saved. Connect your sheet (Settings → Day review)',
-  ciSet: 'Day review', ciOn: 'Ask me every night', ciHour: 'Time', ciConn: 'Google Sheets connection', ciUrl: 'Web app URL', ciTok: 'Key (token)', ciCols: 'Sheet columns', ciSheet: 'Tab', ciTest: 'Test connection', ciOk: 'Connected: row', ciFail: 'Failed', ciHelp: 'Steps: open your sheet → Extensions → Apps Script → paste the script from the apps-script folder → Deploy → Web app (run as me, access: anyone) → paste the URL here.', ciSendNow: 'Resend', ciToday: 'Today'
+  ciSet: 'Day review', ciOn: 'Ask me every night', ciHour: 'Notification time', ciWHour: 'Show on widget from', ciConn: 'Google Sheets connection', ciUrl: 'Web app URL', ciTok: 'Key (token)', ciCols: 'Sheet columns', ciSheet: 'Tab', ciTest: 'Test connection', ciOk: 'Connected: row', ciFail: 'Failed', ciHelp: 'Steps: open your sheet → Extensions → Apps Script → paste the script from the apps-script folder → Deploy → Web app (run as me, access: anyone) → paste the URL here.', ciSendNow: 'Resend', ciToday: 'Today'
 });
 const CI = () => (db.cierre ||= {});
-const CS = () => { const s = db.settings.cierre || {}; return { on: s.on !== false, hour: s.hour || '22:00', url: s.url || '', token: s.token || '', sheet: s.sheet || 'números semanales', cols: { ll: 'B', pl: 'E', sg: 'F', pr: 'D', ...(s.cols || {}) } }; };
+const CS = () => { const s = db.settings.cierre || {}; return { on: s.on !== false, hour: s.hour || '22:00', whour: s.whour || '21:00', url: s.url || '', token: s.token || '', sheet: s.sheet || 'números semanales', cols: { ll: 'B', pl: 'E', sg: 'F', pr: 'D', ...(s.cols || {}) } }; };
 const csSet = patch => { db.settings.cierre = { ...(db.settings.cierre || {}), ...patch }; flush(); };
 const cierreKey = () => { const n = new Date(); return n.getHours() < 3 ? ymd(addDays(n, -1)) : ymd(n); };
 const dayLabel = k => { const d = parse(k); const f = (o) => new Intl.DateTimeFormat('es-CO', o).format(d); return `${f({ weekday: 'long' })} ${d.getDate()} de ${f({ month: 'long' })}`.toLowerCase(); };
@@ -77,6 +77,7 @@ setTimeout(cierrePrompt, 5200); setInterval(cierrePrompt, 60000); document.addEv
     const g = document.createElement('div'); g.className = 'grp';
     g.innerHTML = `<div class="item">🌙 ${esc(t('ciSet'))}<div class="seg"><button data-p8="on" data-v="1" class="${s.on ? 'on' : ''}">${esc(t('yes'))}</button><button data-p8="on" data-v="0" class="${!s.on ? 'on' : ''}">${esc(t('no'))}</button></div></div>
       <div class="item">${esc(t('ciHour'))}<input type="time" id="p8hour" value="${esc(s.hour)}" style="font-size:18px"></div>
+      <div class="item">${esc(t('ciWHour'))}<input type="time" id="p8whour" value="${esc(s.whour)}" style="font-size:18px"></div>
       <button class="item" id="p8conn">${esc(t('ciConn'))}<span class="v">${s.url ? '✓' : '—'}</span></button><button class="item" id="p8now">${esc(t('ciT'))} · ${esc(t('ciToday'))}</button>`;
     $('#setBody').prepend(g);
   };
@@ -85,7 +86,8 @@ setTimeout(cierrePrompt, 5200); setInterval(cierrePrompt, 60000); document.addEv
     if (e.target.closest('#p8now')) { $('#setBack').click(); cierreOpen(todayStr()); }
     if (e.target.closest('#p8conn')) { $('#setBack').click(); cierreConfig(); }
   });
-  $('#setBody').addEventListener('change', e => { if (e.target.id === 'p8hour') { csSet({ hour: e.target.value || '22:00' }); window.nativeSoonResched && nativeSoonResched(); } });
+  $('#setBody').addEventListener('change', e => { if (e.target.id === 'p8whour') { csSet({ whour: e.target.value || '21:00' }); window.nativePushWidget && nativePushWidget(); }
+    if (e.target.id === 'p8hour') { csSet({ hour: e.target.value || '22:00' }); window.nativeSoonResched && nativeSoonResched(); } });
 }
 function cierreConfig() {
   const s = CS(); const m = $('#modal'); m.hidden = false;

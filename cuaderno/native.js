@@ -1,7 +1,7 @@
 'use strict';
 /* ===== Puente nativo (Capacitor): notificaciones reales, compartir archivos, botón atrás, dictado.
    En la web normal NATIVE es false y este archivo no hace nada. ===== */
-window.APP_VERSION = '1.5.0';
+window.APP_VERSION = '1.5.1';
 const NATIVE = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
 if (NATIVE) {
   const P = Capacitor.Plugins; const LN = P.LocalNotifications;
@@ -36,7 +36,7 @@ if (NATIVE) {
     const doSet = () => {
       const k = todayStr();
       const title = '📒 ' + new Intl.DateTimeFormat(loc(), { weekday: 'long', day: 'numeric', month: 'short' }).format(new Date()).replace(/\./g, '');
-      const cs = CS(); return WB.setData({ title, items: JSON.stringify(widgetItems()), day: k, cierre_on: cs.on, cierre_hour: cs.hour, cierre_done: CI()[k] ? k : '' }).then(r => { window.__wOk = r; return r; }).catch(e => { window.__wE = e && e.message || String(e); if (!window.__wErr) { window.__wErr = 1; toast('Widget: ' + window.__wE); } });
+      const cs = CS(); return WB.setData({ title, items: JSON.stringify(widgetItems()), day: k, cierre_on: cs.on, cierre_hour: cs.whour, cierre_done: CI()[k] ? k : '' }).then(r => { window.__wOk = r; return r; }).catch(e => { window.__wE = e && e.message || String(e); if (!window.__wErr) { window.__wErr = 1; toast('Widget: ' + window.__wE); } });
     };
     try {
       /* primero aplica lo que se marcó desde el widget con la app cerrada */
