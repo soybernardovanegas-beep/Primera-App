@@ -413,10 +413,10 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun freeBytes() = app.cacheDir.usableSpace
 
     /** Extrae el audio del timeline (con velocidad/volumen aplicados) como M4A. */
-    private suspend fun extractM4a(t: Timeline = _state.value.timeline, label: String = "Extrayendo audio…"): File {
+    private suspend fun extractM4a(t: Timeline = _state.value.timeline, label: String = "Extrayendo audio…", forUpload: Boolean = false): File {
         val out = outFile("audio_${System.currentTimeMillis()}.m4a")
         val ex = TimelineExporter(app).also { exporter = it }
-        return runExporter(ex, label) { cb -> ex.exportAudio(t, out, cb) }
+        return runExporter(ex, label) { cb -> ex.exportAudio(t, out, cb, forSpeechUpload = forUpload) }
     }
 
     private suspend fun runExporter(
@@ -936,7 +936,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         for ((i, part) in parts.withIndex()) {
             val (from, to) = part
             val tag = if (parts.size > 1) " (parte ${i + 1} de ${parts.size})" else ""
-            val m4a = extractM4a(if (parts.size > 1) TimelineOps.slice(timeline, from, to) else timeline, "Extrayendo audio$tag…")
+            val m4a = extractM4a(if (parts.size > 1) TimelineOps.slice(timeline, from, to) else timeline, "Extrayendo audio$tag…", forUpload = true)
             try {
                 _state.update { it.copy(busy = Busy("Transcribiendo$tag…")) }
                 val raw = retryWhenBusy("Transcribiendo$tag") { withContext(Dispatchers.IO) { cl.transcribe(m4a, "audio/mp4", lang, to - from, _state.value.verbatim) } }
@@ -1446,7 +1446,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val MAX_STAB_MS = 90_000L
-        const val CHUNK_MS = 5 * 60_000L
+        const val CHUNK_MS = 2 * 60_000L   // envíos chicos (~0,7 MB): con poca señal se cortan menos y un corte solo repite 2 min
         const val STAB_W = 96
         const val STAB_H = 54
     }

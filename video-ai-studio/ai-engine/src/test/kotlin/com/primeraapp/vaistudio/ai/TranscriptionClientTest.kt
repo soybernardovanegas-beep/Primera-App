@@ -19,6 +19,8 @@ class TranscriptionClientTest {
     private var lastQuery: String? = null
     private var lastBody: String? = null
     private var status = 200
+    @Volatile private var dropNext = 0   // cuántas conexiones cortar de golpe antes de responder bien
+    @Volatile private var accepted = 0
     private var reply = """{"cues":[{"startMs":0,"endMs":1500,"text":"Hola"},{"startMs":1500,"endMs":1500,"text":"vacío"},{"startMs":2000,"endMs":3000,"text":"  "}]}"""
     private val audio = File.createTempFile("audio_test", ".m4a").apply { writeBytes(ByteArray(1000) { it.toByte() }); deleteOnExit() }
 
@@ -28,6 +30,8 @@ class TranscriptionClientTest {
         thread(isDaemon = true) {
             while (!server.isClosed) {
                 val sock = try { server.accept() } catch (e: Exception) { return@thread }
+                accepted++
+                if (dropNext > 0) { dropNext--; sock.close(); continue }
                 sock.use {
                     val inp = it.getInputStream().buffered()
                     fun line(): String { val sb = StringBuilder(); while (true) { val c = inp.read(); if (c < 0 || c == '\n'.code) break; if (c != '\r'.code) sb.append(c.toChar()) }; return sb.toString() }
@@ -75,9 +79,30 @@ class TranscriptionClientTest {
     }
 
     @Test fun unreachableServiceIsFlaggedForRetry() {
-        val c = TranscriptionClient("http://no-existe.invalid", "t", requireHttps = false)
+        val c = TranscriptionClient("http://no-existe.invalid", "t", requireHttps = false, netRetryDelaysMs = emptyList())
         val e = assertThrows(TranscriptionException::class.java) { c.transcribe(audio, "audio/mp4", "es", 1) }
         assertTrue(e.busy); assertTrue(e.message!!.contains("conectar") || e.message!!.contains("encontrar"))
+    }
+
+    @Test fun cutConnectionIsRetriedWithFreshConnectionAndRecovers() {
+        dropNext = 2
+        val c = TranscriptionClient(base, "t", requireHttps = false, netRetryDelaysMs = listOf(5, 5))
+        assertEquals("Hola", c.transcribe(audio, "audio/mp4", "es", 5000)[0].text)
+        assertEquals(3, accepted)
+    }
+
+    @Test fun cutConnectionGivesUpAfterTheRetries() {
+        dropNext = 10
+        val c = TranscriptionClient(base, "t", requireHttps = false, netRetryDelaysMs = listOf(5, 5))
+        val e = assertThrows(TranscriptionException::class.java) { c.transcribe(audio, "audio/mp4", "es", 5000) }
+        assertTrue(e is NetworkException && e.busy); assertEquals(3, accepted)
+    }
+
+    @Test fun httpErrorsAreNotRetriedByTheNetworkLayer() {
+        status = 502; reply = "{\"error\":\"Gemini respondió 503\"}"
+        val c = TranscriptionClient(base, "t", requireHttps = false, netRetryDelaysMs = listOf(5, 5))
+        assertThrows(TranscriptionException::class.java) { c.transcribe(audio, "audio/mp4", "es", 1) }
+        assertEquals(1, accepted)
     }
 
     @Test fun badCodeIsNotRetried() {

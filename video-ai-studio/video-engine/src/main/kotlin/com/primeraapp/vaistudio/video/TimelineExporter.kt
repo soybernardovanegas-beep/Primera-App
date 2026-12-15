@@ -142,7 +142,7 @@ class TimelineExporter(private val context: Context) {
     }
 
     /** Solo el audio de los clips (con velocidad y volumen aplicados) como M4A (AAC). */
-    fun exportAudio(timeline: Timeline, output: File, cb: Callback) {
+    fun exportAudio(timeline: Timeline, output: File, cb: Callback, forSpeechUpload: Boolean = false) {
         require(Looper.myLooper() == Looper.getMainLooper()) { "Llamar desde el hilo principal" }
         if (timeline.clips.isEmpty()) return cb.onError("No hay clips.")
         output.delete()
@@ -155,7 +155,12 @@ class TimelineExporter(private val context: Context) {
         }
         val composition = Composition.Builder(listOf(EditedMediaItemSequence.Builder(items).build()))
             .experimentalSetForceAudioTrack(true).build()
-        start(Transformer.Builder(context).setAudioMimeType(MimeTypes.AUDIO_AAC), composition, output, cb)
+        val builder = Transformer.Builder(context).setAudioMimeType(MimeTypes.AUDIO_AAC)
+        // Para enviar a transcribir basta voz a 48 kbps (~1,8 MB cada 5 min en vez de ~4,8 MB): sube más rápido y se corta menos con poca señal.
+        if (forSpeechUpload) builder.setEncoderFactory(
+            androidx.media3.transformer.DefaultEncoderFactory.Builder(context)
+                .setRequestedAudioEncoderSettings(androidx.media3.transformer.AudioEncoderSettings.Builder().setBitrate(48_000).build()).build())
+        start(builder, composition, output, cb)
     }
 
     private fun start(b: Transformer.Builder, composition: Composition, output: File, cb: Callback) {

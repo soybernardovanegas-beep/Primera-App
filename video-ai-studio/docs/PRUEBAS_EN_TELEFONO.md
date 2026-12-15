@@ -70,3 +70,8 @@ No verificado en teléfono: el volumen real de la intro/salida y que la salida s
 3. Abre otra app o bloquea el teléfono 2–3 minutos y vuelve: la tarea debe seguir (o haber terminado), sin error de DNS/conexión.
 4. Al terminar o cancelar, la notificación desaparece.
 5. Si aun así se corta: Ajustes → Aplicaciones → Video AI Studio → Batería → "Sin restricciones".
+
+## v32 — Subidas más chicas y con reintento inmediato
+1. Transcribe un video largo (varios minutos): ahora se divide en partes de 2 min (p. ej. "parte 1 de 7") y cada envío pesa ~0,7 MB.
+2. Si la conexión se corta, la app reintenta sola 2 veces seguidas (1,5 s y 4 s) con conexión nueva antes de mostrar el aviso.
+3. Si aun así falla, el aviso dice "Motivo: …". Prueba con datos móviles y con Wi-Fi para comparar.

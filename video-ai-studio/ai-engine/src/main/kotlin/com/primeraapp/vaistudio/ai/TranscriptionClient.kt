@@ -7,7 +7,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** [busy] = el servicio o Gemini están saturados un momento (502/503/504): vale la pena reintentar en unos segundos. */
-class TranscriptionException(message: String, val busy: Boolean = false) : Exception(message)
+open class TranscriptionException(message: String, val busy: Boolean = false) : Exception(message)
+
+/** La conexión se cortó o no se pudo abrir (antes de recibir respuesta del servicio): se reintenta enseguida con una conexión nueva. */
+class NetworkException(message: String) : TranscriptionException(message, busy = true)
 
 /**
  * Cliente del servicio de transcripción propio (ver /backend). La app no habla nunca con Gemini
@@ -17,8 +20,21 @@ class TranscriptionClient(
     private val baseUrl: String,
     private val token: String,
     private val requireHttps: Boolean = true,
+    /** Pausas entre reintentos inmediatos cuando la conexión se corta a mitad de envío (poca señal, cambio de Wi-Fi). */
+    private val netRetryDelaysMs: List<Long> = listOf(1_500, 4_000),
 ) {
     fun transcribe(audio: File, mime: String, lang: String, durationMs: Long, verbatim: Boolean = false): List<SubtitleCue> {
+        var attempt = 0
+        while (true) {
+            try { return transcribeOnce(audio, mime, lang, durationMs, verbatim) }
+            catch (e: NetworkException) {
+                if (attempt >= netRetryDelaysMs.size) throw e
+                Thread.sleep(netRetryDelaysMs[attempt++])
+            }
+        }
+    }
+
+    private fun transcribeOnce(audio: File, mime: String, lang: String, durationMs: Long, verbatim: Boolean): List<SubtitleCue> {
         val base = baseUrl.trim().trimEnd('/')
         if (base.isEmpty() || token.isBlank()) throw TranscriptionException("Configura la dirección y el código del servicio de transcripción.")
         if (requireHttps && !base.startsWith("https://")) throw TranscriptionException("La dirección debe empezar con https:// (el audio viaja cifrado).")
@@ -143,9 +159,9 @@ class TranscriptionClient(
     }
 
     /** Sin internet, DNS caído o corte a mitad de envío: casi siempre pasajero (cambio de Wi-Fi a datos, poca señal), así que se marca para reintentar. */
-    private fun connectFailure(e: java.io.IOException) = TranscriptionException(
+    private fun connectFailure(e: java.io.IOException) = NetworkException(
         if (e is java.net.UnknownHostException) "El teléfono no pudo encontrar el servicio (sin internet o DNS caído un momento). Revisa tu conexión y vuelve a intentar."
-        else "No pude conectar con el servicio: ${e.message}", busy = true)
+        else "No pude conectar con el servicio: ${e.message}")
 
     private fun failure(code: Int, body: String) = TranscriptionException(describeError(code, body), busy = code in BUSY_CODES)
 
