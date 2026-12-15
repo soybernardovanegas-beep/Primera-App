@@ -1617,7 +1617,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         val s = _state.value
         if (s.transcribeUrl.isBlank() || s.transcribeToken.isBlank()) { showMessage("Primero configura el servicio (dirección y código)."); return }
         viewModelScope.launch {
-            val text = try { withContext(Dispatchers.IO) { TranscriptionClient(s.transcribeUrl, s.transcribeToken).usage().let { "${it.name.ifBlank { "Tu uso" }} hoy:\n${it.describe()}" } } }
+            val text = try { withContext(Dispatchers.IO) { TranscriptionClient(s.transcribeUrl, s.transcribeToken).usage().let { u -> "${u.name.ifBlank { "Tu uso" }} hoy:\n${u.describe()}" + u.warnings().takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "\n\n") } } }
             catch (e: Exception) { e.message ?: "No pude consultar el uso." }
             _state.update { it.copy(usageText = text) }
         }

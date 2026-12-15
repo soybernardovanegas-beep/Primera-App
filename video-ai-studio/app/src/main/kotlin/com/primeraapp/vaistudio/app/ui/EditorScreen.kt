@@ -383,17 +383,48 @@ private fun ClipBlock(c: com.primeraapp.vaistudio.core.TimelineClip, i: Int, cs:
                     dragMs = (dragMs + (drag.x / density / (zoomNow.value / 1000f)).toLong()).coerceIn(lo, hi)
                 }
             }
-            .padding(6.dp)
     ) {
-        Column {
+        ClipThumb(c)
+        Column(Modifier.padding(6.dp)) {
             Text(c.name, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Clip)
             Text(buildString {
                 append(c.durationMs.formatDuration())
                 if (c.speed != 1f) append(" · ${c.speed}x")
                 if (c.muted) append(" · mute")
             }, fontSize = 10.sp, color = VaiColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Clip)
+            val flags = clipFlags(c)
+            if (flags.isNotEmpty()) Text("⚠ " + flags.joinToString(" · "), fontSize = 9.sp, color = Color(0xFFFFC857), maxLines = 1, overflow = TextOverflow.Clip)
         }
     }
+}
+
+/** Valores del clip que cambian cómo se ve y que conviene notar sin abrir paneles (zoom, imagen movida, velocidad). */
+internal fun clipFlags(c: com.primeraapp.vaistudio.core.TimelineClip): List<String> = buildList {
+    if (c.zoom > 1.01f) add("zoom ${(c.zoom * 100).toInt()} %")
+    if (c.zoom > 1.01f && (kotlin.math.abs(c.panX) > 0.02f || kotlin.math.abs(c.panY) > 0.02f)) add("imagen movida")
+    if (c.speed != 1f) add("${c.speed}x")
+    if (c.fitAmount > 0.05f) add("cuadro ${(c.fitAmount * 100).toInt()} %")
+}
+
+/** Un fotograma (el primero del tramo) para reconocer el clip de un vistazo. Se guarda en memoria para no leer el video cada vez. */
+private val thumbCache = object : android.util.LruCache<String, android.graphics.Bitmap>(80) {}
+
+@Composable
+private fun ClipThumb(c: com.primeraapp.vaistudio.core.TimelineClip) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val key = c.uri + "@" + c.startMs
+    val bmp by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(thumbCache.get(key), key) {
+        if (value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val r = android.media.MediaMetadataRetriever()
+                try {
+                    r.setDataSource(ctx, android.net.Uri.parse(c.uri))
+                    r.getScaledFrameAtTime(c.startMs * 1000, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 160, 90)?.also { thumbCache.put(key, it) }
+                } finally { r.release() }
+            }.getOrNull()
+        }
+    }
+    bmp?.let { androidx.compose.foundation.Image(it.asImageBitmap(), null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, alpha = 0.4f, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp))) }
 }
 
 /** «Guardado hace 5 s» / «Guardando…» / error. El proyecto se guarda solo; esto solo lo hace visible. */
@@ -790,47 +821,55 @@ private fun FxPanel(clip: com.primeraapp.vaistudio.core.TimelineClip, vm: Projec
 
 @Composable
 private fun FramePanel(clip: com.primeraapp.vaistudio.core.TimelineClip, vm: ProjectViewModel) {
-    Panel("Zoom a la imagen") {
-        Text("Acerca la imagen del video (también puedes pellizcar sobre la vista previa y arrastrar con un dedo para moverla). Se ve en la vista previa y en el video exportado.",
-            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+    val flags = clipFlags(clip)
+    var advanced by remember(clip.id) { mutableStateOf(clip.zoom > 1.01f || clip.reframeX != 0f) }
+    Panel("Encuadre") {
         Text("Cuánto del cuadro se ve", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0f to "Llenar pantalla", 0.5f to "Medio", 1f to "Todo el cuadro").forEach { (v, l) ->
                 FilterChip(selected = kotlin.math.abs(clip.fitAmount - v) < 0.05f, onClick = { vm.setFit(v) }, label = { Text(l) })
             }
         }
-        Slider(clip.fitAmount, { vm.setFit(it) }, valueRange = 0f..1f)
         Text("Un video horizontal en pantalla vertical se recorta y solo se ve la parte central. «Todo el cuadro» muestra la imagen completa con barras arriba y abajo (ahí caben los textos); «Medio» es un punto intermedio. En videos que ya son verticales no cambia nada.",
             style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         OutlinedButton(onClick = { vm.setFitAll(clip.fitAmount) }) { Text("Aplicar a todos los clips") }
-        Text("Centrar a la persona (video horizontal)", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
-        Slider(clip.reframeX, { vm.setReframeSelected(it) }, valueRange = -1f..1f)
-        Text("Mueve hacia donde está la persona en el video original (derecha = +). Se ve en la vista previa y al exportar.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
-        OutlinedButton(onClick = { vm.setReframeAll(clip.reframeX) }) { Text("Aplicar a todos los clips") }
-        val ctx = androidx.compose.ui.platform.LocalContext.current
-        var info by androidx.compose.runtime.remember(clip.uri) { androidx.compose.runtime.mutableStateOf("") }
-        androidx.compose.runtime.LaunchedEffect(clip.uri) {
-            info = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching {
-                    val r = android.media.MediaMetadataRetriever()
-                    try {
-                        r.setDataSource(ctx, android.net.Uri.parse(clip.uri))
-                        fun m(k: Int) = r.extractMetadata(k) ?: "?"
-                        "Original: ${m(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)}×${m(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)}, giro ${m(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)}°, " +
-                            "${m(android.media.MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)} fps, ${m(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE)}"
-                    } finally { r.release() }
-                }.getOrDefault("")
-            }
+        if (clip.zoom > 1.01f || kotlin.math.abs(clip.panX) > 0.02f || kotlin.math.abs(clip.panY) > 0.02f) {
+            Text("Este clip tiene ${flags.filter { it.startsWith("zoom") || it.startsWith("imagen") }.joinToString(" y ")}. Si la imagen se ve corrida al exportar, restablécela.",
+                style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFC857))
+            OutlinedButton(onClick = { vm.setFrame(1f, 0f, 0f) }) { Text("Restablecer zoom y posición") }
         }
-        if (info.isNotEmpty()) Text("$info · persona ${"%.2f".format(clip.reframeX)} · ajuste ${"%.2f".format(clip.fitAmount)}", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
-        Text("Acercamiento ${(clip.zoom * 100).toInt()} %", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
-        Slider(clip.zoom, { vm.setFrame(it, clip.panX, clip.panY) }, valueRange = 1f..4f)
-        if (clip.zoom > 1f) {
-            Text("Posición horizontal", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
-            Slider(clip.panX, { vm.setFrame(clip.zoom, it, clip.panY) }, valueRange = -1f..1f)
-            Text("Posición vertical", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
-            Slider(clip.panY, { vm.setFrame(clip.zoom, clip.panX, it) }, valueRange = -1f..1f)
-            TextButton(onClick = { vm.setFrame(1f, 0f, 0f) }) { Text("Quitar zoom") }
+        TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Ocultar ajustes avanzados" else "Ajustes avanzados (zoom, posición, persona)") }
+        if (advanced) {
+            Text("Zoom: también puedes pellizcar sobre la vista previa y arrastrar con un dedo para moverla. Se ve en la vista previa y en el video exportado.",
+                style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+            Text("Centrar a la persona (video horizontal)", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+            Slider(clip.reframeX, { vm.setReframeSelected(it) }, valueRange = -1f..1f)
+            Text("Mueve hacia donde está la persona en el video original (derecha = +). Se ve en la vista previa y al exportar.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+            OutlinedButton(onClick = { vm.setReframeAll(clip.reframeX) }) { Text("Aplicar a todos los clips") }
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            var info by androidx.compose.runtime.remember(clip.uri) { androidx.compose.runtime.mutableStateOf("") }
+            androidx.compose.runtime.LaunchedEffect(clip.uri) {
+                info = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        val r = android.media.MediaMetadataRetriever()
+                        try {
+                            r.setDataSource(ctx, android.net.Uri.parse(clip.uri))
+                            fun m(k: Int) = r.extractMetadata(k) ?: "?"
+                            "Original: ${m(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)}×${m(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)}, giro ${m(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)}°, " +
+                                "${m(android.media.MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)} fps, ${m(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE)}"
+                        } finally { r.release() }
+                    }.getOrDefault("")
+                }
+            }
+            if (info.isNotEmpty()) Text("$info · persona ${"%.2f".format(clip.reframeX)} · ajuste ${"%.2f".format(clip.fitAmount)}", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+            Text("Acercamiento ${(clip.zoom * 100).toInt()} %", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+            Slider(clip.zoom, { vm.setFrame(it, clip.panX, clip.panY) }, valueRange = 1f..4f)
+            if (clip.zoom > 1f) {
+                Text("Posición horizontal", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+                Slider(clip.panX, { vm.setFrame(clip.zoom, it, clip.panY) }, valueRange = -1f..1f)
+                Text("Posición vertical", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+                Slider(clip.panY, { vm.setFrame(clip.zoom, clip.panX, it) }, valueRange = -1f..1f)
+            }
         }
     }
 }

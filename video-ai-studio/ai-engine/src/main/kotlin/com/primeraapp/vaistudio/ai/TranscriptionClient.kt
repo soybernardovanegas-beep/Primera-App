@@ -120,10 +120,10 @@ class TranscriptionClient(
             if (code == 401) throw TranscriptionException("Este código no es de administrador (define ADMIN_CODE en el servicio).")
             if (code !in 200..299) throw failure(code, text)
             val team = JSONObject(text).getJSONArray("team")
-            val labels = listOf("transcribe" to "subtítulos", "assistant" to "asistente/reels/música", "generate" to "generador")
+            val labels = listOf("transcribe" to "subtítulos", "assistant" to "asistente/reels/música", "generate" to "generador", "image" to "imágenes")
             return (0 until team.length()).joinToString("\n") { i ->
                 val p = team.getJSONObject(i); val k = p.getJSONObject("kinds")
-                p.optString("name", "?") + ": " + labels.joinToString(", ") { (key, l) -> k.optJSONObject(key)?.let { x -> "$l ${x.optInt("used")}" + (if (x.isNull("limit")) "" else "/${x.optInt("limit")}") } ?: "$l -" }
+                p.optString("name", "?") + ": " + labels.joinToString(", ") { (key, l) -> k.optJSONObject(key)?.let { x -> (if (Usage.isNearLimit(x.optInt("used"), if (x.isNull("limit")) null else x.optInt("limit"))) "⚠ " else "") + "$l ${x.optInt("used")}" + (if (x.isNull("limit")) "" else "/${x.optInt("limit")}") } ?: "$l -" }
             }
         } catch (e: TranscriptionException) { throw e
         } catch (e: java.io.IOException) { throw connectFailure(e)

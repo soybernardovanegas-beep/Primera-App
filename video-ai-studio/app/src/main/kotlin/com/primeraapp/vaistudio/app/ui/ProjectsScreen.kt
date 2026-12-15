@@ -51,6 +51,16 @@ fun ProjectsScreen(state: EditorState, vm: ProjectViewModel, onOpened: () -> Uni
         Text("Se guardan solos mientras editas. Guardamos la estructura de edición, no copias de tus videos.",
             style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         Button(onClick = { vm.newProject(); onOpened() }, shape = RoundedCornerShape(16.dp)) { Text("Nuevo proyecto") }
+        var query by remember { mutableStateOf("") }
+        var filter by remember { mutableStateOf(0) }   // 0 todos, 1 reels, 2 otros
+        androidx.compose.material3.OutlinedTextField(query, { query = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text("Buscar proyecto") })
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Todos", "Reels", "Otros").forEachIndexed { i, l -> androidx.compose.material3.FilterChip(selected = filter == i, onClick = { filter = i }, label = { Text(l) }) }
+        }
+        val shown = state.projects.filter { p ->
+            (query.isBlank() || p.name.contains(query.trim(), ignoreCase = true)) &&
+                (filter == 0 || (filter == 1) == p.name.startsWith("Reel "))
+        }
         val reelCount = state.projects.count { it.name.startsWith("Reel ") }
         if (reelCount > 0) androidx.compose.material3.OutlinedButton(onClick = { vm.exportAllReels() }, enabled = state.busy == null, shape = RoundedCornerShape(16.dp)) { Text("Exportar todos los reels ($reelCount)") }
         state.busy?.let { b -> Text(b.label, style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary) }
@@ -72,8 +82,10 @@ fun ProjectsScreen(state: EditorState, vm: ProjectViewModel, onOpened: () -> Uni
         }
         state.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (state.projects.isEmpty()) Text("Aún no tienes proyectos. Importa un video para crear el primero.", color = VaiColors.TextSecondary)
+        else if (shown.isEmpty()) Text("Ningún proyecto coincide con la búsqueda.", color = VaiColors.TextSecondary)
+        else Text("${shown.size} de ${state.projects.size} proyecto(s)", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(state.projects, key = { it.id }) { p ->
+            items(shown, key = { it.id }) { p ->
                 val current = p.id == state.projectId
                 Row(
                     Modifier.fillMaxWidth()
