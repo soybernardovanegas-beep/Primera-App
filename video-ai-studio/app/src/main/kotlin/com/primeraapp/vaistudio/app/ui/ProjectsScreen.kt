@@ -23,6 +23,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,12 +56,15 @@ fun ProjectsScreen(state: EditorState, vm: ProjectViewModel, onOpened: () -> Uni
         var query by remember { mutableStateOf("") }
         var filter by remember { mutableStateOf(0) }   // 0 todos, 1 reels, 2 otros
         androidx.compose.material3.OutlinedTextField(query, { query = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text("Buscar proyecto") })
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Todos", "Reels", "Otros").forEachIndexed { i, l -> androidx.compose.material3.FilterChip(selected = filter == i, onClick = { filter = i }, label = { Text(l) }) }
+        Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Todos", "Reels", "Otros", "Revisar", "Listos", "Descartados").forEachIndexed { i, l -> androidx.compose.material3.FilterChip(selected = filter == i, onClick = { filter = i }, label = { Text(l) }) }
         }
         val shown = state.projects.filter { p ->
-            (query.isBlank() || p.name.contains(query.trim(), ignoreCase = true)) &&
-                (filter == 0 || (filter == 1) == p.name.startsWith("Reel "))
+            (query.isBlank() || p.name.contains(query.trim(), ignoreCase = true)) && when (filter) {
+                1 -> p.name.startsWith("Reel "); 2 -> !p.name.startsWith("Reel ")
+                3 -> p.status == "review"; 4 -> p.status == "ready"; 5 -> p.status == "discarded"
+                else -> true
+            }
         }
         val reelCount = state.projects.count { it.name.startsWith("Reel ") }
         if (reelCount > 0) androidx.compose.material3.OutlinedButton(onClick = { vm.exportAllReels() }, enabled = state.busy == null, shape = RoundedCornerShape(16.dp)) { Text("Exportar todos los reels ($reelCount)") }
@@ -95,8 +100,17 @@ fun ProjectsScreen(state: EditorState, vm: ProjectViewModel, onOpened: () -> Uni
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(p.name + if (current) "  ·  abierto" else "", maxLines = 1)
-                        Text("${p.clipCount} clip(s) · ${p.durationMs.formatDuration()} · ${fmt.format(Date(p.updatedAt))}",
+                        Text("${statusLabel(p.status)}${p.clipCount} clip(s) · ${p.durationMs.formatDuration()} · ${fmt.format(Date(p.updatedAt))}",
                             style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+                    }
+                    var menu by remember(p.id) { mutableStateOf(false) }
+                    Box {
+                        TextButton(onClick = { menu = true }) { Text("Estado") }
+                        androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            listOf("" to "Sin marca", "review" to "Revisar", "ready" to "Listo para publicar", "discarded" to "Descartado").forEach { (k, l) ->
+                                androidx.compose.material3.DropdownMenuItem(text = { Text(l) }, onClick = { vm.setProjectStatus(p.id, k); menu = false })
+                            }
+                        }
                     }
                     IconButton(onClick = { renaming = p }) { Icon(Icons.Filled.Edit, "Renombrar") }
                     IconButton(onClick = { vm.duplicateProject(p.id) }) { Icon(Icons.Filled.ContentCopy, "Duplicar") }
@@ -126,3 +140,5 @@ fun ProjectsScreen(state: EditorState, vm: ProjectViewModel, onOpened: () -> Uni
         )
     }
 }
+
+private fun statusLabel(status: String) = when (status) { "review" -> "🔍 Revisar · "; "ready" -> "✅ Listo · "; "discarded" -> "✖ Descartado · "; else -> "" }

@@ -151,6 +151,9 @@ data class SubtitleStyle(
     val font: String = "podcast",
     /** Forma del fondo del subtítulo. */
     val shape: SubtitleShape = SubtitleShape.ROUNDED,
+    /** Resalta en color 1 o 2 palabras clave de cada subtítulo (ver [KeyWords]). */
+    val keywords: Boolean = false,
+    val keywordColor: Long = 0xFFFFD400,
 ) {
     /** El estilo que traía la app antes (amarillo sólido, a media pantalla, sobre la cara): se reemplaza solo al generar subtítulos. */
     val isLegacyDefault get() = sizePx == 60 && yFraction == 0.58f && textColor == 0xFF000000 && bgColor == 0xFFFFD400 && shape == SubtitleShape.RECT

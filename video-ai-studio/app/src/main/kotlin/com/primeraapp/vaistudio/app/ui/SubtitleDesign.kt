@@ -38,8 +38,16 @@ internal fun SubtitleSample(text: String, st: SubtitleStyle, widthDp: Float, mod
     val sizeSp = st.sizePx * widthDp / 1080f
     val bg = Color(st.bgColor.toInt())
     val shape = if (st.shape == SubtitleShape.ROUNDED) RoundedCornerShape((sizeSp * 0.32f).dp) else RoundedCornerShape(0.dp)
+    val keys = if (st.keywords) com.primeraapp.vaistudio.core.KeyWords.pick(text) else emptySet()
+    val annotated = androidx.compose.ui.text.buildAnnotatedString {
+        var idx = 0
+        Regex("\\S+|\\s+").findAll(text).forEach { m ->
+            if (m.value.isBlank()) append(m.value)
+            else { if (idx in keys) { pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(st.keywordColor.toInt()))); append(m.value); pop() } else append(m.value); idx++ }
+        }
+    }
     Text(
-        text, fontSize = sizeSp.sp, lineHeight = (sizeSp * 1.2f).sp, color = Color(st.textColor.toInt()),
+        annotated, fontSize = sizeSp.sp, lineHeight = (sizeSp * 1.2f).sp, color = Color(st.textColor.toInt()),
         fontFamily = subtitleFamily(st), textAlign = TextAlign.Center,
         style = TextStyle(shadow = if (st.shape == SubtitleShape.NONE) androidx.compose.ui.graphics.Shadow(Color.Black, Offset(2f, 2f), sizeSp / 2f) else null),
         modifier = modifier.then(if (st.shape == SubtitleShape.NONE) Modifier else Modifier.background(bg, shape)).padding(horizontal = (sizeSp * 0.3f).dp),
@@ -85,8 +93,11 @@ internal fun SubtitleDesignMenu(st: SubtitleStyle, onChange: (SubtitleStyle) -> 
         Slider(st.yFraction, { onChange(st.copy(yFraction = it)) }, valueRange = 0.06f..0.92f)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = st.highlight, onClick = { onChange(st.copy(highlight = !st.highlight)) }, label = { Text("Resaltar palabra (aproximado)") })
+            FilterChip(selected = st.keywords, onClick = { onChange(st.copy(keywords = !st.keywords)) }, label = { Text("Palabras clave en color") })
             OutlinedButton(onClick = { onChange(st.copy(font = "podcast", shape = SubtitleShape.ROUNDED, textColor = 0xFFFFFFFF, bgColor = 0xB3000000, sizePx = 56, yFraction = 0.80f)) }) { Text("Estilo podcast") }
         }
+        if (st.keywords) ColorDots("Color de las palabras clave", textColors, st.keywordColor) { onChange(st.copy(keywordColor = it)) }
+        Text("Palabras clave: la app marca solo 1 o 2 por subtítulo (cifras primero, luego las palabras más largas); no usa IA. Si una no te sirve, desactívalo.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         Text("Se ve en la vista previa y queda grabado al exportar. Redondeado y centrado por líneas se comprueban al exportar; en la vista previa el fondo redondeado cubre todo el bloque.",
             style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
     }

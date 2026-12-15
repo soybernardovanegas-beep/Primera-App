@@ -188,3 +188,21 @@ class FitJsonTest {
         assertEquals(0f, TimelineJson.fromJson(TimelineJson.toJson(Timeline(listOf(clip)))).clips.single().fitAmount, 0f)
     }
 }
+
+class ProjectStatusTest {
+    @org.junit.Rule @JvmField val tmp = org.junit.rules.TemporaryFolder()
+
+    @org.junit.Test fun statusSurvivesSaveAndKeepsDate() {
+        var now = 1000L
+        val s = ProjectStore(tmp.newFolder(), { now })
+        val id = s.create("Reel 1")
+        s.setStatus(id, "ready")
+        assertEquals("ready", s.list().single().status)
+        assertEquals(1000L, s.list().single().updatedAt)   // marcar no cambia la fecha
+        now = 5000L
+        s.save(id, "Reel 1", com.primeraapp.vaistudio.core.Timeline(), null)
+        assertEquals("ready", s.list().single().status)    // guardar no la borra
+        s.setStatus(id, "")
+        assertEquals("", s.list().single().status)
+    }
+}

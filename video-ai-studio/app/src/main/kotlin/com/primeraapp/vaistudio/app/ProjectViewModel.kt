@@ -263,6 +263,11 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Marca un proyecto ("review", "ready", "discarded" o "" para quitarla). */
+    fun setProjectStatus(id: String, status: String) {
+        viewModelScope.launch { withContext(Dispatchers.IO) { store.setStatus(id, status) }; refreshProjects() }
+    }
+
     fun renameProject(id: String, name: String) {
         if (name.isBlank()) return
         store.rename(id, name.trim())
@@ -456,7 +461,10 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             catch (e: AudioCleaner.Cancelled) { outcome = "cancelado"; _state.update { it.copy(message = "Cancelado.") } }
             catch (e: Throwable) { outcome = "ERROR: ${e.message ?: e.javaClass.simpleName}"; _state.update { it.copy(message = e.message ?: "Algo salió mal.") } }
             finally {
-                Diag.record(app, _state.value.busy?.label ?: "tarea", System.currentTimeMillis() - t0, outcome)
+                val label = _state.value.busy?.label ?: "tarea"
+                val elapsed = System.currentTimeMillis() - t0
+                Diag.record(app, label, elapsed, outcome)
+                if (elapsed > 10_000 && outcome != "cancelado") TaskService.notifyDone(app, outcome == "OK", _state.value.message?.takeIf { it.isNotBlank() } ?: _state.value.result?.label ?: label)   // solo avisa si la app no está a la vista
                 _state.update { it.copy(busy = null) }; exporter = null
             }
         }

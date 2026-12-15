@@ -73,6 +73,28 @@ class TaskService : Service() {
         private const val EXTRA_LABEL = "label"
         private const val EXTRA_PROGRESS = "progress"
 
+        /** Cierto mientras la app está a la vista (lo marca MainActivity). */
+        @Volatile var inForeground = false
+
+        /** Aviso de «tarea terminada» cuando la app no está a la vista. Sin permiso de notificaciones no pasa nada. */
+        fun notifyDone(ctx: Context, ok: Boolean, text: String) {
+            if (inForeground) return
+            try {
+                val nm = ctx.getSystemService(NotificationManager::class.java)
+                if (nm.getNotificationChannel(DONE_CHANNEL) == null)
+                    nm.createNotificationChannel(NotificationChannel(DONE_CHANNEL, "Tareas terminadas", NotificationManager.IMPORTANCE_DEFAULT))
+                val open = PendingIntent.getActivity(ctx, 1, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                val n = NotificationCompat.Builder(ctx, DONE_CHANNEL).setSmallIcon(R.drawable.ic_stat_task)
+                    .setContentTitle(if (ok) "Video AI Studio: listo" else "Video AI Studio: hubo un problema")
+                    .setContentText(text.take(120)).setStyle(NotificationCompat.BigTextStyle().bigText(text.take(300)))
+                    .setContentIntent(open).setAutoCancel(true).build()
+                nm.notify(DONE_ID, n)
+            } catch (_: Exception) { /* sin permiso de notificaciones: se omite */ }
+        }
+
+        private const val DONE_CHANNEL = "terminadas"
+        private const val DONE_ID = 4002
+
         /** Con una tarea activa arranca/actualiza el servicio; con null lo detiene. */
         fun sync(ctx: Context, busy: Busy?) {
             try {

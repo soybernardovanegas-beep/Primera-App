@@ -18,7 +18,10 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Al salir de la app (o cambiar a otra) se escribe ya lo pendiente, sin esperar al autoguardado. */
+    override fun onStart() { super.onStart(); TaskService.inForeground = true }
+
     override fun onStop() {
+        TaskService.inForeground = false
         vm.saveNow()
         super.onStop()
     }

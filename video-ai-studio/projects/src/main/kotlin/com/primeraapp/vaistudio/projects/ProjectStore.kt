@@ -11,6 +11,8 @@ data class ProjectMeta(
     val updatedAt: Long,
     val clipCount: Int,
     val durationMs: Long,
+    /** Marca de trabajo del proyecto: "" (sin marca), "review", "ready" o "discarded". */
+    val status: String = "",
 )
 
 data class LoadedProject(val meta: ProjectMeta, val timeline: Timeline, val presetKey: String?, val fromBackup: Boolean = false)
@@ -31,6 +33,7 @@ class ProjectStore(private val dir: File, private val clock: () -> Long = System
         val json = JSONObject()
             .put("id", id).put("name", name).put("updatedAt", clock()).put("presetKey", presetKey ?: JSONObject.NULL)
             .put("timeline", TimelineJson.toJson(timeline))
+        runCatching { JSONObject(file(id).readText()).optString("status", "") }.getOrDefault("").takeIf { it.isNotEmpty() }?.let { json.put("status", it) }   // guardar no borra la marca
         val tmp = File(dir, "$id.json.tmp")
         tmp.writeText(json.toString())
         // Copia de seguridad: la versión anterior se conserva (a lo sumo una vez por minuto) por si el archivo principal queda dañado.
@@ -58,6 +61,15 @@ class ProjectStore(private val dir: File, private val clock: () -> Long = System
         save(id, name, p.timeline, p.presetKey)
     }
 
+    /** Cambia la marca sin tocar la línea de tiempo ni la fecha de edición. */
+    fun setStatus(id: String, status: String) {
+        val f = file(id); if (!f.exists()) return
+        val o = JSONObject(f.readText())
+        if (status.isEmpty()) o.remove("status") else o.put("status", status)
+        val tmp = File(dir, "$id.json.tmp"); tmp.writeText(o.toString())
+        if (!tmp.renameTo(f)) { f.delete(); check(tmp.renameTo(f)) { "No pude guardar la marca" } }
+    }
+
     fun duplicate(id: String): String? {
         val p = load(id) ?: return null
         val newId = UUID.randomUUID().toString()
@@ -71,7 +83,7 @@ class ProjectStore(private val dir: File, private val clock: () -> Long = System
         val o = JSONObject(f.readText())
         val t = TimelineJson.fromJson(o.getJSONObject("timeline"))
         return LoadedProject(
-            ProjectMeta(o.getString("id"), o.getString("name"), o.getLong("updatedAt"), t.clips.size, t.totalMs),
+            ProjectMeta(o.getString("id"), o.getString("name"), o.getLong("updatedAt"), t.clips.size, t.totalMs, o.optString("status", "")),
             t,
             if (o.isNull("presetKey")) null else o.getString("presetKey"),
         )

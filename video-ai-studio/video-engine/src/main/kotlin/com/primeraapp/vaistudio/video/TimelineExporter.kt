@@ -397,6 +397,10 @@ internal class SubtitleBitmapOverlay(cues: List<SubtitleCue>, private val st: Su
             if (st.shape == com.primeraapp.vaistudio.core.SubtitleShape.NONE) setShadowLayer(px / 14f + 2f, px / 42f, px / 42f, Color.BLACK)
         }
         val sp = SpannableString(TimedText.wrap(cue.text, 26))
+        if (st.keywords) {
+            val ms = Regex("\\S+").findAll(sp.toString()).toList()
+            com.primeraapp.vaistudio.core.KeyWords.pick(cue.text).forEach { i -> ms.getOrNull(i)?.let { m -> sp.setSpan(ForegroundColorSpan(st.keywordColor.toInt()), m.range.first, m.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) } }
+        }
         if (word >= 0) Regex("\\S+").findAll(sp.toString()).toList().getOrNull(word)?.let { m ->
             sp.setSpan(ForegroundColorSpan(0xFFFFFFFF.toInt()), m.range.first, m.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             sp.setSpan(BackgroundColorSpan(st.highlightColor.toInt()), m.range.first, m.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
