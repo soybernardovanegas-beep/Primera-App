@@ -100,7 +100,7 @@ import com.primeraapp.vaistudio.design.VaiColors
 import com.primeraapp.vaistudio.video.ExportPreset
 
 @Composable
-fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
+fun EditorScreen(state: EditorState, vm: ProjectViewModel, scroll: androidx.compose.foundation.ScrollState = rememberScrollState()) {
     val context = LocalContext.current
     val pickVideo = rememberVideoPicker(vm)
     val control = remember { PlayerControl() }
@@ -138,7 +138,7 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel) {
         else micPermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         state.busy?.let { b ->
             Card(colors = CardDefaults.cardColors(containerColor = VaiColors.GraphiteHigh)) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -41,7 +41,7 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun ProjectsScreen(state: EditorState, vm: ProjectViewModel, onOpened: () -> Unit) {
+fun ProjectsScreen(state: EditorState, vm: ProjectViewModel, onOpened: () -> Unit, listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState()) {
     var renaming by remember { mutableStateOf<ProjectMeta?>(null) }
     var deleting by remember { mutableStateOf<ProjectMeta?>(null) }
     val fmt = remember { SimpleDateFormat("d MMM yyyy HH:mm", Locale("es")) }
@@ -72,7 +72,7 @@ fun ProjectsScreen(state: EditorState, vm: ProjectViewModel, onOpened: () -> Uni
         }
         state.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (state.projects.isEmpty()) Text("Aún no tienes proyectos. Importa un video para crear el primero.", color = VaiColors.TextSecondary)
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(state.projects, key = { it.id }) { p ->
                 val current = p.id == state.projectId
                 Row(

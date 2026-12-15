@@ -27,12 +27,12 @@ import com.primeraapp.vaistudio.core.UserTemplate
 import com.primeraapp.vaistudio.design.VaiColors
 
 @Composable
-fun TemplatesScreen(state: EditorState, vm: ProjectViewModel, onEditor: () -> Unit) {
+fun TemplatesScreen(state: EditorState, vm: ProjectViewModel, onEditor: () -> Unit, scroll: androidx.compose.foundation.ScrollState = rememberScrollState()) {
     var chosen by remember { mutableStateOf<Template?>(null) }
     var chosenUser by remember { mutableStateOf<UserTemplate?>(null) }
     var saving by remember { mutableStateOf(false) }
     val hasClips = state.timeline.clips.isNotEmpty()
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Plantillas", style = MaterialTheme.typography.headlineMedium)
         Text("Recetas que se aplican a TU video: ponen textos, estilo de subtítulos y formato. No traen videos, música ni textos de ejemplo: los escribes tú.",
             style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)

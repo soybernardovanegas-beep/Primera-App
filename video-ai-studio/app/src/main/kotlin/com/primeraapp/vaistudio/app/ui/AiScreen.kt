@@ -55,11 +55,11 @@ import com.primeraapp.vaistudio.core.formatDuration
 import com.primeraapp.vaistudio.design.VaiColors
 
 @Composable
-fun AiScreen(state: EditorState, vm: ProjectViewModel, onEditor: () -> Unit) {
+fun AiScreen(state: EditorState, vm: ProjectViewModel, onEditor: () -> Unit, scroll: androidx.compose.foundation.ScrollState = rememberScrollState()) {
     val hasClips = state.timeline.clips.isNotEmpty()
     val idle = state.busy == null
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
+        Modifier.fillMaxWidth().verticalScroll(scroll).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Herramientas IA", style = MaterialTheme.typography.headlineMedium)

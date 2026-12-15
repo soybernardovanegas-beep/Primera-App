@@ -118,3 +118,7 @@ No verificado en teléfono: el volumen real de la intro/salida y que la salida s
 ## v42 – encuadre: ver más del cuadro
 - Con un video HORIZONTAL: Editor → selecciona el clip → «Zoom a la imagen» → «Cuánto del cuadro se ve»: «Llenar pantalla» (como antes, ~1/3 del ancho), «Medio» (~la mitad) y «Todo el cuadro» (con barras arriba y abajo). Debe verse igual en la vista previa y en el video exportado. En videos verticales no cambia nada.
 - IA → Reels → «Encuadre de los reels»: por defecto «Medio». Crea un reel y revisa que la persona se vea más completa; el gancho y los subtítulos caen en las barras.
+
+## v43 — Se conserva el desplazamiento al cambiar de pestaña
+1. En Editor baja hasta el final, ve a IA, vuelve a Editor: debe quedar donde estabas (no arriba).
+2. Igual con IA, Plantillas y la lista de Proyectos.
