@@ -39,6 +39,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
+    testImplementation(libs.junit)
     implementation(project(":core"))
     implementation(project(":design-system"))
     implementation(project(":media-import"))

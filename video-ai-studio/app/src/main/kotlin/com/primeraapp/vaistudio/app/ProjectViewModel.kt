@@ -155,6 +155,15 @@ data class EditorState(
     val duplicateImports: List<TimelineClip> = emptyList(), // videos que ya estaban en el proyecto: esperan tu decisión
     val exportReview: List<com.primeraapp.vaistudio.core.ReviewIssue>? = null, // avisos antes de exportar
 ) {
+    /**
+     * Estado de un proyecto nuevo: se vacía todo lo del proyecto, pero se CONSERVAN los ajustes de la app (dirección y código del servicio,
+     * diccionario, música, plantillas, formato, etc.). Antes se perdían y había que escribir el código en cada proyecto nuevo.
+     */
+    fun forNewProject() = EditorState(
+        projects = projects, preset = preset, dpPerSecond = dpPerSecond, userTemplates = userTemplates,
+        transcribeUrl = transcribeUrl, transcribeToken = transcribeToken, glossary = glossary, music = music, verbatim = verbatim,
+    )
+
     /** Hay cambios que todavía no se escribieron en disco. */
     val unsaved get() = projectId != null && savedTimeline != timeline
     val timeline get() = history.present
@@ -235,7 +244,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun newProject() {
         if (_state.value.busy != null) return
-        _state.update { EditorState(projects = it.projects, preset = it.preset) }
+        _state.update { it.forNewProject() }
     }
 
     fun openProject(id: String) {

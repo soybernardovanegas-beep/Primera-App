@@ -107,3 +107,6 @@ No verificado en teléfono: el volumen real de la intro/salida y que la salida s
 - Horizontal: la imagen va en la esquina superior derecha; vertical: centrada, a media altura. Se quitan desde el mismo panel.
 - Labios: quita silencios en un video de varios minutos, exporta y mira al final del video: la voz debe seguir al movimiento de los labios (antes se desfasaba por cada corte).
 - Subtítulos: genera los subtítulos DESPUÉS de quitar silencios; al final del video deben coincidir con la voz. Si quedan 0,1–0,5 s corridos, usa IA → Subtítulos → «Antes/Después».
+
+## v40 – el código del servicio ya no se pierde
+- Configura el servicio (dirección y código) una vez. Crea un proyecto nuevo (Inicio → nuevo): IA → Subtítulos → «Servicio» debe seguir con los datos guardados y «Generar con IA» funcionar sin pedirlos otra vez. Lo mismo con tu música y el diccionario.
