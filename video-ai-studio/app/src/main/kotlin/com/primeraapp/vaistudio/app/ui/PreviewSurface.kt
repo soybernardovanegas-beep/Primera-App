@@ -58,8 +58,11 @@ class PreviewSurface(context: Context) : FrameLayout(context) {
         var reframe = 0f
         if (c != null && c.reframeX != 0f && !rotated && bw > cw + 1f) {
             val fx = if (c.flipH) -c.reframeX else c.reframeX
-            val tx = com.primeraapp.vaistudio.core.ReframeMath.shiftNdc(fx, va, cw / ch)       // en coordenadas -1..1 del video
-            reframe = tx * bw / 2f * zoom
+            reframe = if (c.fitAmount > 0f) {
+                com.primeraapp.vaistudio.core.FrameFit.shiftOut(fx, va, cw / ch, fitK) * cw / 2f   // igual que al exportar: sin bordes vacíos
+            } else {
+                com.primeraapp.vaistudio.core.ReframeMath.shiftNdc(fx, va, cw / ch) * bw / 2f * zoom
+            }
         }
         texture.translationX = -(c?.panX ?: 0f) * (zoom - 1f) * cw / 2f + reframe
         texture.translationY = -(c?.panY ?: 0f) * (zoom - 1f) * ch / 2f

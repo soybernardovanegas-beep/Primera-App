@@ -213,19 +213,21 @@ class TimelineExporter(private val context: Context) {
         video += ColorEffects.stabilize(c)
         video += ColorEffects.fx(c.fx, c.durationMs * 1000)
         video += ColorEffects.geometry(c)
-        val fitActive = c.fitAmount > 0f
-        if (c.reframeX != 0f && !fitActive) displayAspect(c)?.let { video += ColorEffects.reframe(c, it, p.width.toFloat() / p.height) }
-        video += Presentation.createForWidthAndHeight(p.width, p.height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
-        if (c.fitAmount > 0f) displayAspect(c)?.let { a ->
-            val src = if (c.rotation % 180 != 0) 1f / a else a
-            val dst = p.width.toFloat() / p.height
+        val dst = p.width.toFloat() / p.height
+        val aspect = displayAspect(c)
+        val src = aspect?.let { if (c.rotation % 180 != 0) 1f / it else it }
+        if (c.fitAmount > 0f && src != null && src > dst + 0.01f) {
+            // Ver más del cuadro: se recorta una ventana más ancha del video (centrada en la persona, sin salirse de los bordes) y se
+            // acomoda completa en la pantalla con barras arriba y abajo. Así no se depende de escalar después y el tamaño del cuadro no cambia.
             val k = com.primeraapp.vaistudio.core.FrameFit.scale(src, dst, c.fitAmount)
-            // el recentrado de la persona se mide con el nuevo tamaño y sin dejar bordes vacíos
-            val shift = if (c.reframeX != 0f && c.rotation % 180 == 0) {
-                val x = if (c.flipH) -c.reframeX else c.reframeX
-                com.primeraapp.vaistudio.core.FrameFit.shiftOut(x, src, dst, k)
-            } else 0f
-            video += ColorEffects.fit(k, shift)
+            val v = (dst / src / k).coerceIn(0.05f, 1f)            // fracción del ancho del video que se ve
+            val x = if (c.reframeX != 0f && c.rotation % 180 == 0) (if (c.flipH) -c.reframeX else c.reframeX) else 0f
+            val cx = x.coerceIn(-(1f - v), 1f - v)
+            if (v < 0.999f) video += androidx.media3.effect.Crop(cx - v, cx + v, -1f, 1f)
+            video += Presentation.createForWidthAndHeight(p.width, p.height, Presentation.LAYOUT_SCALE_TO_FIT)
+        } else {
+            if (c.reframeX != 0f && aspect != null) video += ColorEffects.reframe(c, aspect, dst)
+            video += Presentation.createForWidthAndHeight(p.width, p.height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
         }
         video += ColorEffects.frameZoom(c)
         return EditedMediaItem.Builder(mediaItem(c))

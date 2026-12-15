@@ -126,3 +126,6 @@ No verificado en teléfono: el volumen real de la intro/salida y que la salida s
 ## v44 — Encuadre de reels al exportar
 1. Exporta un reel de un video horizontal con encuadre "Medio": la persona debe verse centrada, sin barra negra a un lado (solo arriba/abajo).
 2. El texto del gancho debe verse completo y centrado, no cortado por la izquierda.
+
+## v45 — Encuadre al exportar (cambio de método)
+El "ver más del cuadro" ahora recorta una ventana más ancha del video y la acomoda con barras arriba y abajo (antes se encogía la imagen y el tamaño del cuadro cambiaba). Exporta un reel con "Medio": sin franja negra lateral, persona centrada.
