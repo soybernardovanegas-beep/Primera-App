@@ -22,6 +22,10 @@ public class MainActivity extends BridgeActivity {
 
     /** Si se abrió desde el widget, deja la marca para que la app abra el día de hoy. */
     private void handleOpenDay(Intent intent) {
+        if (intent != null && intent.getBooleanExtra("open_cierre", false)) {
+            getSharedPreferences(TodayWidgetProvider.PREFS, Context.MODE_PRIVATE).edit().putBoolean("launch_cierre", true).apply();
+            intent.removeExtra("open_cierre");
+        }
         if (intent != null && intent.getBooleanExtra("open_day", false)) {
             getSharedPreferences(TodayWidgetProvider.PREFS, Context.MODE_PRIVATE).edit().putBoolean("launch_day", true).apply();
             intent.removeExtra("open_day");

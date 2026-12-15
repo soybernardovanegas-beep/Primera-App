@@ -106,6 +106,11 @@ public class TodayWidgetProvider extends AppWidgetProvider {
         Intent tg = new Intent(ctx, TodayWidgetProvider.class);
         tg.setAction(ACTION_TOGGLE);
         PendingIntent tpl = PendingIntent.getBroadcast(ctx, 1, tg, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+        boolean showCierre = cierreDue(sp);
+        Intent oc = new Intent(ctx, MainActivity.class);
+        oc.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        oc.putExtra("open_cierre", true);
+        PendingIntent pic = PendingIntent.getActivity(ctx, 2, oc, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         for (int id : ids) {
             RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_today);
             v.setTextViewText(R.id.w_title, title);
@@ -119,8 +124,48 @@ public class TodayWidgetProvider extends AppWidgetProvider {
             v.setOnClickPendingIntent(R.id.w_title, pi);
             v.setOnClickPendingIntent(R.id.w_empty, pi);
             v.setOnClickPendingIntent(R.id.w_root, pi);
+            v.setViewVisibility(R.id.w_cierre, showCierre ? android.view.View.VISIBLE : android.view.View.GONE);
+            v.setOnClickPendingIntent(R.id.w_cierre, pic);
             mgr.updateAppWidget(id, v);
         }
         mgr.notifyAppWidgetViewDataChanged(ids, R.id.w_list);
+        scheduleNext(ctx, sp, ids);
+    }
+
+    /** ¿Toca mostrar "Revisar tu día"? Activo, ya pasó la hora (hasta las 03:00) y hoy aún no se respondió. */
+    static boolean cierreDue(SharedPreferences sp) {
+        if (!sp.getBoolean("cierre_on", false)) return false;
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        int now = c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE);
+        int[] hm = parseHour(sp.getString("cierre_hour", "22:00"));
+        String key = today();
+        if (now < 3 * 60) { // madrugada: sigue contando el día anterior
+            c.add(java.util.Calendar.DAY_OF_MONTH, -1);
+            key = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(c.getTime());
+            return !key.equals(sp.getString("cierre_done", ""));
+        }
+        return now >= hm[0] * 60 + hm[1] && !key.equals(sp.getString("cierre_done", ""));
+    }
+
+    static int[] parseHour(String h) {
+        try { String[] p = h.split(":"); return new int[]{Integer.parseInt(p[0]), Integer.parseInt(p[1])}; }
+        catch (Exception e) { return new int[]{22, 0}; }
+    }
+
+    /** Programa un refresco del widget a la hora del cierre (y a las 03:00 para ocultarlo). */
+    static void scheduleNext(Context ctx, SharedPreferences sp, int[] ids) {
+        try {
+            if (!sp.getBoolean("cierre_on", false) || ids.length == 0) return;
+            int[] hm = parseHour(sp.getString("cierre_hour", "22:00"));
+            java.util.Calendar t = java.util.Calendar.getInstance();
+            t.set(java.util.Calendar.HOUR_OF_DAY, hm[0]); t.set(java.util.Calendar.MINUTE, hm[1]); t.set(java.util.Calendar.SECOND, 0);
+            if (t.getTimeInMillis() <= System.currentTimeMillis() + 1000) t.add(java.util.Calendar.DAY_OF_MONTH, 1);
+            Intent up = new Intent(ctx, TodayWidgetProvider.class);
+            up.setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE);
+            up.putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids);
+            PendingIntent p = PendingIntent.getBroadcast(ctx, 3, up, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            android.app.AlarmManager am = (android.app.AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            am.setAndAllowWhileIdle(android.app.AlarmManager.RTC, t.getTimeInMillis(), p);
+        } catch (Exception e) { /* ignorar */ }
     }
 }

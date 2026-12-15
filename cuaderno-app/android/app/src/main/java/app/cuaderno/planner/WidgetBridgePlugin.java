@@ -17,6 +17,9 @@ public class WidgetBridgePlugin extends Plugin {
             .putString("title", call.getString("title", ""))
             .putString("items", call.getString("items", "[]"))
             .putString("day", call.getString("day", ""))
+            .putBoolean("cierre_on", Boolean.TRUE.equals(call.getBoolean("cierre_on", false)))
+            .putString("cierre_hour", call.getString("cierre_hour", "22:00"))
+            .putString("cierre_done", call.getString("cierre_done", ""))
             .apply();
         int n = TodayWidgetProvider.renderAll(ctx);
         JSObject r = new JSObject();
@@ -43,6 +46,9 @@ public class WidgetBridgePlugin extends Plugin {
         if (d) sp.edit().putBoolean("launch_day", false).apply();
         JSObject r = new JSObject();
         r.put("day", d);
+        boolean c = sp.getBoolean("launch_cierre", false);
+        if (c) sp.edit().putBoolean("launch_cierre", false).apply();
+        r.put("cierre", c);
         call.resolve(r);
     }
 }

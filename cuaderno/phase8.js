@@ -1,0 +1,105 @@
+'use strict';
+/* ===== Fase 8: cierre del día (10 pm) → tabla "Ciclo de éxito" en Google Sheets ===== */
+Object.assign(I18N.es, {
+  ciT: 'Revisar tu día', ciAsk: 'Cuéntame cómo te fue hoy', ciLl: 'Llamadas', ciPl: 'Presentaciones (planes)', ciSg: 'Personas en seguimiento', ciPr: 'Nuevos prospectos',
+  ciSave: 'Guardar y enviar', ciSkip: 'Ahora no', ciSaved: 'Cierre guardado', ciSent: 'Enviado a tu tabla ✓', ciPend: 'Guardado. Se enviará cuando haya conexión', ciNoConn: 'Guardado. Falta conectar tu hoja (Ajustes → Cierre del día)',
+  ciSet: 'Cierre del día', ciOn: 'Preguntarme cada noche', ciHour: 'Hora', ciConn: 'Conexión con Google Sheets', ciUrl: 'URL de la aplicación web', ciTok: 'Clave (token)', ciCols: 'Columnas de la hoja', ciSheet: 'Pestaña', ciTest: 'Probar conexión', ciOk: 'Conectado: fila', ciFail: 'No se pudo', ciHelp: 'Pasos: abre tu hoja → Extensiones → Apps Script → pega el script de la carpeta apps-script → Implementar → Aplicación web (ejecutar como yo, acceso: cualquiera) → copia la URL aquí.', ciSendNow: 'Reenviar', ciToday: 'Hoy'
+});
+Object.assign(I18N.en, {
+  ciT: 'Review your day', ciAsk: 'Tell me how your day went', ciLl: 'Calls', ciPl: 'Presentations (plans)', ciSg: 'People in follow-up', ciPr: 'New prospects',
+  ciSave: 'Save and send', ciSkip: 'Not now', ciSaved: 'Saved', ciSent: 'Sent to your sheet ✓', ciPend: 'Saved. Will send when online', ciNoConn: 'Saved. Connect your sheet (Settings → Day review)',
+  ciSet: 'Day review', ciOn: 'Ask me every night', ciHour: 'Time', ciConn: 'Google Sheets connection', ciUrl: 'Web app URL', ciTok: 'Key (token)', ciCols: 'Sheet columns', ciSheet: 'Tab', ciTest: 'Test connection', ciOk: 'Connected: row', ciFail: 'Failed', ciHelp: 'Steps: open your sheet → Extensions → Apps Script → paste the script from the apps-script folder → Deploy → Web app (run as me, access: anyone) → paste the URL here.', ciSendNow: 'Resend', ciToday: 'Today'
+});
+const CI = () => (db.cierre ||= {});
+const CS = () => { const s = db.settings.cierre || {}; return { on: s.on !== false, hour: s.hour || '22:00', url: s.url || '', token: s.token || '', sheet: s.sheet || 'números semanales', cols: { ll: 'B', pl: 'E', sg: 'F', pr: 'D', ...(s.cols || {}) } }; };
+const csSet = patch => { db.settings.cierre = { ...(db.settings.cierre || {}), ...patch }; flush(); };
+const cierreKey = () => { const n = new Date(); return n.getHours() < 3 ? ymd(addDays(n, -1)) : ymd(n); };
+const dayLabel = k => { const d = parse(k); const f = (o) => new Intl.DateTimeFormat('es-CO', o).format(d); return `${f({ weekday: 'long' })} ${d.getDate()} de ${f({ month: 'long' })}`.toLowerCase(); };
+
+/* ---- enviar a la hoja ---- */
+async function cierreCall(extra) {
+  const s = CS(); if (!s.url) throw new Error('sin URL'); const p = new URLSearchParams({ token: s.token, sheet: s.sheet, cols: JSON.stringify(s.cols), ...extra });
+  const r = await fetch(s.url + (s.url.includes('?') ? '&' : '?') + p.toString(), { redirect: 'follow' }); const j = await r.json(); if (!j.ok) throw new Error(j.error || 'error'); return j;
+}
+async function sendCierre(key) {
+  const c = CI()[key], s = CS(); if (!c || !s.url) return false;
+  try { await cierreCall({ date: key, label: dayLabel(key), ll: c.ll, pl: c.pl, sg: c.sg, pr: c.pr }); c.sent = 1; flush(); return true; } catch (e) { c.err = String(e.message || e); return false; }
+}
+async function retryCierre() { if (!CS().url) return; for (let i = 0; i < 7; i++) { const k = ymd(addDays(new Date(), -i)); if (CI()[k] && !CI()[k].sent) await sendCierre(k); } }
+setTimeout(retryCierre, 6000); document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(retryCierre, 1500); });
+
+/* ---- ventana del cierre ---- */
+function cierreOpen(key) {
+  key = key || cierreKey(); const c = CI()[key] || { ll: 0, pl: 0, sg: 0, pr: 0 }; const m = $('#modal'); m.hidden = false; $('#pop') && ($('#pop').hidden = true);
+  const row = (id, ic, lab, v) => `<div class="pit" style="display:flex;align-items:center;gap:8px"><span style="font-size:20px">${ic}</span><span class="ptx" style="flex:1">${esc(t(lab))}</span><button type="button" data-ci="-" data-f="${id}" class="fchip" style="width:38px">−</button><input type="number" min="0" id="ci_${id}" value="${v || 0}" inputmode="numeric" style="width:56px;text-align:center;font-size:20px"><button type="button" data-ci="+" data-f="${id}" class="fchip on" style="width:38px;background:#7a3bdb;color:#fff">+</button></div>`;
+  m.innerHTML = `<div class="mcard"><h3>🌙 ${esc(t('ciT'))}</h3><p style="margin:0 0 8px;color:var(--mute)">${esc(t('ciAsk'))} · ${esc(dayLabel(key))}</p><div class="plist">${row('ll', '📞', 'ciLl', c.ll)}${row('pl', '📊', 'ciPl', c.pl)}${row('sg', '🔁', 'ciSg', c.sg)}${row('pr', '🚀', 'ciPr', c.pr)}</div><div class="two" style="margin-top:12px"><button class="alt" data-a="skip">${esc(t('ciSkip'))}</button><button data-a="save">${esc(t('ciSave'))}</button></div></div>`;
+  m.onclick = async e => {
+    if (e.target === m || e.target.dataset.a === 'skip') { m.hidden = true; return; }
+    const b = e.target.closest('[data-ci]'); if (b) { const i = $('#ci_' + b.dataset.f); i.value = Math.max(0, (+i.value || 0) + (b.dataset.ci === '+' ? 1 : -1)); return; }
+    if (e.target.dataset.a === 'save') {
+      const g = id => Math.max(0, Math.round(+$('#ci_' + id).value || 0)); CI()[key] = { ll: g('ll'), pl: g('pl'), sg: g('sg'), pr: g('pr'), ts: Date.now(), sent: 0 }; flush(); m.hidden = true; window.pushWidget && pushWidget();
+      if (!CS().url) return toast(t('ciNoConn'), 5000); toast('…'); const ok = await sendCierre(key); toast(ok ? t('ciSent') : t('ciPend'), 4000);
+    }
+  };
+}
+window.cierreOpen = cierreOpen;
+window.cierreFromAlarm = tag => { const k = String(tag).split('|')[1] || cierreKey(); cierreOpen(k); };
+
+/* ---- aviso automático al abrir la app pasada la hora ---- */
+function cierrePrompt() {
+  const s = CS(); if (!s.on) return; const n = new Date(); const [h, mi] = s.hour.split(':').map(Number); const key = cierreKey(); const late = n.getHours() < 3;
+  if (!late && n.getHours() * 60 + n.getMinutes() < h * 60 + mi) return; if (CI()[key] || s.asked === key) return;
+  if ((typeof ed !== 'undefined' && ed) || !$('#modal').hidden || !$('#pg').hidden || !$('#lock').hidden) return; csSet({ asked: key }); cierreOpen(key);
+}
+setTimeout(cierrePrompt, 5200); setInterval(cierrePrompt, 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(cierrePrompt, 1200); });
+
+/* ---- notificación a la hora elegida ---- */
+{
+  const _al = alarmList;
+  alarmList = function (key) {
+    const out = _al(key); const s = CS(); if (!s.on || CI()[key]) return out;
+    out.push({ id: `cierre|${key}`, key, x: '🌙 ' + t('ciT'), tm: s.hour, al: 0 }); return out;
+  };
+  const _n = notify;
+  notify = function (title, body, tag) {
+    if (tag && String(tag).startsWith('cierre|')) { toast('🌙 ' + title, 5000); beep(); navigator.vibrate && navigator.vibrate([200, 100, 200]); if (!$('#lock').hidden) return; setTimeout(() => cierreFromAlarm(tag), 300);
+      if ('Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker) navigator.serviceWorker.getRegistration().then(r => r && r.showNotification(title, { body, tag, icon: 'icons/icon-192.png' })).catch(() => {}); return; }
+    return _n.apply(this, arguments);
+  };
+  const _md = markDoneByTag; markDoneByTag = function (tag) { if (String(tag).startsWith('cierre|')) return; return _md(tag); };
+}
+
+/* ---- ajustes ---- */
+{
+  const _rs = renderSettings;
+  renderSettings = function () {
+    _rs(); if (setView !== 'main') return; const s = CS();
+    const g = document.createElement('div'); g.className = 'grp';
+    g.innerHTML = `<div class="item">🌙 ${esc(t('ciSet'))}<div class="seg"><button data-p8="on" data-v="1" class="${s.on ? 'on' : ''}">${esc(t('yes'))}</button><button data-p8="on" data-v="0" class="${!s.on ? 'on' : ''}">${esc(t('no'))}</button></div></div>
+      <div class="item">${esc(t('ciHour'))}<input type="time" id="p8hour" value="${esc(s.hour)}" style="font-size:18px"></div>
+      <button class="item" id="p8conn">${esc(t('ciConn'))}<span class="v">${s.url ? '✓' : '—'}</span></button><button class="item" id="p8now">${esc(t('ciT'))} · ${esc(t('ciToday'))}</button>`;
+    $('#setBody').prepend(g);
+  };
+  $('#setBody').addEventListener('click', e => {
+    const p = e.target.closest('[data-p8]'); if (p) { csSet({ on: p.dataset.v === '1' }); renderSettings(); window.nativeSoonResched && nativeSoonResched(); return; }
+    if (e.target.closest('#p8now')) { $('#setBack').click(); cierreOpen(todayStr()); }
+    if (e.target.closest('#p8conn')) { $('#setBack').click(); cierreConfig(); }
+  });
+  $('#setBody').addEventListener('change', e => { if (e.target.id === 'p8hour') { csSet({ hour: e.target.value || '22:00' }); window.nativeSoonResched && nativeSoonResched(); } });
+}
+function cierreConfig() {
+  const s = CS(); const m = $('#modal'); m.hidden = false;
+  m.innerHTML = `<div class="mcard"><h3>${esc(t('ciConn'))}</h3><p style="font-size:13px;color:var(--mute);margin:0 0 8px">${esc(t('ciHelp'))}</p>
+    <label>${esc(t('ciUrl'))}</label><input id="cfUrl" value="${esc(s.url)}" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+    <label>${esc(t('ciTok'))}</label><input id="cfTok" type="password" value="${esc(s.token)}" autocomplete="off">
+    <label>${esc(t('ciSheet'))}</label><input id="cfSheet" value="${esc(s.sheet)}">
+    <label>${esc(t('ciCols'))}</label><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center"><small>${esc(t('ciLl'))}</small><small>${esc(t('ciPl'))}</small><small>${esc(t('ciSg'))}</small><small>${esc(t('ciPr'))}</small>${['ll', 'pl', 'sg', 'pr'].map(k => `<input id="cf_${k}" value="${esc(s.cols[k])}" maxlength="2" style="text-align:center;text-transform:uppercase">`).join('')}</div>
+    <div id="cfMsg" style="min-height:20px;margin-top:8px;font-size:14px"></div><div class="two"><button class="alt" data-a="test">${esc(t('ciTest'))}</button><button data-a="ok">${esc(t('save'))}</button></div></div>`;
+  const read = () => ({ url: $('#cfUrl').value.trim(), token: $('#cfTok').value.trim(), sheet: $('#cfSheet').value.trim() || 'números semanales', cols: Object.fromEntries(['ll', 'pl', 'sg', 'pr'].map(k => [k, ($('#cf_' + k).value || '').trim().toUpperCase()])) });
+  m.onclick = async e => {
+    if (e.target === m) { m.hidden = true; return; } const a = e.target.dataset.a; if (!a) return;
+    csSet(read()); if (a === 'ok') { m.hidden = true; retryCierre(); return; }
+    const out = $('#cfMsg'); out.textContent = '…'; try { const j = await cierreCall({ test: 1, label: dayLabel(todayStr()) }); out.textContent = `✓ ${t('ciOk')} ${j.row}`; out.style.color = '#2f9e44'; } catch (er) { out.textContent = `✗ ${t('ciFail')}: ${er.message}`; out.style.color = '#d33'; }
+  };
+}
+window.cierreConfig = cierreConfig;

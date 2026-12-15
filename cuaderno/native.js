@@ -1,7 +1,7 @@
 'use strict';
 /* ===== Puente nativo (Capacitor): notificaciones reales, compartir archivos, botón atrás, dictado.
    En la web normal NATIVE es false y este archivo no hace nada. ===== */
-window.APP_VERSION = '1.4.8';
+window.APP_VERSION = '1.5.0';
 const NATIVE = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
 if (NATIVE) {
   const P = Capacitor.Plugins; const LN = P.LocalNotifications;
@@ -17,6 +17,7 @@ if (NATIVE) {
   window.nativeSnooze = (tag, x, tm, minutes) => LN.schedule({ notifications: [{ id: idOf(tag + '#s' + Date.now()), title: x, body: tm || '', channelId: 'alarms', smallIcon: 'ic_stat_icon', actionTypeId: 'ALARM', extra: { tag }, schedule: { at: new Date(Date.now() + minutes * 60000), allowWhileIdle: true } }] }).catch(() => {});
   LN.addListener('localNotificationActionPerformed', ev => {
     const n = ev.notification || {}; const tag = n.extra && n.extra.tag; if (!tag) return;
+    if (String(tag).startsWith('cierre|')) { setTimeout(() => cierreFromAlarm(tag), 400); return; }
     if (ev.actionId === 'snooze') { nativeCancelRepeats(tag); nativeSnooze(tag, n.title, n.body, 10); }
     else { nativeCancelRepeats(tag); if (ev.actionId === 'done') markDoneByTag(tag); }
   });
@@ -35,7 +36,7 @@ if (NATIVE) {
     const doSet = () => {
       const k = todayStr();
       const title = '📒 ' + new Intl.DateTimeFormat(loc(), { weekday: 'long', day: 'numeric', month: 'short' }).format(new Date()).replace(/\./g, '');
-      return WB.setData({ title, items: JSON.stringify(widgetItems()), day: k }).then(r => { window.__wOk = r; return r; }).catch(e => { window.__wE = e && e.message || String(e); if (!window.__wErr) { window.__wErr = 1; toast('Widget: ' + window.__wE); } });
+      const cs = CS(); return WB.setData({ title, items: JSON.stringify(widgetItems()), day: k, cierre_on: cs.on, cierre_hour: cs.hour, cierre_done: CI()[k] ? k : '' }).then(r => { window.__wOk = r; return r; }).catch(e => { window.__wE = e && e.message || String(e); if (!window.__wErr) { window.__wErr = 1; toast('Widget: ' + window.__wE); } });
     };
     try {
       /* primero aplica lo que se marcó desde el widget con la app cerrada */
@@ -48,6 +49,7 @@ if (NATIVE) {
   function checkLaunch() {
     const WB = getWB(); if (!WB || !WB.getLaunch) return;
     WB.getLaunch().then(r => {
+      if (r && r.cierre) { setTimeout(() => { if (typeof cierreOpen === 'function') cierreOpen(todayStr()); }, 300); return; }
       if (!r || !r.day) return;
       const go = () => {
         if (!$('#lock').hidden || !$('#modal').hidden) { if (++launchTry < 40) setTimeout(go, 500); return; }
@@ -78,8 +80,9 @@ if (NATIVE) {
           const [h, m] = a.tm.split(':').map(Number); const ev = parse(key); ev.setHours(h, m, 0, 0); const fire = ev.getTime() - a.al * 60000;
           if (fire > now + 1000) {
             const body = `${a.tm}${a.al ? ' · ' + alLabel(a.al) : ''}`;
-            list.push({ id: idOf(a.id), title: a.x, body, channelId: 'alarms', schedule: { at: new Date(fire), allowWhileIdle: true }, smallIcon: 'ic_stat_icon', actionTypeId: 'ALARM', extra: { key, tag: a.id } });
-            if (db.settings.insist) [5, 10, 15].forEach((m, i) => list.push({ id: idOf(a.id + '#r' + (i + 1)), title: '⏰ ' + a.x, body, channelId: 'alarms', schedule: { at: new Date(fire + m * 60000), allowWhileIdle: true }, smallIcon: 'ic_stat_icon', actionTypeId: 'ALARM', extra: { key, tag: a.id } }));
+            const isCi = a.id.startsWith('cierre|');
+            list.push({ id: idOf(a.id), title: a.x, body, channelId: 'alarms', schedule: { at: new Date(fire), allowWhileIdle: true }, smallIcon: 'ic_stat_icon', actionTypeId: isCi ? undefined : 'ALARM', extra: { key, tag: a.id } });
+            if (db.settings.insist && !isCi) [5, 10, 15].forEach((m, i) => list.push({ id: idOf(a.id + '#r' + (i + 1)), title: '⏰ ' + a.x, body, channelId: 'alarms', schedule: { at: new Date(fire + m * 60000), allowWhileIdle: true }, smallIcon: 'ic_stat_icon', actionTypeId: 'ALARM', extra: { key, tag: a.id } }));
           }
         });
       }
@@ -97,6 +100,7 @@ if (NATIVE) {
   const _notify = notify;
   notify = function (title, body, tag) {
     if (tag === 'test') { LN.schedule({ notifications: [{ id: idOf('test' + Date.now()), title, body, channelId: 'alarms', smallIcon: 'ic_stat_icon', schedule: { at: new Date(Date.now() + 800) } }] }).catch(() => {}); }
+    if (tag && String(tag).startsWith('cierre|')) { toast('🌙 ' + title, 5000); beep(); return setTimeout(() => cierreFromAlarm(tag), 300); }
     if (tag && String(tag).includes('|')) { cancelRepeats(tag); return showAlarmCard(title, body, tag, true); }
     toast('🔔 ' + title + (body ? ' · ' + body : ''), 7000); beep(); navigator.vibrate && navigator.vibrate([200, 100, 200]);
   };
