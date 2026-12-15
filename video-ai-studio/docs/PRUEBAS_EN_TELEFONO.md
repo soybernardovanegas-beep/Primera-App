@@ -59,3 +59,7 @@ Requiere el servicio de transcripción configurado y canciones en IA → «Mi m�
 5. «Solo música de intro y salida» cambia únicamente la música (reemplaza las anteriores).
 6. Si algo no te gusta: Editor → «Historial» y vuelve al punto anterior.
 No verificado en teléfono: el volumen real de la intro/salida y que la salida se oiga con claridad bajo la voz (ajustable desde el panel «Música y voz en off»).
+
+## Quitar silencios sin comer el inicio (v28)
+1. Con un video donde ya quitaste silencios antes: Editor → «Historial» → vuelve a «Inicio» (o al punto anterior a «Quitar silencios») y repite IA → «Analizar silencios».
+2. Revisa los primeros segundos y el arranque de cada frase: no deben quedar recortados. Repetir la operación varias veces no debe seguir comiendo audio.

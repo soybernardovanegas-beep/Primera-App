@@ -703,7 +703,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         }
         for (c in t.clips) {
             val lv = SilenceAnalyzer.slice(levelsByUri[c.uri] ?: FloatArray(0), c.startMs, c.endMs)
-            val r = SilenceDetector.analyze(lv, SilenceAnalyzer.WINDOW_MS, params)
+            val r = SilenceDetector.analyze(lv, SilenceAnalyzer.WINDOW_MS, params, reference = levelsByUri[c.uri] ?: lv)   // umbral medido en TODO el archivo, no en el trozo
             if (!r.reliable) { unreliable++; continue }
             if (r.cuts.isEmpty()) continue
             keepBy[c.id] = r.keep.map { (c.startMs + it.first)..(c.startMs + it.last) }

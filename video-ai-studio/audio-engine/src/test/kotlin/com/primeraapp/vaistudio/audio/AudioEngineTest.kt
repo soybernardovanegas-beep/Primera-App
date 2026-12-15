@@ -203,4 +203,28 @@ class AudioEngineTest {
         val far = CueAligner.snap(listOf(CueAligner.Span(1000, 2000)), l, 20, maxShiftMs = 500)[0]
         assertEquals(CueAligner.Span(1000, 2000), far)    // el arranque real está a 2 s de distancia: no se mueve
     }
+
+    // Un clip ya cortado (2-3 s, casi todo voz) no debe analizarse "contra sí mismo": su 10 % más bajo es voz suave, no ruido de fondo.
+    private fun softAndLoudSpeech(): FloatArray {
+        val l = ArrayList<Float>()
+        fun add(db: Float, ms: Int) = repeat(ms / 20) { l += db }
+        repeat(20) { add(-70f, 1000); add(-22f, 1500); add(-45f, 1000); add(-24f, 1500) }   // pausas largas + voz fuerte + palabras suaves
+        return l.toFloatArray()
+    }
+
+    @Test fun cutSliceKeepsSoftSpeechWhenThresholdComesFromTheWholeRecording() {
+        val whole = softAndLoudSpeech()
+        val slice = whole.copyOfRange(50, 50 + 4000 / 20)          // 4 s: voz fuerte + palabra suave, sin pausa
+        val alone = SilenceDetector.analyze(slice, 20)               // como antes: el umbral sale del propio trozo
+        val ref = SilenceDetector.analyze(slice, 20, reference = whole)
+        assertTrue("sin referencia recortaba voz suave", alone.cuts.isNotEmpty())
+        assertTrue("con la grabación completa de referencia no se corta nada", ref.cuts.isEmpty())
+        assertEquals(listOf(0L..4000L), ref.keep)
+    }
+
+    @Test fun realPausesAreStillCutWithWholeRecordingAsReference() {
+        val whole = softAndLoudSpeech()
+        val r = SilenceDetector.analyze(whole.copyOfRange(0, 20 * 1000 / 20 + 3000 / 20), 20, reference = whole)   // incluye 1 s de pausa al inicio
+        assertTrue(r.cuts.isNotEmpty() && r.cuts.first().first == 0L)
+    }
 }

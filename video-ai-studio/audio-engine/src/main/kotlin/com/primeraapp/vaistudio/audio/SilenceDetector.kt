@@ -35,12 +35,16 @@ object SilenceDetector {
     const val MIN_DYNAMIC_RANGE_DB = 12f
     const val MIN_CUT_MS = 100L
 
-    fun analyze(windowDb: FloatArray, windowMs: Int, p: Params = Params()): Result {
+    /**
+     * [reference] = niveles de la grabación COMPLETA de la que sale [windowDb]. El piso de ruido y el nivel de voz se miden ahí:
+     * un clip ya cortado (unos segundos, casi todo voz) mide su propio 10 % más bajo como si fuera ruido y recortaría voz suave.
+     */
+    fun analyze(windowDb: FloatArray, windowMs: Int, p: Params = Params(), reference: FloatArray = windowDb): Result {
         val total = windowDb.size * windowMs.toLong()
         val all = listOf(0L..total)
         if (windowDb.size < 10) return Result(all, emptyList(), -90f, -90f, false)
 
-        val sorted = windowDb.sortedArray()
+        val sorted = (if (reference.size >= windowDb.size) reference else windowDb).sortedArray()
         val floor = sorted[(sorted.size * 0.10).toInt()]
         val speech = sorted[min(sorted.size - 1, (sorted.size * 0.90).toInt())]
         if (speech - floor < MIN_DYNAMIC_RANGE_DB) return Result(all, emptyList(), floor, speech, false)
