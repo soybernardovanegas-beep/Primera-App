@@ -196,7 +196,7 @@ export function normalizeMusic(raw, reelCount, tracks) {
 // ---------- Imágenes de apoyo: la IA propone QUÉ ilustrar y CUÁNDO (recibe solo el texto de los subtítulos) ----------
 export const MAX_VISUALS = 6;
 export const VISUALS_PROMPT = (cues, max, lang) => `Eres editor de reels en ${lang}. Abajo está la transcripción de un video, una línea por subtítulo con formato "índice [segundo de inicio] texto".
-Elige hasta ${max} momentos en los que una IMAGEN ILUSTRATIVA pequeña en pantalla ayude a entender lo que se dice (un objeto, una metáfora visual simple, un concepto concreto). Para cada uno da: index (índice del subtítulo) y prompt: descripción en INGLÉS, de 8 a 25 palabras, de UN solo objeto o escena sencilla.
+Elige hasta ${max} momentos en los que una IMAGEN ILUSTRATIVA pequeña en pantalla ayude a entender lo que se dice (un objeto, una metáfora visual simple, un concepto concreto). Para cada uno da: index (índice del subtítulo) y prompt: descripción en INGLÉS, de 30 a 70 palabras, de UNA escena completa y rica: el sujeto principal, 2 o 3 elementos de apoyo que cuenten la idea, el entorno o fondo con profundidad, la iluminación (por ejemplo luz cálida lateral, contraluz suave), la paleta de colores y el ángulo de cámara. Que se vea como una ilustración profesional de anuncio, no como un icono simple.
 Reglas estrictas: usa SOLO índices que existan; la imagen debe ilustrar lo que se dice, sin inventar cifras, promesas ni resultados; sin texto, letras ni números dentro de la imagen; sin marcas, logos ni personas reales o famosas; deja al menos 10 segundos entre una imagen y otra; la primera no antes del segundo 3. Si hay pocos momentos buenos, devuelve menos.
 Transcripción:
 ${cues.map((c, i) => `${i} [${Math.round(c.start / 1000)}] ${String(c.text).slice(0, 240)}`).join('\n')}`;
@@ -215,7 +215,7 @@ export function normalizeVisuals(raw, cues, max) {
     const i = Math.trunc(Number(v?.index));
     if (!Number.isFinite(i) || i < 0 || i >= cues.length) continue;
     const prompt = String(v?.prompt ?? '').replace(/\s+/g, ' ').trim();
-    if (prompt.length < 8 || prompt.length > 300) continue;
+    if (prompt.length < 8 || prompt.length > 800) continue;
     const startMs = cues[i].start;
     if (startMs < 2000) continue;
     if (out.some((o) => Math.abs(o.startMs - startMs) < 10000)) continue;

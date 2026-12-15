@@ -2,9 +2,9 @@
 import { callGemini } from './gemini.mjs';
 
 /** Se añade a TODA petición: sin texto, sin logos ni marcas, sin personas reales ni rostros reconocibles. */
-export const STYLE = 'Clean modern flat illustration, bold simple shapes, vibrant colors, centered subject, plain uncluttered background, square composition. No text, no letters, no numbers, no logos, no brands, no real or recognizable people, no watermarks.';
+export const STYLE = 'Polished high-end digital illustration with a rich 3D-rendered look, highly detailed, layered composition with foreground, midground and background, supporting props that tell the story, cinematic soft lighting with gentle rim light and subtle shadows, shallow depth of field, cohesive vibrant color palette, premium advertising quality, square composition. No text, no letters, no numbers, no logos, no brands, no real or recognizable people, no watermarks.';
 
-export const MAX_PROMPT = 400;
+export const MAX_PROMPT = 900;
 
 /** Saca la primera imagen de una respuesta de Gemini (acepta inlineData y inline_data). Devuelve { mime, data } o null. */
 export function extractImage(json) {

@@ -13,7 +13,7 @@ object VisualParser {
             val o = arr.optJSONObject(i) ?: continue
             val prompt = o.optString("prompt", "").trim().replace(Regex("\\s+"), " ")
             val s = o.optLong("startMs", -1); val e = o.optLong("endMs", -1)
-            if (prompt.length < 8 || prompt.length > 300 || s < 0 || s >= durationMs || e <= s) continue
+            if (prompt.length < 8 || prompt.length > 800 || s < 0 || s >= durationMs || e <= s) continue
             plans += VisualPlan(s, minOf(e, durationMs), prompt)
         }
         return Visuals.fit(plans, durationMs, max)

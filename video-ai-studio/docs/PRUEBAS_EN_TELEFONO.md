@@ -158,3 +158,6 @@ Ya existían: «Probar 10 s desde aquí» (Editor → Exportar) y «Exportar tod
 1. Editor: la vista previa y los botones de reproducción quedan fijos arriba; abajo se desplazan línea de tiempo, herramientas y una fila de pestañas (Clip · Encuadre · Imagen · Texto · Audio · Exportar). Solo se muestra una categoría a la vez.
 2. IA: pestañas Reels · Subtítulos · Audio · Creativo · Soporte (la «Ruta para crear reels» está en Reels).
 3. Comprueba: que el pellizco/arrastre sobre la vista previa sigue funcionando, que al cambiar de pestaña no pierdes la posición, y que en pantallas pequeñas la vista previa fija no estorba.
+
+## v52 — Imágenes con IA más completas
+El servidor ahora pide escenas ricas (sujeto, elementos de apoyo, fondo con profundidad, luz, paleta, ángulo) en estilo 3D pulido, y la app acepta descripciones de hasta 800 caracteres. Se activa al desplegarse el servidor (Render lo hace solo al subir el cambio). Genera 2 o 3 imágenes y compara con las de antes.

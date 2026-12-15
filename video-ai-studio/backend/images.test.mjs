@@ -38,3 +38,8 @@ test('normalizeVisuals: índices válidos, separación de 10 s, nada antes del s
   assert.equal(normalizeVisuals(raw, cues, 1).length, 1);
   assert.deepEqual(normalizeVisuals({}, cues, 3), []);
 });
+
+test('estilo de imagen: pide escena rica y mantiene las prohibiciones (sin texto, marcas ni personas reales)', () => {
+  assert.ok(/detailed/i.test(STYLE) && /depth/i.test(STYLE) && /lighting/i.test(STYLE));
+  assert.ok(/no text/i.test(STYLE) && /no logos/i.test(STYLE) && /no real or recognizable people/i.test(STYLE));
+});

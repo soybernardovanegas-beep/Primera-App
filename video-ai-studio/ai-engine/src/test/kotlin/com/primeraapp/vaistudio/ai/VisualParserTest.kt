@@ -14,6 +14,13 @@ class VisualParserTest {
             {"prompt":"a growing plant in a pot","startMs":30000,"endMs":34000}]}""")
         assertEquals(listOf(5000L, 30000L), VisualParser.parse(j, 60_000, 5).map { it.startMs })
     }
+    @Test fun acceptsRichLongDescriptions() {
+        val rich = "A detailed 3D-rendered workshop scene with a power drill fitted with a sheet metal cutting head slicing a clean curve through a zinc roof tile, " +
+            "copper shavings curling in the foreground, warm side lighting, a blurred workbench with tools behind, shallow depth of field, orange and teal palette, low camera angle."
+        val j = JSONObject("""{"visuals":[{"prompt":"$rich","startMs":5000,"endMs":8000}]}""")
+        assertTrue(rich.length in 250..800)
+        assertEquals(1, VisualParser.parse(j, 60_000, 5).size)
+    }
     @Test fun missingListIsEmpty() { assertTrue(VisualParser.parse(JSONObject("{}"), 60_000, 3).isEmpty()) }
     @Test fun decodeImageChecksData() {
         val bytes = ByteArray(300) { it.toByte() }
