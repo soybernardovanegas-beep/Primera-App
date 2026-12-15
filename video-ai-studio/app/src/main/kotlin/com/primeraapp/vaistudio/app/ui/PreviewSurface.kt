@@ -64,8 +64,9 @@ class PreviewSurface(context: Context) : FrameLayout(context) {
                 com.primeraapp.vaistudio.core.ReframeMath.shiftNdc(fx, va, cw / ch) * bw / 2f * zoom
             }
         }
-        texture.translationX = -(c?.panX ?: 0f) * (zoom - 1f) * cw / 2f + reframe
-        texture.translationY = -(c?.panY ?: 0f) * (zoom - 1f) * ch / 2f
+        val userZoom = c?.zoom ?: 1f   // igual que al exportar: el zoom del usuario se mide sobre la pantalla, sin contar el ajuste del cuadro
+        texture.translationX = -(c?.panX ?: 0f) * (userZoom - 1f) * cw / 2f + reframe
+        texture.translationY = -(c?.panY ?: 0f) * (userZoom - 1f) * ch / 2f
         val color = c?.color ?: ColorAdjust()
         if (color != appliedColor) {
             appliedColor = color

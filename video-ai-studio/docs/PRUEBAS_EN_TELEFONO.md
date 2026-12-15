@@ -135,3 +135,6 @@ Al crear reels, la app busca a la persona (caras; si no, movimiento) en cada vid
 
 ## v47 — Control manual de "Centrar a la persona" + datos del video original
 En Editor → Zoom/encuadre: slider "Centrar a la persona" (-1…1) y una línea con resolución, giro, fps y códec del original. Úsalo para centrar a mano y compara vista previa vs exportación.
+
+## v48 — La vista previa muestra lo mismo que la exportación (zoom + posición)
+La vista previa calculaba la posición del zoom contando también el ajuste del cuadro; la exportación no. Ahora coinciden. Si un clip tiene "Posición horizontal" movida (zoom > 100 %), la vista previa ya muestra el corrimiento igual que el video exportado. "Quitar zoom" lo deja centrado.
