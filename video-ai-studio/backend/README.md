@@ -58,3 +58,8 @@ Conserva muletillas (eh, mm, este, o sea) como subtítulos cortos para poder qui
 ## Gemini saturado (503) y reintentos
 Los errores 429/500/502/503/504 de Gemini casi siempre son pasajeros («modelo saturado»). El servicio reintenta solo (hasta 3 veces con espera creciente, respetando `Retry-After`) y, si el modelo principal sigue saturado, prueba un modelo de respaldo: `TRANSCRIBE_FALLBACK_MODEL` (por defecto `TEXT_MODEL`) para transcribir y `TEXT_FALLBACK_MODEL` (por defecto `GEMINI_MODEL`) para texto. Si todo sigue saturado responde **503** con un mensaje claro y no gasta el límite diario. La app, además, reintenta 2 veces por su cuenta cada parte de una transcripción larga.
 
+## Conexiones cortadas («Broken pipe»)
+- El servicio mantiene las conexiones abiertas 120 s (`keepAliveTimeout`), porque el proxy de Render reutiliza conexiones y con los 5 s por defecto de Node las cerraba justo cuando llegaba otra petición.
+- Al desplegar una versión nueva, Render apaga el servicio con SIGTERM: ahora termina las peticiones en curso (hasta 25 s) antes de salir, en lugar de cortar una subida de audio a la mitad.
+- La app envía `Connection: close` para no reutilizar conexiones viejas, y reintenta 2 veces si se corta.
+

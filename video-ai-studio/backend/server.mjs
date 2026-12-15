@@ -57,7 +57,7 @@ async function readJson(req) {
   try { return JSON.parse(b.toString('utf8')); } catch { throw Object.assign(new Error('JSON inválido'), { status: 400 }); }
 }
 
-http.createServer(async (req, res) => {
+const server = http.createServer(async (req, res) => {
   // CORS solo para los sitios que tú autorices (ALLOWED_ORIGINS="https://mi-editor.onrender.com,..."); sin la variable, ningún navegador puede llamar al servicio.
   const origin = req.headers.origin;
   if (origin && (process.env.ALLOWED_ORIGINS || '').split(',').map((x) => x.trim()).filter(Boolean).includes(origin)) {
@@ -131,4 +131,14 @@ http.createServer(async (req, res) => {
     console.error(e.message, e.detail ?? '');
     send(e.status || 500, { error: e.message });
   }
-}).listen(PORT, () => console.log(`transcribe-server en :${PORT}`));
+});
+// Render (y los proxies en general) reutilizan conexiones: con el tiempo por defecto de Node (5 s) cerraban una conexión justo cuando llegaba otra petición ("Broken pipe", "reset").
+server.keepAliveTimeout = 120_000;
+server.headersTimeout = 125_000;
+server.listen(PORT, () => console.log(`transcribe-server en :${PORT}`));
+// Al desplegar una versión nueva Render apaga el servicio con SIGTERM: se termina lo que está en curso (hasta 25 s) en vez de cortar a media subida.
+process.on('SIGTERM', () => {
+  console.log('SIGTERM: termino las peticiones en curso y salgo');
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 25_000).unref();
+});

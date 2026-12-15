@@ -31,7 +31,7 @@ class TranscriptionClient(
             conn.connectTimeout = 15_000
             conn.readTimeout = 180_000
             conn.setRequestProperty("content-type", mime)
-            conn.setRequestProperty("x-app-token", token)
+            conn.setRequestProperty("x-app-token", token); conn.setRequestProperty("Connection", "close")   // sin reutilizar conexiones viejas (daban "Broken pipe")
             conn.setFixedLengthStreamingMode(audio.length())
             audio.inputStream().use { i -> conn.outputStream.use { o -> i.copyTo(o) } }
 
@@ -81,7 +81,7 @@ class TranscriptionClient(
         val conn = URL("$base/admin/usage").openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 15_000; conn.readTimeout = 20_000
-            conn.setRequestProperty("x-app-token", token)
+            conn.setRequestProperty("x-app-token", token); conn.setRequestProperty("Connection", "close")   // sin reutilizar conexiones viejas (daban "Broken pipe")
             val code = conn.responseCode
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText().orEmpty()
             if (code == 401) throw TranscriptionException("Este código no es de administrador (define ADMIN_CODE en el servicio).")
@@ -104,7 +104,7 @@ class TranscriptionClient(
         val conn = URL("$base/usage").openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 15_000; conn.readTimeout = 20_000
-            conn.setRequestProperty("x-app-token", token)
+            conn.setRequestProperty("x-app-token", token); conn.setRequestProperty("Connection", "close")   // sin reutilizar conexiones viejas (daban "Broken pipe")
             val code = conn.responseCode
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText().orEmpty()
             if (code !in 200..299) throw failure(code, text)
@@ -122,7 +122,7 @@ class TranscriptionClient(
         try {
             conn.requestMethod = "POST"; conn.doOutput = true
             conn.connectTimeout = 15_000; conn.readTimeout = 90_000
-            conn.setRequestProperty("content-type", "application/json"); conn.setRequestProperty("x-app-token", token)
+            conn.setRequestProperty("content-type", "application/json"); conn.setRequestProperty("x-app-token", token); conn.setRequestProperty("Connection", "close")   // sin reutilizar conexiones viejas (daban "Broken pipe")
             conn.setFixedLengthStreamingMode(bytes.size)
             conn.outputStream.use { it.write(bytes) }
             val code = conn.responseCode
