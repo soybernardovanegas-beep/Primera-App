@@ -333,3 +333,16 @@ class VisualsTest {
         assertTrue(TimelineOps.reel(t, 0, 10_000).images.isEmpty())
     }
 }
+
+class MusicFadeTest {
+    @Test fun introIsQuieterAndFadesLongerThanBefore() {
+        val m = MusicTrack(name = "c", fileName = "c.mp3", durationMs = 120_000, loudDb = -8f)   // canción fuerte
+        val t = Timeline(listOf(TimelineClip(assetId = "a", uri = "u", name = "n", sourceDurationMs = 300_000)))
+        val r = PodcastMusic.apply(t, m to "file:///i.mp3", m to "file:///o.mp3")
+        val intro = r.tracks.first { it.name.startsWith(PodcastMusic.INTRO_PREFIX) }
+        val outro = r.tracks.first { it.name.startsWith(PodcastMusic.OUTRO_PREFIX) }
+        assertTrue(intro.volume <= 0.32f); assertTrue(outro.volume <= 0.4f)
+        assertTrue(intro.fadeOutMs >= 4_000 && intro.fadeInMs >= 2_000); assertTrue(outro.fadeOutMs >= 8_000)
+        assertEquals(3000L, AudioTrack(kind = TrackKind.MUSIC, uri = "u", name = "n", durationMs = 1000).fadeOutMs)   // las pistas normales también se apagan en 3 s
+    }
+}

@@ -104,6 +104,8 @@ data class AudioTrack(
     val volume: Float = 1f,
     val trimStartMs: Long = 0,   // desde dónde de la canción empieza a sonar (salta intros); durationMs ya es lo que queda desde ahí
     val duck: Boolean = true,    // música: bajar cuando hay voz (si el video lo pide con duckMusic). false = suena siempre a su volumen (p. ej. la intro de un podcast)
+    val fadeInMs: Long = 1500,   // entrada progresiva del volumen (solo música)
+    val fadeOutMs: Long = 3000,  // salida progresiva: la música se va apagando poco a poco
 )
 
 /** Texto en pantalla. Colores ARGB. [yFraction] = posición vertical (0 arriba, 1 abajo). */

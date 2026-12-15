@@ -154,6 +154,8 @@ data class EditorState(
     val saveError: String? = null,
     val duplicateImports: List<TimelineClip> = emptyList(), // videos que ya estaban en el proyecto: esperan tu decisión
     val exportReview: List<com.primeraapp.vaistudio.core.ReviewIssue>? = null, // avisos antes de exportar
+    val reelMarkMs: Long? = null,                     // reels manuales: inicio marcado
+    val reelRanges: List<LongRange> = emptyList(),    // reels manuales: tramos elegidos por la persona
 ) {
     /**
      * Estado de un proyecto nuevo: se vacía todo lo del proyecto, pero se CONSERVAN los ajustes de la app (dirección y código del servicio,
@@ -1439,6 +1441,46 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             val windows = picks.map { p -> p.startMs..(p.endMs - 1) }
             val (music, why, note) = pickMusic(musicMode, t, windows, picks.map { p -> p.title }, picks.map { p -> p.reason })
             _state.update { it.copy(autoPlan = AutoPlan.Reels(t, windows, reelSec, picks.map { p -> p.title }, picks.map { p -> p.reason }, music, why, note, hook)) }
+        }
+    }
+
+    // ---------- reels de tramos que elige la persona ----------
+    fun markReelStart() { _state.update { it.copy(reelMarkMs = it.playheadMs) }; showMessage("Inicio marcado en ${_state.value.playheadMs.formatDuration()}. Mueve el cabezal al final del tramo y toca «Agregar tramo».") }
+
+    fun addReelRange() {
+        val s = _state.value
+        val a = s.reelMarkMs ?: run { showMessage("Primero toca «Marcar inicio» con el cabezal donde empieza el tramo."); return }
+        val b = s.playheadMs
+        val total = s.timeline.totalMs
+        val r = minOf(a, b)..(maxOf(a, b) - 1)
+        val len = r.last + 1 - r.first
+        when {
+            len < 3_000 -> showMessage("El tramo es muy corto (mínimo 3 s). Mueve el cabezal más lejos del inicio.")
+            len > 180_000 -> showMessage("El tramo dura más de 3 minutos; para un reel elige uno más corto.")
+            r.last + 1 > total -> showMessage("El tramo se sale del video.")
+            s.reelRanges.any { it == r } -> showMessage("Ese tramo ya está en la lista.")
+            else -> _state.update { it.copy(reelRanges = (it.reelRanges + listOf(r)).sortedBy { x -> x.first }, reelMarkMs = null) }
+        }
+    }
+
+    fun removeReelRange(index: Int) = _state.update { it.copy(reelRanges = it.reelRanges.filterIndexed { i, _ -> i != index }) }
+    fun clearReelRanges() = _state.update { it.copy(reelRanges = emptyList(), reelMarkMs = null) }
+
+    /** Arma la propuesta de reels con los tramos elegidos (se ve y se confirma antes de crear los proyectos). */
+    fun planManualReels(musicMode: String, hook: Boolean) {
+        if (!requireClips()) return
+        val s = _state.value
+        if (s.reelRanges.isEmpty()) { showMessage("Elige al menos un tramo: marca el inicio, mueve el cabezal al final y toca «Agregar tramo»."); return }
+        val t = s.timeline
+        val windows = s.reelRanges.filter { it.last + 1 <= t.totalMs }
+        if (windows.isEmpty()) { showMessage("Los tramos ya no caben en el video (cambiaste su duración). Bórralos y elígelos de nuevo."); return }
+        runTask {
+            _state.update { it.copy(busy = Busy("Preparando los reels…"), autoPlan = null) }
+            // título = primeras palabras que se dicen en el tramo (si hay subtítulos); si no, sin título
+            val titles = windows.map { r -> t.subtitles.firstOrNull { c -> c.endMs > r.first && c.startMs <= r.last }?.text?.trim()?.take(60).orEmpty() }
+            val (music, why, note) = pickMusic(musicMode, t, windows, titles, windows.map { "" })
+            val avg = (windows.sumOf { it.last + 1 - it.first } / windows.size / 1000).toInt()
+            _state.update { it.copy(autoPlan = AutoPlan.Reels(t, windows, avg, titles, emptyList(), music, why, note, hook)) }
         }
     }
 

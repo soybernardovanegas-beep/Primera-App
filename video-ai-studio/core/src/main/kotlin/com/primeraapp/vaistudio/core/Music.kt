@@ -132,8 +132,8 @@ object PodcastMusic {
     const val MIN_TOTAL_MS = 45_000L   // más corto que esto, intro y salida se pisarían
     const val INTRO_PREFIX = "Intro · "
     const val OUTRO_PREFIX = "Salida · "
-    const val INTRO_VOLUME = 0.35f
-    const val OUTRO_VOLUME = 0.4f
+    const val INTRO_VOLUME = 0.22f   // antes 0,35: la entrada sonaba demasiado fuerte
+    const val OUTRO_VOLUME = 0.28f
 
     /** Desde dónde sonar: salta la intro de la canción solo si queda canción suficiente para [lenMs]. */
     fun trimFor(m: MusicTrack, lenMs: Long): Long = if (m.hookMs > 0 && m.durationMs - m.hookMs >= lenMs) m.hookMs else 0L
@@ -151,13 +151,15 @@ object PodcastMusic {
             val trim = trimFor(m, INTRO_MS)
             val len = minOf(INTRO_MS, m.durationMs - trim)
             if (len > 1_000) added += AudioTrack(kind = TrackKind.MUSIC, uri = uri, name = INTRO_PREFIX + m.name, durationMs = len,
-                startMs = 0, volume = MusicFeatures.volumeFor(m, INTRO_VOLUME), trimStartMs = trim, duck = false)
+                startMs = 0, volume = MusicFeatures.volumeFor(m, INTRO_VOLUME).coerceAtMost(0.32f), trimStartMs = trim, duck = false,
+                fadeInMs = 2500, fadeOutMs = 4500)   // entra poco a poco y se apaga durante la segunda mitad
         }
         outro?.let { (m, uri) ->
             val trim = trimFor(m, OUTRO_MS)
             val len = minOf(OUTRO_MS, m.durationMs - trim)
             if (len > 1_000) added += AudioTrack(kind = TrackKind.MUSIC, uri = uri, name = OUTRO_PREFIX + m.name, durationMs = len,
-                startMs = total - len, volume = MusicFeatures.volumeFor(m, OUTRO_VOLUME), trimStartMs = trim, duck = true)
+                startMs = total - len, volume = MusicFeatures.volumeFor(m, OUTRO_VOLUME).coerceAtMost(0.4f), trimStartMs = trim, duck = true,
+                fadeInMs = 3000, fadeOutMs = 8000)
         }
         return t.copy(tracks = kept + added, duckMusic = true)
     }

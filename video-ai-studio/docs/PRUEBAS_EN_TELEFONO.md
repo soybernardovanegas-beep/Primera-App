@@ -110,3 +110,7 @@ No verificado en teléfono: el volumen real de la intro/salida y que la salida s
 
 ## v40 – el código del servicio ya no se pierde
 - Configura el servicio (dirección y código) una vez. Crea un proyecto nuevo (Inicio → nuevo): IA → Subtítulos → «Servicio» debe seguir con los datos guardados y «Generar con IA» funcionar sin pedirlos otra vez. Lo mismo con tu música y el diccionario.
+
+## v41 – música más suave y reels de tramos elegidos
+- Podcast con música de intro/salida: la entrada debe sonar más baja, subir poco a poco (≈2,5 s) y apagarse progresivamente (intro ≈4,5 s, salida ≈8 s). La música de reels también se apaga en ≈3 s.
+- IA → Edición automática → «Reels de tramos que yo elijo»: en Editor mueve el cabezal, vuelve a IA, «Marcar inicio»; mueve el cabezal al final, «Agregar tramo». Con 1 o más tramos: «Crear reels de estos tramos» → ves la propuesta → «Crear proyectos». Usa la música y el gancho elegidos arriba.

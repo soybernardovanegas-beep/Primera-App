@@ -168,3 +168,14 @@ class ImagesJsonTest {
         assertTrue(TimelineJson.fromJson(TimelineJson.toJson(Timeline(listOf(clip)))).images.isEmpty())
     }
 }
+
+class TrackFadeJsonTest {
+    @Test fun fadesSurviveSaveAndOldTracksGetTheNewDefaults() {
+        val clip = TimelineClip(assetId = "a", uri = "content://v", name = "p.mp4", sourceDurationMs = 10_000)
+        val t = TimelineOps.addTrack(Timeline(listOf(clip)), AudioTrack(kind = TrackKind.MUSIC, uri = "file:///m.mp3", name = "m", durationMs = 5_000, fadeInMs = 2500, fadeOutMs = 4500))
+        val back = TimelineJson.fromJson(TimelineJson.toJson(t)).tracks.single()
+        assertEquals(2500L, back.fadeInMs); assertEquals(4500L, back.fadeOutMs)
+        val json = TimelineJson.toJson(t); json.getJSONArray("tracks").getJSONObject(0).remove("fadeInMs"); json.getJSONArray("tracks").getJSONObject(0).remove("fadeOutMs")
+        assertEquals(3000L, TimelineJson.fromJson(json).tracks.single().fadeOutMs)
+    }
+}

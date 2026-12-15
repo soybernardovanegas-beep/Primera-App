@@ -109,8 +109,8 @@ class TimelineExporter(private val context: Context) {
             val len = minOf(t.durationMs, room)
             val clip = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(t.trimStartMs).setEndPositionMs(t.trimStartMs + len).build()
             val mi = MediaItem.Builder().setUri(t.uri.toUri()).setClippingConfiguration(clip).build()
-            // la música entra y sale suave (0,8 s / 1,5 s) para no cortarse de golpe
-            val fade = if (t.kind == com.primeraapp.vaistudio.core.TrackKind.MUSIC) FadeAudioProcessor(com.primeraapp.vaistudio.core.ClipFx(fadeInMs = 800, fadeOutMs = 1500), len * 1000) else null
+            // la música entra y se apaga de forma progresiva (tiempos de cada pista) con curva suave
+            val fade = if (t.kind == com.primeraapp.vaistudio.core.TrackKind.MUSIC) FadeAudioProcessor(com.primeraapp.vaistudio.core.ClipFx(fadeInMs = t.fadeInMs, fadeOutMs = t.fadeOutMs), len * 1000, smooth = true) else null
             val item = EditedMediaItem.Builder(mi).setRemoveVideo(true)
                 .setEffects(Effects(listOfNotNull(gain(t.volume), fade, if (duck != null && t.duck && t.kind == com.primeraapp.vaistudio.core.TrackKind.MUSIC) DuckAudioProcessor(duck, t.startMs) else null), emptyList())).build()
             val sb = EditedMediaItemSequence.Builder()

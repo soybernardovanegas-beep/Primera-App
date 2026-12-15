@@ -571,6 +571,21 @@ private fun AutoPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean
         Button(onClick = { vm.analyzeReelsAi(reelCount, reelSec, musicMode, hook) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Crear reels con IA") }
         Text("La IA lee el texto de los subtítulos (si faltan, los genera ella primero) y elige tramos con gancho e idea completa. Solo se envía el texto a tu servicio, no el video ni el audio.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         OutlinedButton(onClick = { vm.analyzeReels(reelCount, reelSec, musicMode) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Crear reels sin IA (movimiento y volumen)") }
+        Text("Reels de tramos que yo elijo", style = MaterialTheme.typography.titleSmall)
+        Text("Tú decides qué partes del video: en «Editor» mueve el cabezal al inicio, vuelve aquí y toca «Marcar inicio»; luego mueve el cabezal al final y toca «Agregar tramo». Se usan la música y el gancho de arriba.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        Text("Cabezal en ${state.playheadMs.formatDuration()}" + (state.reelMarkMs?.let { " · inicio marcado en ${it.formatDuration()}" } ?: ""), style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { vm.markReelStart() }, enabled = enabled) { Text("Marcar inicio") }
+            OutlinedButton(onClick = { vm.addReelRange() }, enabled = enabled && state.reelMarkMs != null) { Text("Agregar tramo") }
+            if (state.reelRanges.isNotEmpty()) TextButton(onClick = { vm.clearReelRanges() }) { Text("Borrar tramos") }
+        }
+        state.reelRanges.forEachIndexed { i, r ->
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${i + 1}) ${r.first.formatDuration()}–${(r.last + 1).formatDuration()} (${((r.last + 1 - r.first) / 1000)} s)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = { vm.removeReelRange(i) }) { Text("Quitar") }
+            }
+        }
+        if (state.reelRanges.isNotEmpty()) Button(onClick = { vm.planManualReels(musicMode, hook) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Crear reels de estos ${state.reelRanges.size} tramos") }
         Button(onClick = { vm.analyzeAutoColor() }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Mejorar color automáticamente") }
         if (plan != null) {
             val bring = remember { BringIntoViewRequester() }

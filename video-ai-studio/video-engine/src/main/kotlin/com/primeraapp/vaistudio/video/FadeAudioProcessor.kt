@@ -9,7 +9,7 @@ import com.primeraapp.vaistudio.core.FxMath
 
 /** Entrada y salida suaves del volumen de un clip (PCM 16 bits). Usa la misma curva que el fundido de imagen. */
 @UnstableApi
-class FadeAudioProcessor(private val fx: ClipFx, private val durUs: Long) : BaseAudioProcessor() {
+class FadeAudioProcessor(private val fx: ClipFx, private val durUs: Long, private val smooth: Boolean = false) : BaseAudioProcessor() {
     private var frames = 0L
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -24,7 +24,7 @@ class FadeAudioProcessor(private val fx: ClipFx, private val durUs: Long) : Base
         val ch = inputAudioFormat.channelCount
         val rate = inputAudioFormat.sampleRate
         while (inputBuffer.remaining() >= 2 * ch) {
-            val g = FxMath.brightness(frames * 1_000_000L / rate, durUs, fx)
+            val g = FxMath.brightness(frames * 1_000_000L / rate, durUs, fx).let { if (smooth) it * it * (3f - 2f * it) else it }   // curva suave: sin escalón al empezar ni al terminar el fundido
             repeat(ch) { out.putShort((inputBuffer.short * g).toInt().coerceIn(-32768, 32767).toShort()) }
             frames++
         }

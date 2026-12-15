@@ -18,3 +18,10 @@ class EditorStateTest {
         assertTrue(n.timeline.clips.isEmpty()); assertNull(n.projectId); assertEquals("", n.projectName); assertNull(n.message); assertEquals(0L, n.playheadMs)
     }
 }
+
+class ManualReelStateTest {
+    @Test fun newProjectClearsChosenReelRanges() {
+        val s = EditorState(reelMarkMs = 1000, reelRanges = listOf(0L..9_999L)).forNewProject()
+        assertNull(s.reelMarkMs); assertTrue(s.reelRanges.isEmpty())
+    }
+}
