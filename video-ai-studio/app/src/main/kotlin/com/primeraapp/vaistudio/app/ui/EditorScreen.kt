@@ -205,10 +205,11 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel, scroll: androidx.comp
                         val bmp = remember(im.uri) { runCatching { android.graphics.BitmapFactory.decodeFile(android.net.Uri.parse(im.uri).path, android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 })?.asImageBitmap() }.getOrNull() }
                         if (bmp != null) {
                             val side = maxWidth * im.widthFraction
+                            val sideH = side / im.aspect.coerceIn(0.2f, 6f)
                             androidx.compose.foundation.Image(bmp, null, contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
                                 modifier = Modifier.align(Alignment.TopStart)
-                                    .offset(x = maxWidth * im.xFraction - side / 2, y = maxHeight * (im.yFraction + f.dy) - side / 2)
-                                    .size(side)
+                                    .offset(x = maxWidth * im.xFraction - side / 2, y = maxHeight * (im.yFraction + f.dy) - sideH / 2)
+                                    .size(side, sideH)
                                     .graphicsLayer { alpha = f.alpha; scaleX = f.scale; scaleY = f.scale }
                                     .clip(RoundedCornerShape(8.dp)).border(1.dp, Color.White, RoundedCornerShape(8.dp)))
                         }

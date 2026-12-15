@@ -136,8 +136,8 @@ const server = http.createServer(async (req, res) => {
       return send(200, { visuals, model: TEXT_MODEL });
     }
     if (url.pathname === '/image') {
-      const { prompt } = await readJson(req);
-      const img = await generateImage({ key: KEY, models: [...new Set([IMAGE_MODEL, IMAGE_FALLBACK].filter(Boolean))], prompt, log: console.warn });
+      const { prompt, aspect } = await readJson(req);
+      const img = await generateImage({ key: KEY, models: [...new Set([IMAGE_MODEL, IMAGE_FALLBACK].filter(Boolean))], prompt, aspect, log: console.warn });
       console.log(`image -> ${img.model} ${Math.round(img.data.length / 1024)} KB (base64)`);
       return send(200, { mime: img.mime, data: img.data, model: img.model });
     }

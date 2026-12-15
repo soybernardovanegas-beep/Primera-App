@@ -125,7 +125,7 @@ data class TextOverlay(
     val anim: TextAnim = TextAnim.NONE,
 )
 
-/** Imagen de apoyo sobre el video (p. ej. generada con IA). Cuadrada; [xFraction]/[yFraction] = centro (0..1); [widthFraction] = ancho respecto al ancho del cuadro. */
+/** Imagen de apoyo sobre el video (p. ej. generada con IA). Por defecto cuadrada ([aspect] = ancho/alto); [xFraction]/[yFraction] = centro (0..1); [widthFraction] = ancho respecto al ancho del cuadro. */
 data class ImageOverlay(
     val id: String = UUID.randomUUID().toString(),
     val uri: String,
@@ -136,6 +136,7 @@ data class ImageOverlay(
     val widthFraction: Float = 0.4f,
     val anim: TextAnim = TextAnim.POP,
     val prompt: String = "",
+    val aspect: Float = 1f,   // ancho / alto del recuadro (1 = cuadrada)
 )
 
 /** Estilo único para todos los subtítulos. Colores ARGB. */

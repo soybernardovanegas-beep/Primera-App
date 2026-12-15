@@ -950,10 +950,11 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                 plans.forEachIndexed { i, p ->
                     _state.update { it.copy(busy = Busy("Creando imagen ${i + 1} de ${plans.size}… (puede tardar unos segundos cada una)", i.toFloat() / plans.size)) }
                     try {
-                        val bytes = retryWhenBusy("Creando imagen ${i + 1}") { withContext(Dispatchers.IO) { cl.image(p.prompt) } }
+                        val slot = com.primeraapp.vaistudio.core.Visuals.slot(aspect, i)
+                        val bytes = retryWhenBusy("Creando imagen ${i + 1}") { withContext(Dispatchers.IO) { cl.image(p.prompt, slot.request) } }
                         val f = File(Files.audioDir(app), "img_${System.currentTimeMillis()}_$i.png")
-                        withContext(Dispatchers.IO) { f.writeBytes(bytes) }
-                        made += com.primeraapp.vaistudio.core.Visuals.toOverlay(p, Uri.fromFile(f).toString(), aspect)
+                        withContext(Dispatchers.IO) { cropToShape(bytes, slot.aspect, f) }
+                        made += com.primeraapp.vaistudio.core.Visuals.toOverlay(p, Uri.fromFile(f).toString(), aspect, i)
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e
                     } catch (e: Exception) { lastError = reasonOf(e) }
                 }
@@ -968,6 +969,16 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                 else -> "Agregué ${made.size} imagen(es) con animación. Puedes quitarlas en IA → Imágenes o deshacer desde «Historial»."
             }) }
         }
+    }
+
+    /** Guarda la imagen recortada (al centro) a la forma exacta del recuadro; si no se puede decodificar, guarda los bytes tal cual. */
+    private fun cropToShape(bytes: ByteArray, aspect: Float, out: File) {
+        val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        if (bmp == null) { out.writeBytes(bytes); return }
+        val r = com.primeraapp.vaistudio.core.Visuals.centerCrop(bmp.width, bmp.height, aspect)
+        val cut = android.graphics.Bitmap.createBitmap(bmp, r[0], r[1], r[2], r[3])
+        out.outputStream().use { cut.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        if (cut !== bmp) cut.recycle(); bmp.recycle()
     }
 
     fun removeImage(id: String) = edit("Quitar imagen") { TimelineOps.removeImage(it, id) }

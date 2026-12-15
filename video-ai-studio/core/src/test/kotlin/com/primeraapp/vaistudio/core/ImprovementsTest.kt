@@ -319,6 +319,21 @@ class VisualsTest {
         assertTrue(land.xFraction > 0.7f && land.yFraction < 0.4f)
         assertEquals(0.5f, vert.xFraction); assertTrue(vert.widthFraction >= land.widthFraction)
     }
+    @Test fun verticalImagesAlternateBetweenTheTwoSafeZoneBoxes() {
+        val p = VisualPlan(3_000, 6_000, "x"); val v = 9f / 16f
+        val a = Visuals.toOverlay(p, "u", v, 0); val b = Visuals.toOverlay(p, "u", v, 1); val c = Visuals.toOverlay(p, "u", v, 2)
+        assertTrue(a.yFraction > 0.6f && b.yFraction < 0.3f); assertEquals(a.yFraction, c.yFraction)
+        assertTrue(b.aspect > a.aspect && a.aspect > 1.5f)
+        assertEquals("16:9", Visuals.BOTTOM_BOX.request); assertEquals("21:9", Visuals.TOP_BOX.request)
+        assertEquals("1:1", Visuals.slot(16f / 9f).request)
+    }
+    @Test fun centerCropMatchesTheRequestedShape() {
+        val r = Visuals.centerCrop(1024, 1024, 21f / 9f)   // cuadrada -> banda ancha
+        assertEquals(1024, r[2]); assertEquals(438, r[3]); assertEquals(293, r[1])
+        val q = Visuals.centerCrop(1920, 1080, 1f)          // ancha -> cuadrada
+        assertEquals(1080, q[2]); assertEquals(1080, q[3]); assertEquals(420, q[0])
+        val same = Visuals.centerCrop(1600, 900, 16f / 9f); assertEquals(1600, same[2]); assertEquals(900, same[3])
+    }
     @Test fun addImageClampsToTheVideoAndRemoveWorks() {
         var t = TimelineOps.addImage(tl(10_000), ImageOverlay(uri = "u", startMs = 9_900, endMs = 50_000, widthFraction = 5f, xFraction = -1f))
         val i = t.images.single()

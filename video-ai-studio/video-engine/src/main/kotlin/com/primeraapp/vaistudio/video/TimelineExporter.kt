@@ -283,6 +283,7 @@ internal class TimedImage private constructor(private val o: com.primeraapp.vais
         fun create(o: com.primeraapp.vaistudio.core.ImageOverlay, frameWidth: Int): TimedImage? {
             val path = android.net.Uri.parse(o.uri).path ?: return null
             val side = (frameWidth * o.widthFraction).toInt().coerceIn(48, 1600)
+            val sideH = (side / o.aspect.coerceIn(0.2f, 6f)).toInt().coerceAtLeast(24)
             return try {
                 val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 android.graphics.BitmapFactory.decodeFile(path, bounds)
@@ -290,15 +291,15 @@ internal class TimedImage private constructor(private val o: com.primeraapp.vais
                 var sample = 1
                 while (bounds.outWidth / (sample * 2) >= side) sample *= 2
                 val src = android.graphics.BitmapFactory.decodeFile(path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-                val card = android.graphics.Bitmap.createBitmap(side, side, android.graphics.Bitmap.Config.ARGB_8888)
+                val card = android.graphics.Bitmap.createBitmap(side, sideH, android.graphics.Bitmap.Config.ARGB_8888)
                 val c = android.graphics.Canvas(card)
-                val r = side * 0.08f
-                val rect = android.graphics.RectF(0f, 0f, side.toFloat(), side.toFloat())
+                val r = minOf(side, sideH) * 0.08f
+                val rect = android.graphics.RectF(0f, 0f, side.toFloat(), sideH.toFloat())
                 val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
                 c.save(); c.clipPath(android.graphics.Path().apply { addRoundRect(rect, r, r, android.graphics.Path.Direction.CW) })
-                c.drawBitmap(src, android.graphics.Rect(0, 0, src.width, src.height), rect, paint)   // se estira al cuadrado: las imágenes generadas ya son cuadradas
+                c.drawBitmap(src, android.graphics.Rect(0, 0, src.width, src.height), rect, paint)   // se ajusta al recuadro (la app ya la recortó a esta forma)
                 c.restore()
-                paint.style = android.graphics.Paint.Style.STROKE; paint.color = Color.WHITE; paint.strokeWidth = side * 0.02f
+                paint.style = android.graphics.Paint.Style.STROKE; paint.color = Color.WHITE; paint.strokeWidth = minOf(side, sideH) * 0.02f
                 c.drawRoundRect(rect.apply { inset(paint.strokeWidth / 2, paint.strokeWidth / 2) }, r, r, paint)
                 src.recycle()
                 TimedImage(o, card)

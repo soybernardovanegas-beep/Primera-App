@@ -161,3 +161,10 @@ Ya existían: «Probar 10 s desde aquí» (Editor → Exportar) y «Exportar tod
 
 ## v52 — Imágenes con IA más completas
 El servidor ahora pide escenas ricas (sujeto, elementos de apoyo, fondo con profundidad, luz, paleta, ángulo) en estilo 3D pulido, y la app acepta descripciones de hasta 800 caracteres. Se activa al desplegarse el servidor (Render lo hace solo al subir el cambio). Genera 2 o 3 imágenes y compara con las de antes.
+
+## v53 — Imágenes IA dentro de los recuadros verdes de Instagram
+1. Abre un video vertical con subtítulos → IA → Creativo → «Agregar imágenes con IA».
+2. Las imágenes alternan: la 1.ª va en el recuadro de abajo (≈16:9), la 2.ª en el de arriba (banda ancha ≈21:9), la 3.ª abajo, etc.
+3. Revisa en la vista previa con la guía de zona segura de Instagram: cada imagen debe quedar dentro de su recuadro verde, y lo mismo en el video exportado.
+4. Nota: las medidas de los recuadros se estimaron a partir de tu captura; si quedan corridos, dime en qué lado y cuánto. Los subtítulos (y el gancho los primeros 3 s) pueden tapar parte de las imágenes porque comparten esa zona.
+5. Los proyectos viejos no cambian: sus imágenes cuadradas siguen igual.

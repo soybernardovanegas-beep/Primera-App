@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractImage, generateImage, STYLE } from './images.mjs';
+import { extractImage, generateImage, STYLE, ASPECTS, normalizeAspect } from './images.mjs';
 import { normalizeVisuals } from './actions.mjs';
 
 const cues = [0, 5, 12, 25, 40].map((s, i) => ({ start: s * 1000, end: s * 1000 + 4000, text: `frase ${i}` }));
@@ -42,4 +42,25 @@ test('normalizeVisuals: índices válidos, separación de 10 s, nada antes del s
 test('estilo de imagen: pide escena rica y mantiene las prohibiciones (sin texto, marcas ni personas reales)', () => {
   assert.ok(/detailed/i.test(STYLE) && /depth/i.test(STYLE) && /lighting/i.test(STYLE));
   assert.ok(/no text/i.test(STYLE) && /no logos/i.test(STYLE) && /no real or recognizable people/i.test(STYLE));
+});
+
+test('generateImage con forma: pide imageConfig y la describe en el texto; solo acepta formas conocidas', async () => {
+  let body;
+  const ok = { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'Q' } }] } }] }) };
+  await generateImage({ key: 'k', models: ['m'], prompt: 'a workshop scene with tools', aspect: '21:9', fetchImpl: async (u, o) => { body = JSON.parse(o.body); return ok; } });
+  assert.equal(body.generationConfig.imageConfig.aspectRatio, '21:9');
+  assert.ok(body.contents[0].parts[0].text.includes(ASPECTS['21:9']));
+  assert.equal(normalizeAspect('99:1'), '1:1'); assert.equal(normalizeAspect(undefined), '1:1');
+  await generateImage({ key: 'k', models: ['m'], prompt: 'a workshop scene with tools', aspect: 'raro', fetchImpl: async (u, o) => { body = JSON.parse(o.body); return ok; } });
+  assert.equal(body.generationConfig.imageConfig, undefined);
+});
+test('generateImage: si Gemini rechaza la forma (400) reintenta sin imageConfig', async () => {
+  const bodies = [];
+  const fetchImpl = async (u, o) => {
+    const b = JSON.parse(o.body); bodies.push(b);
+    if (b.generationConfig.imageConfig) return { ok: false, status: 400, text: async () => 'Unknown field imageConfig', headers: new Map() };
+    return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'R' } }] } }] }) };
+  };
+  const r = await generateImage({ key: 'k', models: ['m'], prompt: 'a workshop scene with tools', aspect: '16:9', fetchImpl });
+  assert.equal(r.data, 'R'); assert.equal(bodies.length, 2); assert.equal(bodies[1].generationConfig.imageConfig, undefined);
 });

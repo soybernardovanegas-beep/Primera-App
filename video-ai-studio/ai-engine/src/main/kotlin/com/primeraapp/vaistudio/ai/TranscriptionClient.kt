@@ -103,7 +103,7 @@ class TranscriptionClient(
     }
 
     /** Genera UNA imagen a partir de una descripción (cuesta dinero en Gemini). Devuelve los bytes (PNG/JPEG). Solo viaja la descripción. */
-    fun image(prompt: String): ByteArray = VisualParser.decodeImage(postJson("/image", JSONObject().put("prompt", prompt)))
+    fun image(prompt: String, aspect: String = "1:1"): ByteArray = VisualParser.decodeImage(postJson("/image", JSONObject().put("prompt", prompt).put("aspect", aspect)))
 
     fun generate(idea: String, lang: String = "es"): GeneratedContent =
         ContentParser.parse(postJson("/generate", JSONObject().put("idea", idea).put("lang", lang)))
