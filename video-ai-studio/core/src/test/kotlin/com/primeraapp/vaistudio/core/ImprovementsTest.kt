@@ -161,3 +161,17 @@ class PodcastMusicTest {
         assertEquals("hola a todos", PodcastMusic.spokenAtStart(t)); assertEquals("gracias por escuchar", PodcastMusic.spokenAtEnd(t))
     }
 }
+
+
+class SubtitleReuseTest {
+    private fun tl(total: Long, subs: List<Pair<Long, Long>>): Timeline {
+        val base = Timeline(listOf(TimelineClip(assetId = "a", uri = "u", name = "n", sourceDurationMs = total)))
+        return base.copy(subtitles = subs.mapIndexed { i, (s, e) -> SubtitleCue(id = "s$i", startMs = s, endMs = e, text = "hola") })
+    }
+    @Test fun reusesWhenSubtitlesCoverTheVideo() { assertTrue(SubtitleReuse.covers(tl(100_000, listOf(0L to 40_000L, 40_000L to 98_000L)))) }
+    @Test fun doesNotReuseWithoutSubtitlesOrPartialOnes() {
+        assertFalse(SubtitleReuse.covers(tl(100_000, emptyList())))
+        assertFalse(SubtitleReuse.covers(tl(100_000, listOf(0L to 30_000L))))
+        assertFalse(SubtitleReuse.covers(tl(100_000, listOf(95_000L to 99_000L))))
+    }
+}

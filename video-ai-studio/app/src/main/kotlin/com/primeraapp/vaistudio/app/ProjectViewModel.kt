@@ -24,6 +24,7 @@ import com.primeraapp.vaistudio.core.SubtitleCue
 import com.primeraapp.vaistudio.core.SubtitleRetime
 import com.primeraapp.vaistudio.core.SubtitleShape
 import com.primeraapp.vaistudio.core.Fillers
+import com.primeraapp.vaistudio.core.SubtitleReuse
 import com.primeraapp.vaistudio.core.Glossary
 import com.primeraapp.vaistudio.core.SubtitleSplitter
 import com.primeraapp.vaistudio.core.SubtitleStyle
@@ -846,9 +847,13 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(busy = Busy("Analizando silencios…"), silencePlan = null) }
             val plan = computeSilencePlan(_state.value.timeline, 0.5f, 600)
             if (plan.cuts > 0) applyKeepRanges(plan)
+            // Si el video no cambió por el corte de silencios y ya tiene subtítulos que cubren todo, no se vuelve a extraer ni a transcribir.
+            // Con "Quitar muletillas" sí se transcribe de nuevo: los subtítulos normales casi nunca conservan las muletillas.
+            val reuse = plan.cuts == 0 && !removeFillers && SubtitleReuse.covers(_state.value.timeline)
             val prevVerbatim = _state.value.verbatim
             if (removeFillers) _state.update { it.copy(verbatim = true) }
-            val cues = try { Glossary.applyAll(transcribeToCues(lang), Glossary.parse(_state.value.glossary)) }
+            val cues = if (reuse) _state.value.timeline.subtitles
+                else try { Glossary.applyAll(transcribeToCues(lang), Glossary.parse(_state.value.glossary)) }
                 finally { _state.update { it.copy(verbatim = prevVerbatim) } }
             edit("Subtítulos estilo podcast") { t -> TimelineOps.setSubtitleStyle(TimelineOps.setSubtitles(t, cues), t.subtitleStyle.copy(font = "podcast", shape = SubtitleShape.ROUNDED, textColor = 0xFFFFFFFF, bgColor = 0xB3000000, sizePx = 56, yFraction = 0.72f)) }
             var fillerNote = ""
@@ -861,7 +866,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             }
             val music = addPodcastMusic(musicMode)
             _state.update { it.copy(seekNonce = it.seekNonce + 1, playheadMs = it.playheadMs.coerceAtMost(it.timeline.totalMs),
-                message = "Listo: de ${fmtMs(before)} quedó en ${fmtMs(it.timeline.totalMs)} (${"%.1f".format((before - it.timeline.totalMs) / 1000.0)} s menos), ${cues.size} subtítulos.$fillerNote $music Revisa todo y deshaz lo que no te guste desde «Historial».") }
+                message = "Listo: de ${fmtMs(before)} quedó en ${fmtMs(it.timeline.totalMs)} (${"%.1f".format((before - it.timeline.totalMs) / 1000.0)} s menos), ${cues.size} subtítulos${if (reuse) " (usé los que ya tenías, sin volver a transcribir)" else ""}.$fillerNote $music Revisa todo y deshaz lo que no te guste desde «Historial».") }
         }
     }
 

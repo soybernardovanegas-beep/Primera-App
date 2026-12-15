@@ -44,3 +44,14 @@ object ExportCheck {
 
     fun hasWarnings(issues: List<ReviewIssue>) = issues.any { it.severity == Severity.WARN }
 }
+
+/** ¿Los subtítulos que ya tiene el proyecto sirven para no volver a transcribir? Solo si cubren casi todo el video. */
+object SubtitleReuse {
+    fun covers(t: Timeline, minFraction: Double = 0.9): Boolean {
+        val subs = t.subtitles.filter { it.text.isNotBlank() && it.endMs > it.startMs }
+        if (subs.isEmpty() || t.totalMs <= 0) return false
+        val last = subs.maxOf { it.endMs }.coerceAtMost(t.totalMs)
+        val spoken = subs.sumOf { (minOf(it.endMs, t.totalMs) - minOf(it.startMs, t.totalMs)).coerceAtLeast(0) }
+        return last >= t.totalMs * minFraction && spoken >= t.totalMs * 0.2
+    }
+}

@@ -75,3 +75,7 @@ No verificado en teléfono: el volumen real de la intro/salida y que la salida s
 1. Transcribe un video largo (varios minutos): ahora se divide en partes de 2 min (p. ej. "parte 1 de 7") y cada envío pesa ~0,7 MB.
 2. Si la conexión se corta, la app reintenta sola 2 veces seguidas (1,5 s y 4 s) con conexión nueva antes de mostrar el aviso.
 3. Si aun así falla, el aviso dice "Motivo: …". Prueba con datos móviles y con Wi-Fi para comparar.
+
+## v34 — Podcast completo reutiliza subtítulos
+1. Con un proyecto que ya tiene subtítulos de todo el video y sin silencios nuevos que cortar, "Editar podcast completo" (sin "Quitar muletillas") no extrae audio ni transcribe: aplica el estilo y la música enseguida. El mensaje final dice "usé los que ya tenías".
+2. Con "Quitar muletillas" activado, sí vuelve a transcribir (modo literal).
