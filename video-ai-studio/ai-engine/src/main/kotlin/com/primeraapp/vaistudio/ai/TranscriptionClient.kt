@@ -45,7 +45,7 @@ class TranscriptionClient(
         } catch (e: TranscriptionException) {
             throw e
         } catch (e: java.io.IOException) {
-            throw TranscriptionException("No pude conectar con el servicio: ${e.message}")
+            throw connectFailure(e)
         } catch (e: org.json.JSONException) {
             throw TranscriptionException("El servicio respondió algo inesperado.")
         } finally {
@@ -93,7 +93,7 @@ class TranscriptionClient(
                 p.optString("name", "?") + ": " + labels.joinToString(", ") { (key, l) -> k.optJSONObject(key)?.let { x -> "$l ${x.optInt("used")}" + (if (x.isNull("limit")) "" else "/${x.optInt("limit")}") } ?: "$l -" }
             }
         } catch (e: TranscriptionException) { throw e
-        } catch (e: java.io.IOException) { throw TranscriptionException("No pude conectar con el servicio: ${e.message}")
+        } catch (e: java.io.IOException) { throw connectFailure(e)
         } catch (e: org.json.JSONException) { throw TranscriptionException("El servicio respondió algo inesperado.")
         } finally { conn.disconnect() }
     }
@@ -110,7 +110,7 @@ class TranscriptionClient(
             if (code !in 200..299) throw failure(code, text)
             return Usage.parse(JSONObject(text))
         } catch (e: TranscriptionException) { throw e
-        } catch (e: java.io.IOException) { throw TranscriptionException("No pude conectar con el servicio: ${e.message}")
+        } catch (e: java.io.IOException) { throw connectFailure(e)
         } catch (e: org.json.JSONException) { throw TranscriptionException("El servicio respondió algo inesperado.")
         } finally { conn.disconnect() }
     }
@@ -130,7 +130,7 @@ class TranscriptionClient(
             if (code !in 200..299) throw failure(code, text)
             return JSONObject(text)
         } catch (e: TranscriptionException) { throw e
-        } catch (e: java.io.IOException) { throw TranscriptionException("No pude conectar con el servicio: ${e.message}")
+        } catch (e: java.io.IOException) { throw connectFailure(e)
         } catch (e: org.json.JSONException) { throw TranscriptionException("El servicio respondió algo inesperado.")
         } finally { conn.disconnect() }
     }
@@ -141,6 +141,11 @@ class TranscriptionClient(
         if (requireHttps && !base.startsWith("https://")) throw TranscriptionException("La dirección debe empezar con https:// (los datos viajan cifrados).")
         return base
     }
+
+    /** Sin internet, DNS caído o corte a mitad de envío: casi siempre pasajero (cambio de Wi-Fi a datos, poca señal), así que se marca para reintentar. */
+    private fun connectFailure(e: java.io.IOException) = TranscriptionException(
+        if (e is java.net.UnknownHostException) "El teléfono no pudo encontrar el servicio (sin internet o DNS caído un momento). Revisa tu conexión y vuelve a intentar."
+        else "No pude conectar con el servicio: ${e.message}", busy = true)
 
     private fun failure(code: Int, body: String) = TranscriptionException(describeError(code, body), busy = code in BUSY_CODES)
 

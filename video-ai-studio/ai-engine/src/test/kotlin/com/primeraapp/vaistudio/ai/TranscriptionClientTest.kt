@@ -74,6 +74,12 @@ class TranscriptionClientTest {
         assertTrue(e.busy); assertTrue(e.message!!.contains("saturado")); assertTrue(e.message!!.contains("503"))
     }
 
+    @Test fun unreachableServiceIsFlaggedForRetry() {
+        val c = TranscriptionClient("http://no-existe.invalid", "t", requireHttps = false)
+        val e = assertThrows(TranscriptionException::class.java) { c.transcribe(audio, "audio/mp4", "es", 1) }
+        assertTrue(e.busy); assertTrue(e.message!!.contains("conectar") || e.message!!.contains("encontrar"))
+    }
+
     @Test fun badCodeIsNotRetried() {
         status = 401; reply = """{"error":"no autorizado"}"""
         assertFalse(assertThrows(TranscriptionException::class.java) { client().transcribe(audio, "audio/mp4", "es", 1) }.busy)
