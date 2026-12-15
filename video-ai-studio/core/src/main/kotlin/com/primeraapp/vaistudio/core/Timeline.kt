@@ -418,7 +418,7 @@ object TimelineOps {
     // ---- textos ----
     const val MIN_TEXT_MS = 300L
     /** Los textos importantes deben quedar dentro de la zona segura de Reels/TikTok (14 %–65 %). */
-    fun safeY(y: Float) = y.coerceIn(0.14f, 0.65f)
+    fun safeY(y: Float) = y.coerceIn(0.06f, 0.92f)
 
     fun addText(t: Timeline, o: TextOverlay): Timeline {
         val end = o.endMs.coerceAtLeast(o.startMs + MIN_TEXT_MS)

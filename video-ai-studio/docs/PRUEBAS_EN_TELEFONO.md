@@ -88,3 +88,9 @@ No verificado en teléfono: el volumen real de la intro/salida y que la salida s
 **Textos animados**
 4. Editor → Texto: al crear o editar un texto hay «Animación» (Sin animación, Aparecer, Pop, Subir). Mira la vista previa y exporta un tramo corto («Probar 10 s») para comprobar que se ve igual.
 5. IA → «Textos animados según lo que se dice»: con subtítulos hechos, «Resaltar cifras (sin IA)» pone precios y porcentajes; «Ideas clave con IA» pide a la IA (solo se envía texto). Se deshace desde «Historial».
+
+## v36 – textos mejor ubicados y música con IA en el editor
+- Crea un reel de un video horizontal con «título de gancho»: el título debe quedar en la franja de arriba, sin tapar la cara; los subtítulos abajo.
+- IA → Textos animados: en horizontal las cifras/ideas salen arriba; en vertical, bajo la cara (zona media-baja).
+- Editor → «Música y voz en off» → «Música con IA (de tu biblioteca)»: debe agregar una canción, con mensaje del motivo; se deshace desde «Historial».
+- La posición vertical de textos y subtítulos ahora llega hasta abajo (0.06–0.92).

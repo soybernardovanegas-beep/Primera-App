@@ -66,7 +66,7 @@ class SubtitleTest {
 
     @Test fun styleIsClampedToSafeZone() {
         val t = TimelineOps.setSubtitleStyle(Timeline(), SubtitleStyle(yFraction = 0.99f))
-        assertEquals(0.65f, t.subtitleStyle.yFraction)
+        assertEquals(0.92f, t.subtitleStyle.yFraction)
     }
 
     @Test fun invalidCuesAreDropped() {

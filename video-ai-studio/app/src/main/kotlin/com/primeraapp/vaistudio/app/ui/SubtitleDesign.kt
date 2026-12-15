@@ -82,10 +82,10 @@ internal fun SubtitleDesignMenu(st: SubtitleStyle, onChange: (SubtitleStyle) -> 
         ColorDots("Color del texto", textColors, st.textColor) { onChange(st.copy(textColor = it)) }
         if (st.shape != SubtitleShape.NONE) ColorDots("Color del fondo", bgColors, st.bgColor) { onChange(st.copy(bgColor = it)) }
         Text("Posición vertical", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
-        Slider(st.yFraction, { onChange(st.copy(yFraction = it)) }, valueRange = 0.14f..0.85f)
+        Slider(st.yFraction, { onChange(st.copy(yFraction = it)) }, valueRange = 0.06f..0.92f)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = st.highlight, onClick = { onChange(st.copy(highlight = !st.highlight)) }, label = { Text("Resaltar palabra (aproximado)") })
-            OutlinedButton(onClick = { onChange(st.copy(font = "podcast", shape = SubtitleShape.ROUNDED, textColor = 0xFFFFFFFF, bgColor = 0xB3000000, sizePx = 56, yFraction = 0.72f)) }) { Text("Estilo podcast") }
+            OutlinedButton(onClick = { onChange(st.copy(font = "podcast", shape = SubtitleShape.ROUNDED, textColor = 0xFFFFFFFF, bgColor = 0xB3000000, sizePx = 56, yFraction = 0.80f)) }) { Text("Estilo podcast") }
         }
         Text("Se ve en la vista previa y queda grabado al exportar. Redondeado y centrado por líneas se comprueban al exportar; en la vista previa el fondo redondeado cubre todo el bloque.",
             style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)

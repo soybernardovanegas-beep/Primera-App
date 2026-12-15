@@ -625,14 +625,14 @@ private fun TextPanel(state: EditorState, vm: ProjectViewModel) {
             text = "", startMs = state.playheadMs,
             endMs = (state.playheadMs + 3000).coerceAtMost(state.timeline.totalMs),
         )
-        TextDialog(base, isNew = editing == null,
+        TextDialog(base, isNew = editing == null, yRange = com.primeraapp.vaistudio.core.TextLayout.forAspect(state.preset.width.toFloat() / state.preset.height).let { it.minY..it.maxY },
             onSave = { if (editing == null) vm.addText(it) else vm.updateText(it); editing = null; creating = false },
             onDismiss = { editing = null; creating = false })
     }
 }
 
 @Composable
-private fun TextDialog(initial: TextOverlay, isNew: Boolean, onSave: (TextOverlay) -> Unit, onDismiss: () -> Unit) {
+private fun TextDialog(initial: TextOverlay, isNew: Boolean, yRange: ClosedFloatingPointRange<Float>, onSave: (TextOverlay) -> Unit, onDismiss: () -> Unit) {
     var text by remember { mutableStateOf(initial.text) }
     var start by remember { mutableStateOf("%.1f".format(initial.startMs / 1000.0)) }
     var end by remember { mutableStateOf("%.1f".format(initial.endMs / 1000.0)) }
@@ -663,7 +663,7 @@ private fun TextDialog(initial: TextOverlay, isNew: Boolean, onSave: (TextOverla
                     com.primeraapp.vaistudio.core.TextAnim.values().forEach { a -> FilterChip(selected = anim == a, onClick = { anim = a }, label = { Text(a.label) }) }
                 }
                 Text("Posición vertical", style = MaterialTheme.typography.bodySmall)
-                Slider(y, { y = it }, valueRange = 0.14f..0.65f)
+                Slider(y.coerceIn(yRange.start, yRange.endInclusive), { y = it }, valueRange = yRange)
             }
         },
         confirmButton = {
@@ -687,6 +687,16 @@ private fun TracksPanel(state: EditorState, vm: ProjectViewModel, onPickMusic: (
             Button(onClick = onRecord, enabled = state.timeline.clips.isNotEmpty() && state.busy == null,
                 shape = RoundedCornerShape(16.dp)) { Text(if (state.recording) "Detener grabación" else "Grabar voz en off") }
         }
+        var askAi by remember { mutableStateOf(false) }
+        OutlinedButton(onClick = { if (state.transcribeUrl.isBlank() || state.transcribeToken.isBlank()) vm.showMessage("Primero configura el servicio: IA → Subtítulos → «Servicio».") else askAi = true },
+            enabled = state.timeline.clips.isNotEmpty() && state.busy == null && !state.recording) { Text("Música con IA (de tu biblioteca)") }
+        if (askAi) AlertDialog(
+            onDismissRequest = { askAi = false },
+            title = { Text("Música con IA") },
+            text = { Text("La IA elige una canción de TU biblioteca según lo que se dice en este video. Se envía a tu servicio solo el texto de los subtítulos (si hay) y el nombre, ritmo y etiquetas de tus canciones; no se sube el video ni el audio. Si no hay subtítulos, elige solo por las características de las canciones.") },
+            confirmButton = { TextButton(onClick = { askAi = false; vm.addAiMusic() }) { Text("Elegir y agregar") } },
+            dismissButton = { TextButton(onClick = { askAi = false }) { Text("Cancelar") } },
+        )
         if (state.timeline.tracks.any { it.kind == com.primeraapp.vaistudio.core.TrackKind.MUSIC }) {
             FilterChip(selected = state.timeline.duckMusic, onClick = { vm.setDuckMusic(!state.timeline.duckMusic) }, label = { Text("Bajar la música cuando hay voz") })
             if (state.timeline.duckMusic) Text("Al exportar, la música baja (≈ -12 dB) mientras se oye voz del video o de tu voz en off, y sube al terminar. Solo se oye en el video exportado; si la voz no se distingue bien del fondo, no baja.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)

@@ -781,7 +781,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             val plan = computeSilencePlan(_state.value.timeline, 0.5f, 600)
             if (plan.cuts > 0) applyKeepRanges(plan)
             val cues = Glossary.applyAll(transcribeToCues(lang), Glossary.parse(_state.value.glossary))
-            edit("Subtítulos estilo podcast") { t -> TimelineOps.setSubtitleStyle(TimelineOps.setSubtitles(t, cues), t.subtitleStyle.copy(font = "podcast", shape = SubtitleShape.ROUNDED, textColor = 0xFFFFFFFF, bgColor = 0xB3000000, sizePx = 56, yFraction = 0.72f)) }
+            edit("Subtítulos estilo podcast") { t -> TimelineOps.setSubtitleStyle(TimelineOps.setSubtitles(t, cues), t.subtitleStyle.copy(font = "podcast", shape = SubtitleShape.ROUNDED, textColor = 0xFFFFFFFF, bgColor = 0xB3000000, sizePx = podcastSlots().subtitleSize, yFraction = podcastSlots().subtitleY)) }
             _state.update { it.copy(seekNonce = it.seekNonce + 1, playheadMs = it.playheadMs.coerceAtMost(it.timeline.totalMs),
                 message = "Listo: quité ${"%.1f".format((before - it.timeline.totalMs) / 1000.0)} s de pausas y generé ${cues.size} subtítulos. Revísalos antes de exportar.") }
         }
@@ -884,7 +884,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             val cues = if (reuse) _state.value.timeline.subtitles
                 else try { Glossary.applyAll(transcribeToCues(lang), Glossary.parse(_state.value.glossary)) }
                 finally { _state.update { it.copy(verbatim = prevVerbatim) } }
-            edit("Subtítulos estilo podcast") { t -> TimelineOps.setSubtitleStyle(TimelineOps.setSubtitles(t, cues), t.subtitleStyle.copy(font = "podcast", shape = SubtitleShape.ROUNDED, textColor = 0xFFFFFFFF, bgColor = 0xB3000000, sizePx = 56, yFraction = 0.72f)) }
+            edit("Subtítulos estilo podcast") { t -> TimelineOps.setSubtitleStyle(TimelineOps.setSubtitles(t, cues), t.subtitleStyle.copy(font = "podcast", shape = SubtitleShape.ROUNDED, textColor = 0xFFFFFFFF, bgColor = 0xB3000000, sizePx = podcastSlots().subtitleSize, yFraction = podcastSlots().subtitleY)) }
             var fillerNote = ""
             if (removeFillers) {
                 val ranges = Fillers.ranges(_state.value.timeline.subtitles)
@@ -924,10 +924,35 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private fun applyCallouts(items: List<com.primeraapp.vaistudio.core.Callout>, what: String) {
-        val overlays = com.primeraapp.vaistudio.core.Callouts.toOverlays(_state.value.timeline, items)
+        val overlays = com.primeraapp.vaistudio.core.Callouts.toOverlays(_state.value.timeline, items, presetAspect(_state.value.preset))
         if (overlays.isEmpty()) { showMessage("No hay lugar libre para $what (chocan con otros textos o con el final del video)."); return }
         edit("Textos animados") { tl -> overlays.fold(tl) { acc, o -> TimelineOps.addText(acc, o) } }
         showMessage("Agregué ${overlays.size} texto(s) animado(s). Edítalos o quítalos en «Texto», o deshaz desde «Historial».")
+    }
+
+    /** Música con IA para el proyecto abierto (p. ej. un reel): la IA elige UNA canción de tu biblioteca según lo que se dice. Solo se envía el texto de los subtítulos y los datos de tus canciones. */
+    fun addAiMusic() {
+        if (!requireClips()) return
+        val t = _state.value.timeline
+        val total = t.totalMs
+        runTask {
+            _state.update { it.copy(busy = Busy("La IA está eligiendo la música…")) }
+            val name = _state.value.projectName.ifBlank { "Video" }
+            val (picked, why, note) = pickMusic("ai", t, listOf(0L..(total - 1)), listOf(name), emptyList())
+            val m = picked.firstOrNull()
+            if (m == null) { _state.update { it.copy(message = note ?: "No encontré música para agregar. Sube canciones en IA → Mi música.") }; return@runTask }
+            val src = musicStore.file(m)
+            if (!src.exists()) error("No encuentro el archivo de la canción «${m.name}».")
+            val dst = File(Files.audioDir(app), "lib_${m.id.take(8)}_${m.fileName}")
+            withContext(Dispatchers.IO) { if (!dst.exists()) src.copyTo(dst) }
+            val trim = if (m.hookMs > 0 && m.durationMs - m.hookMs >= total) m.hookMs else 0L
+            edit("Música con IA") { tl ->
+                TimelineOps.addTrack(tl, AudioTrack(kind = TrackKind.MUSIC, uri = Uri.fromFile(dst).toString(), name = m.name, durationMs = m.durationMs - trim,
+                    volume = com.primeraapp.vaistudio.core.MusicFeatures.volumeFor(m, 0.25f), trimStartMs = trim)).copy(duckMusic = tl.subtitles.isNotEmpty())
+            }
+            val reason = why.firstOrNull()?.takeIf { it.isNotBlank() }?.let { " Motivo: $it" }.orEmpty()
+            _state.update { it.copy(message = "Agregué «${m.name}».$reason" + (note?.let { n -> " ($n)" } ?: "") + " Ajusta volumen o posición en «Música y voz en off»; deshaz desde «Historial».") }
+        }
     }
 
     /** Solo la música de intro y salida (el podcast ya está editado). Con "ai" solo se envía texto de los subtítulos. */
@@ -1132,7 +1157,8 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                 val total = _state.value.timeline.totalMs
                 val start = (a.startSec * 1000).toLong()
                 if (start >= total) error("el video dura ${"%.1f".format(total / 1000.0)} s; el texto empieza después")
-                val y = when (a.position) { "top" -> 0.2f; "bottom" -> 0.6f; else -> 0.4f }
+                val sl = com.primeraapp.vaistudio.core.TextLayout.forAspect(presetAspect(_state.value.preset))
+                val y = when (a.position) { "top" -> sl.hookY; "bottom" -> sl.subtitleY - 0.1f; else -> 0.4f }
                 edit("Asistente: texto") { TimelineOps.addText(it, TextOverlay(text = a.text, startMs = start, endMs = minOf((a.endSec * 1000).toLong(), total), yFraction = y)) }
                 "Texto \"${a.text}\""
             }
@@ -1350,9 +1376,13 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun presetAspect(p: ExportPreset) = p.width.toFloat() / p.height
+    private fun podcastSlots() = com.primeraapp.vaistudio.core.TextLayout.forAspect(presetAspect(_state.value.preset))
+
     private fun createReelProjects(plan: AutoPlan.Reels) {
         val base = _state.value.projectName.ifBlank { "Video" }
         val preset = _state.value.preset.label
+        val slots = com.primeraapp.vaistudio.core.TextLayout.forAspect(presetAspect(_state.value.preset))
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 plan.windows.forEachIndexed { i, r ->
@@ -1372,7 +1402,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                     }
                     val title = plan.titles.getOrNull(i)?.trim().orEmpty()
                     if (plan.hook && title.isNotEmpty() && tl.totalMs > 1_500) {   // título del reel como texto de gancho los primeros 3 s
-                        tl = TimelineOps.addText(tl, TextOverlay(text = title.take(60), startMs = 0, endMs = minOf(3_000L, tl.totalMs), yFraction = 0.18f))
+                        tl = TimelineOps.addText(tl, TextOverlay(text = title.take(60), startMs = 0, endMs = minOf(3_000L, tl.totalMs), sizePx = slots.hookSize, yFraction = slots.hookY))
                     }
                     store.save(id, name, tl, preset)
                 }

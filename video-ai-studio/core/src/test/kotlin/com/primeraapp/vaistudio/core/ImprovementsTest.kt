@@ -267,3 +267,28 @@ class CalloutsTest {
         assertTrue(out.all { it.anim != TextAnim.NONE && it.endMs <= 30_000 })
     }
 }
+
+class TextLayoutTest {
+    private fun clip() = TimelineClip(assetId = "a", uri = "content://v", name = "p.mp4", sourceDurationMs = 60_000)
+    @Test fun landscapeKeepsTextOffTheCenter() {
+        val L = TextLayout.forAspect(16f / 9f)
+        assertTrue(L.hookY < 0.2f && L.datoY < 0.2f && L.subtitleY > 0.8f)
+        val V = TextLayout.forAspect(9f / 16f)
+        assertTrue(V.datoY > 0.5f && V.hookY < 0.2f)
+    }
+    @Test fun calloutsUseSlotsOfTheFrameShape() {
+        val t = Timeline(listOf(clip()))
+        val items = listOf(Callout(10_000, 12_500, "\$94.900", "dato"))
+        val land = Callouts.toOverlays(t, items, 16f / 9f).single()
+        val vert = Callouts.toOverlays(t, items, 9f / 16f).single()
+        assertEquals(TextLayout.forAspect(16f / 9f).datoY, land.yFraction)
+        assertEquals(TextLayout.forAspect(9f / 16f).datoY, vert.yFraction)
+        assertTrue(land.yFraction < vert.yFraction)
+    }
+    @Test fun slotsFitInsideTheAllowedRange() {
+        listOf(16f / 9f, 9f / 16f).forEach { a ->
+            val s = TextLayout.forAspect(a)
+            listOf(s.hookY, s.datoY, s.seccionY, s.ideaY, s.subtitleY).forEach { assertTrue(it in s.minY..s.maxY) }
+        }
+    }
+}

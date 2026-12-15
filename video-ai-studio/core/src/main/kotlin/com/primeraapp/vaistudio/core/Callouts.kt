@@ -48,7 +48,8 @@ object Callouts {
     }
 
     /** Convierte las llamadas en textos de la línea de tiempo (pop o subir), sin tapar otros textos y dentro del video. */
-    fun toOverlays(t: Timeline, items: List<Callout>): List<TextOverlay> {
+    fun toOverlays(t: Timeline, items: List<Callout>, aspect: Float = 9f / 16f): List<TextOverlay> {
+        val L = TextLayout.forAspect(aspect)
         val total = t.totalMs
         val taken = t.texts.map { it.startMs to it.endMs }.toMutableList()
         val out = mutableListOf<TextOverlay>()
@@ -59,9 +60,9 @@ object Callouts {
             if (taken.any { start < it.second && end > it.first }) continue
             taken += start to end
             out += when (c.kind) {
-                "dato" -> TextOverlay(text = c.text, startMs = start, endMs = end, sizePx = 96, yFraction = 0.30f, textColor = 0xFF000000, bgColor = 0xFFFFD400, anim = TextAnim.POP)
-                "seccion" -> TextOverlay(text = c.text, startMs = start, endMs = end, sizePx = 72, yFraction = 0.20f, textColor = 0xFFFFFFFF, bgColor = 0xFFE53935, anim = TextAnim.SLIDE)
-                else -> TextOverlay(text = c.text, startMs = start, endMs = end, sizePx = 72, yFraction = 0.30f, textColor = 0xFFFFFFFF, bgColor = 0xCC000000, anim = TextAnim.POP)
+                "dato" -> TextOverlay(text = c.text, startMs = start, endMs = end, sizePx = L.datoSize, yFraction = L.datoY, textColor = 0xFF000000, bgColor = 0xFFFFD400, anim = TextAnim.POP)
+                "seccion" -> TextOverlay(text = c.text, startMs = start, endMs = end, sizePx = L.ideaSize, yFraction = L.seccionY, textColor = 0xFFFFFFFF, bgColor = 0xFFE53935, anim = TextAnim.SLIDE)
+                else -> TextOverlay(text = c.text, startMs = start, endMs = end, sizePx = L.ideaSize, yFraction = L.ideaY, textColor = 0xFFFFFFFF, bgColor = 0xCC000000, anim = TextAnim.POP)
             }
         }
         return out

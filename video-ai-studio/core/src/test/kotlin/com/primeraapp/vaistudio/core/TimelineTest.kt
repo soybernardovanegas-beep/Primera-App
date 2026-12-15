@@ -125,9 +125,9 @@ class TimelineTest {
         val tx = TextOverlay(text = "Hola", startMs = 1000, endMs = 1000, yFraction = 0.95f)
         t = TimelineOps.addText(t, tx)
         assertEquals(1300, t.texts[0].endMs)            // duración mínima
-        assertEquals(0.65f, t.texts[0].yFraction)        // dentro de la zona segura
+        assertEquals(0.92f, t.texts[0].yFraction)        // dentro del cuadro
         t = TimelineOps.updateText(t, t.texts[0].copy(text = "Chao", yFraction = 0.01f))
-        assertEquals("Chao", t.texts[0].text); assertEquals(0.14f, t.texts[0].yFraction)
+        assertEquals("Chao", t.texts[0].text); assertEquals(0.06f, t.texts[0].yFraction)
         assertEquals(0, TimelineOps.removeText(t, tx.id).texts.size)
     }
 
