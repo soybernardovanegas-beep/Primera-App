@@ -292,3 +292,13 @@ class TextLayoutTest {
         }
     }
 }
+
+class MusicNeedsAnalysisTest {
+    private fun m(e: Float) = MusicTrack(name = "a", fileName = "a.mp3", durationMs = 1000, energy = e)
+    @Test fun onlyNeverAnalyzedSongsAreListened() {
+        assertTrue(m(-1f).needsAnalysis)
+        assertFalse(m(-2f).needsAnalysis)   // ya se intentó
+        assertFalse(m(0.4f).needsAnalysis)
+        assertFalse(m(0f).needsAnalysis)
+    }
+}

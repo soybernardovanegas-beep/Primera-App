@@ -14,6 +14,8 @@ data class MusicTrack(
     val bpm: Int = 0,        // pulsos por minuto aproximados; 0 = no se pudo decidir
     val loudDb: Float = 0f,  // volumen medio de la canción (dBFS, negativo); 0 = sin analizar
 ) {
+    /** Falta escucharla. -1 = nunca analizada; -2 = ya se intentó y no se pudo (no se vuelve a intentar). */
+    val needsAnalysis: Boolean get() = energy > -1.5f && energy < 0f
     val energyLabel: String get() = when { energy < 0f -> "sin analizar"; energy >= 0.62f -> "alta"; energy >= 0.35f -> "media"; else -> "baja" }
 }
 

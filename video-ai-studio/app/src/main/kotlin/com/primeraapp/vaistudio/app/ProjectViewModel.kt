@@ -34,6 +34,7 @@ import com.primeraapp.vaistudio.core.TrackKind
 import com.primeraapp.vaistudio.projects.ProjectMeta
 import com.primeraapp.vaistudio.projects.ProjectStore
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -806,27 +807,28 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
      */
     private suspend fun libraryWithProfiles(): List<MusicTrack> {
         val all = withContext(Dispatchers.IO) { musicStore.list() }
-        val missing = all.count { it.energy < 0f }
+        val missing = all.count { it.needsAnalysis }
         if (missing == 0) return all
         var n = 0
-        val out = withContext(Dispatchers.IO) {
-            all.map { m ->
-                if (m.energy >= 0f) m else {
-                    _state.update { it.copy(busy = Busy("Escuchando tus canciones para elegir mejor (${++n} de $missing)…", (n - 1f) / missing)) }
-                    runCatching {
+        try {
+            withContext(Dispatchers.IO) {
+                for (m in all) {
+                    if (!m.needsAnalysis) continue
+                    this.ensureActive()
+                    _state.update { it.copy(busy = Busy("Escuchando tus canciones (solo esta vez; queda guardado) (${++n} de $missing)…", (n - 1f) / missing)) }
+                    // Cada canción se guarda apenas se escucha: si cancelas o se corta, lo hecho no se pierde ni se repite.
+                    val p = runCatching {
                         val lv = SilenceAnalyzer.levels(app, Uri.fromFile(musicStore.file(m)), { false })
-                        val p = com.primeraapp.vaistudio.core.MusicFeatures.analyze(lv, SilenceAnalyzer.WINDOW_MS)
-                        if (p.energy < 0f) m else {
-                            val tags = com.primeraapp.vaistudio.core.MusicFeatures.suggestMoods(p)
-                            musicStore.setProfile(m.id, p, tags)
-                            m.copy(energy = p.energy, bpm = p.bpm, loudDb = p.loudDb, tags = if (m.tags.isEmpty()) tags else m.tags)
-                        }
-                    }.getOrDefault(m)
+                        com.primeraapp.vaistudio.core.MusicFeatures.analyze(lv, SilenceAnalyzer.WINDOW_MS)
+                    }.getOrNull()
+                    if (p != null && p.energy >= 0f) musicStore.setProfile(m.id, p, com.primeraapp.vaistudio.core.MusicFeatures.suggestMoods(p))
+                    else musicStore.setProfile(m.id, com.primeraapp.vaistudio.core.MusicProfile(-2f, 0, 0f), emptyList())   // no analizable: no insistir
                 }
             }
+        } finally {
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { _state.update { it.copy(music = musicStore.list()) } }
         }
-        _state.update { it.copy(music = out) }
-        return out
+        return musicStore.list()
     }
 
     private suspend fun pickPodcastMusic(mode: String, t: Timeline): Triple<Pair<MusicTrack?, MusicTrack?>, List<String>, String?> {

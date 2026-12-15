@@ -94,3 +94,7 @@ No verificado en teléfono: el volumen real de la intro/salida y que la salida s
 - IA → Textos animados: en horizontal las cifras/ideas salen arriba; en vertical, bajo la cara (zona media-baja).
 - Editor → «Música y voz en off» → «Música con IA (de tu biblioteca)»: debe agregar una canción, con mensaje del motivo; se deshace desde «Historial».
 - La posición vertical de textos y subtítulos ahora llega hasta abajo (0.06–0.92).
+
+## v37 – las canciones se escuchan una sola vez
+- Primera vez con la IA de música: «Escuchando tus canciones (solo esta vez)…». Cancela a la mitad y vuelve a pedirlo: debe seguir donde quedó, no desde cero.
+- Para elegir música de otros reels o clips ya no debe volver a aparecer ese mensaje (salvo canciones nuevas).
