@@ -134,3 +134,17 @@ class ProjectStoreTest {
         assertFalse(back[0].duck); assertEquals(6_000L, back[0].trimStartMs); assertTrue(back[1].duck)
     }
 }
+
+class MusicProfileStoreTest {
+    @Test fun profileIsSavedAndSuggestedTagsOnlyFillEmptyOnes() {
+        val dir = File.createTempFile("mus", "").also { it.delete(); it.mkdirs() }
+        val store = MusicLibraryStore(dir)
+        File(dir, "a.mp3").writeText("x"); File(dir, "b.mp3").writeText("x")
+        store.add(MusicTrack("a", "A", "a.mp3", 60_000)); store.add(MusicTrack("b", "B", "b.mp3", 60_000, tags = listOf("divertida")))
+        val p = MusicProfile(0.8f, 125, -15f)
+        store.setProfile("a", p, listOf("energética")); store.setProfile("b", p, listOf("energética"))
+        val l = store.list().associateBy { it.id }
+        assertEquals(0.8f, l.getValue("a").energy, 0.001f); assertEquals(125, l.getValue("a").bpm); assertEquals(-15f, l.getValue("a").loudDb, 0.001f)
+        assertEquals(listOf("energética"), l.getValue("a").tags); assertEquals(listOf("divertida"), l.getValue("b").tags)
+    }
+}

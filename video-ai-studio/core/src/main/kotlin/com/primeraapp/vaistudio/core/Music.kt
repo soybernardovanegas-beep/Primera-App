@@ -10,7 +10,70 @@ data class MusicTrack(
     val durationMs: Long,
     val tags: List<String> = emptyList(),
     val hookMs: Long = 0,   // dónde arranca con fuerza la canción (para saltar la intro); se calcula al importar
-)
+    val energy: Float = -1f, // 0 = muy tranquila … 1 = muy intensa; -1 = aún sin analizar
+    val bpm: Int = 0,        // pulsos por minuto aproximados; 0 = no se pudo decidir
+    val loudDb: Float = 0f,  // volumen medio de la canción (dBFS, negativo); 0 = sin analizar
+) {
+    val energyLabel: String get() = when { energy < 0f -> "sin analizar"; energy >= 0.62f -> "alta"; energy >= 0.35f -> "media"; else -> "baja" }
+}
+
+/** Lo que se mide de una canción escuchándola (en el teléfono, sin enviarla a ningún lado). */
+data class MusicProfile(val energy: Float, val bpm: Int, val loudDb: Float)
+
+object MusicFeatures {
+    /**
+     * Perfil aproximado a partir del volumen por ventanas ([levelsDb] en dBFS cada [windowMs] ms).
+     * energía = volumen medio (60 %) + cuánto "golpea" (subidas bruscas, 40 %); bpm = repetición de los golpes (70–160).
+     * Son estimaciones para ayudar a elegir, no medidas de estudio.
+     */
+    fun analyze(levelsDb: FloatArray, windowMs: Int): MusicProfile {
+        val v = levelsDb.filter { it > -60f }
+        if (levelsDb.size < 50 || v.size < 25 || windowMs <= 0) return MusicProfile(-1f, 0, 0f)
+        val loud = v.average().toFloat()
+        val onset = FloatArray(levelsDb.size) { i -> if (i == 0) 0f else maxOf(0f, levelsDb[i] - levelsDb[i - 1]) }
+        val flux = onset.average().toFloat()
+        val energy = (0.6f * ((loud + 30f) / 18f).coerceIn(0f, 1f) + 0.4f * (flux / 1.2f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
+        return MusicProfile(energy, bpmOf(onset, windowMs), loud)
+    }
+
+    private fun bpmOf(onset: FloatArray, windowMs: Int): Int {
+        val n = onset.size
+        val mean = onset.average().toFloat()
+        val x = FloatArray(n) { onset[it] - mean }
+        val minLag = (60_000.0 / 180 / windowMs).toInt().coerceAtLeast(2)
+        val maxLag = (60_000.0 / 60 / windowMs).toInt().coerceAtMost(n / 3)
+        if (maxLag <= minLag) return 0
+        var best = 0; var bestScore = 0f; var sum = 0f; var count = 0
+        val r = FloatArray(maxLag + 1)
+        for (lag in minLag..maxLag) {
+            var acc = 0f
+            for (i in lag until n) acc += x[i] * x[i - lag]
+            r[lag] = acc / (n - lag)
+            sum += r[lag]; count++
+            if (r[lag] > bestScore) { bestScore = r[lag]; best = lag }
+        }
+        if (best == 0 || bestScore <= 0f || bestScore < (sum / count) * 1.4f) return 0
+        var bpm = 60_000.0 / (best * windowMs)
+        while (bpm < 70) bpm *= 2
+        while (bpm > 160) bpm /= 2
+        return Math.round(bpm).toInt()
+    }
+
+    /** Estilos sugeridos (de [MusicMoods.ALL]) según energía y ritmo, para canciones que el usuario aún no etiquetó. */
+    fun suggestMoods(p: MusicProfile): List<String> = when {
+        p.energy < 0f -> emptyList()
+        p.energy >= 0.62f -> if (p.bpm >= 118) listOf("energética", "motivadora") else listOf("motivadora", "dramática")
+        p.energy >= 0.35f -> if (p.bpm >= 100) listOf("inspiradora", "tecnológica") else listOf("inspiradora")
+        else -> listOf("tranquila", "emotiva")
+    }
+
+    /** Volumen para que todas las canciones queden parejas bajo la voz: las muy fuertes bajan y las suaves suben (entre 0,55× y 1,6× de [base]). */
+    fun volumeFor(m: MusicTrack, base: Float): Float {
+        if (m.loudDb >= -1f) return base
+        val factor = Math.pow(10.0, ((-18f - m.loudDb) / 20f).toDouble()).toFloat().coerceIn(0.55f, 1.6f)
+        return (base * factor).coerceAtMost(0.6f)
+    }
+}
 
 object MusicMoods {
     val ALL = listOf("energética", "tranquila", "motivadora", "divertida", "dramática", "inspiradora", "tecnológica", "emotiva")
@@ -86,13 +149,13 @@ object PodcastMusic {
             val trim = trimFor(m, INTRO_MS)
             val len = minOf(INTRO_MS, m.durationMs - trim)
             if (len > 1_000) added += AudioTrack(kind = TrackKind.MUSIC, uri = uri, name = INTRO_PREFIX + m.name, durationMs = len,
-                startMs = 0, volume = INTRO_VOLUME, trimStartMs = trim, duck = false)
+                startMs = 0, volume = MusicFeatures.volumeFor(m, INTRO_VOLUME), trimStartMs = trim, duck = false)
         }
         outro?.let { (m, uri) ->
             val trim = trimFor(m, OUTRO_MS)
             val len = minOf(OUTRO_MS, m.durationMs - trim)
             if (len > 1_000) added += AudioTrack(kind = TrackKind.MUSIC, uri = uri, name = OUTRO_PREFIX + m.name, durationMs = len,
-                startMs = total - len, volume = OUTRO_VOLUME, trimStartMs = trim, duck = true)
+                startMs = total - len, volume = MusicFeatures.volumeFor(m, OUTRO_VOLUME), trimStartMs = trim, duck = true)
         }
         return t.copy(tracks = kept + added, duckMusic = true)
     }

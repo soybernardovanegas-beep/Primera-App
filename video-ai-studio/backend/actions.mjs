@@ -129,12 +129,15 @@ export function normalizeReels(raw, cues, count, reelSec) {
 }
 
 // ---------- Música para reels: la IA elige de la biblioteca del usuario (solo nombres, estilos y duraciones; nunca audio) ----------
+/** Energía medida en el teléfono (0–1, o -1 si aún no se analizó) en palabras para el prompt. */
+export const energyWord = (e) => { const n = Number(e); return !Number.isFinite(n) || n < 0 ? 'energía sin medir' : n >= 0.62 ? 'energía alta' : n >= 0.35 ? 'energía media' : 'energía baja'; };
+
 export const MUSIC_PROMPT = (reels, tracks, lang) => `Eres editor de reels (TikTok, Reels, Shorts) en ${lang}. Debes elegir la música de fondo de cada reel usando SOLO las canciones de la biblioteca del usuario.
-Biblioteca (id | nombre | estilos | duración en segundos):
-${tracks.map((t) => `${t.id} | ${t.name} | ${t.tags.join(', ') || 'sin estilos'} | ${Math.round(t.durationMs / 1000)}`).join('\n')}
+Biblioteca (id | nombre | estilos | duración en segundos | energía medida al escuchar la canción | ritmo):
+${tracks.map((t) => `${t.id} | ${t.name} | ${t.tags.join(', ') || 'sin estilos'} | ${Math.round(t.durationMs / 1000)} | ${energyWord(t.energy)} | ${Number(t.bpm) > 0 ? `${Math.round(t.bpm)} bpm` : 'ritmo no medido'}`).join('\n')}
 Reels (índice | título | por qué funciona | texto que se dice):
 ${reels.map((r, i) => `${i} | ${r.title} | ${r.reason} | ${r.text.slice(0, 500)}`).join('\n')}
-Para cada reel elige la canción cuyo estilo y nombre mejor acompañen el tono de lo que se dice (ritmo, emoción, energía). Prefiere canciones que duren al menos lo que dura el reel. Si hay suficientes canciones, no repitas la misma en dos reels.
+Para cada reel elige la canción cuyo estilo y nombre mejor acompañen el tono de lo que se dice (ritmo, emoción, energía). Usa la energía y el ritmo medidos: una idea urgente o motivadora pide energía alta y más bpm; una reflexión, historia o despedida pide energía baja o media y menos bpm; una intro debe invitar a escuchar sin tapar la voz. Si dos canciones sirven igual, prefiere la que tenga energía medida. Prefiere canciones que duren al menos lo que dura el reel. Si hay suficientes canciones, no repitas la misma en dos reels.
 Devuelve SOLO JSON: picks = lista con reelIndex, trackId (exactamente un id de la biblioteca) y why (una frase). NO inventes ids.`;
 
 export const MUSIC_SCHEMA = {

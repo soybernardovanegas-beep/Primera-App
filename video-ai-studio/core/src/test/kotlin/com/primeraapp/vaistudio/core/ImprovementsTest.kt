@@ -202,3 +202,42 @@ class TextAnimatorTest {
         assertTrue(f.alpha > 0f && f.alpha <= 1f)
     }
 }
+
+class MusicFeaturesTest {
+    /** Envolvente de 20 ms: fondo de [base] dB con un golpe de +[hit] dB cada [periodMs]. */
+    private fun pulses(seconds: Int, periodMs: Int, base: Float = -40f, hit: Float = 22f): FloatArray {
+        val w = 20; val n = seconds * 1000 / w
+        return FloatArray(n) { i -> if ((i * w) % periodMs < w * 2) base + hit else base }
+    }
+    @Test fun findsTheTempoOfARegularPulse() {
+        assertEquals(120.0, MusicFeatures.analyze(pulses(40, 500), 20).bpm.toDouble(), 4.0)
+        assertEquals(100.0, MusicFeatures.analyze(pulses(40, 600), 20).bpm.toDouble(), 4.0)
+    }
+    @Test fun aFlatSignalHasNoTempo() {
+        assertEquals(0, MusicFeatures.analyze(FloatArray(2000) { -30f }, 20).bpm)
+    }
+    @Test fun loudPunchySongsHaveMoreEnergyThanSoftFlatOnes() {
+        // música real nunca es plana: se agrega una variación determinista de ±3 dB entre ventanas
+        val loudBase = pulses(40, 500, base = -16f, hit = 10f)
+        val punchy = MusicFeatures.analyze(FloatArray(loudBase.size) { loudBase[it] + ((it * 7919) % 7 - 3) }, 20)
+        val soft = MusicFeatures.analyze(FloatArray(2000) { -36f }, 20)
+        assertTrue(punchy.energy > 0.62f); assertTrue(soft.energy < 0.35f)
+    }
+    @Test fun tooShortOrSilentGivesNoProfile() {
+        assertEquals(-1f, MusicFeatures.analyze(FloatArray(10) { -20f }, 20).energy, 0f)
+        assertEquals(-1f, MusicFeatures.analyze(FloatArray(2000) { -90f }, 20).energy, 0f)
+    }
+    @Test fun moodsFollowEnergy() {
+        assertEquals(listOf("energética", "motivadora"), MusicFeatures.suggestMoods(MusicProfile(0.8f, 125, -14f)))
+        assertEquals(listOf("tranquila", "emotiva"), MusicFeatures.suggestMoods(MusicProfile(0.2f, 70, -30f)))
+        assertTrue(MusicFeatures.suggestMoods(MusicProfile(-1f, 0, 0f)).isEmpty())
+    }
+    @Test fun volumeEvensOutLoudAndSoftSongsAndKeepsUnknownAsIs() {
+        val base = 0.25f
+        fun t(db: Float) = MusicTrack(name = "x", fileName = "x", durationMs = 1000, loudDb = db)
+        assertEquals(base, MusicFeatures.volumeFor(t(0f), base), 0f)
+        assertTrue(MusicFeatures.volumeFor(t(-10f), base) < base)
+        assertTrue(MusicFeatures.volumeFor(t(-28f), base) > base)
+        assertTrue(MusicFeatures.volumeFor(t(-60f), base) <= base * 1.6f + 0.0001f)
+    }
+}

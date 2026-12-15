@@ -84,7 +84,7 @@ class TranscriptionClient(
     /** La IA elige la música de cada reel entre las canciones de la biblioteca. Viajan nombres, estilos y duraciones; nunca audio. */
     fun music(reels: List<Triple<String, String, String>>, tracks: List<com.primeraapp.vaistudio.core.MusicTrack>, lang: String = "es"): List<MusicChoice> {
         val r = org.json.JSONArray(); reels.forEach { (title, reason, text) -> r.put(JSONObject().put("title", title).put("reason", reason).put("text", text)) }
-        val t = org.json.JSONArray(); tracks.forEach { t.put(JSONObject().put("id", it.id).put("name", it.name).put("durationMs", it.durationMs).put("tags", org.json.JSONArray(it.tags))) }
+        val t = org.json.JSONArray(); tracks.forEach { t.put(JSONObject().put("id", it.id).put("name", it.name).put("durationMs", it.durationMs).put("tags", org.json.JSONArray(it.tags)).put("energy", it.energy.toDouble()).put("bpm", it.bpm)) }
         return MusicParser.parse(postJson("/music", JSONObject().put("reels", r).put("tracks", t).put("lang", lang)), reels.size, tracks.map { it.id }.toSet())
     }
 

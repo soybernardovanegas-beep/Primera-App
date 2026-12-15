@@ -800,10 +800,39 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
      * Elige la música de intro y de salida de un podcast. [mode]: "ai" (la IA lee cómo empieza y cómo termina el episodio),
      * "order" (las dos primeras canciones de tu biblioteca) o "none". Si la IA falla o faltan subtítulos, cae a "order" y lo dice.
      */
+    /**
+     * Canciones de la biblioteca con su perfil de audio (energía, ritmo, volumen medio). Las que aún no lo tienen
+     * (subidas antes de esta función) se analizan una sola vez en el teléfono y se guardan; el audio nunca sale del teléfono.
+     */
+    private suspend fun libraryWithProfiles(): List<MusicTrack> {
+        val all = withContext(Dispatchers.IO) { musicStore.list() }
+        val missing = all.count { it.energy < 0f }
+        if (missing == 0) return all
+        var n = 0
+        val out = withContext(Dispatchers.IO) {
+            all.map { m ->
+                if (m.energy >= 0f) m else {
+                    _state.update { it.copy(busy = Busy("Escuchando tus canciones para elegir mejor (${++n} de $missing)…", (n - 1f) / missing)) }
+                    runCatching {
+                        val lv = SilenceAnalyzer.levels(app, Uri.fromFile(musicStore.file(m)), { false })
+                        val p = com.primeraapp.vaistudio.core.MusicFeatures.analyze(lv, SilenceAnalyzer.WINDOW_MS)
+                        if (p.energy < 0f) m else {
+                            val tags = com.primeraapp.vaistudio.core.MusicFeatures.suggestMoods(p)
+                            musicStore.setProfile(m.id, p, tags)
+                            m.copy(energy = p.energy, bpm = p.bpm, loudDb = p.loudDb, tags = if (m.tags.isEmpty()) tags else m.tags)
+                        }
+                    }.getOrDefault(m)
+                }
+            }
+        }
+        _state.update { it.copy(music = out) }
+        return out
+    }
+
     private suspend fun pickPodcastMusic(mode: String, t: Timeline): Triple<Pair<MusicTrack?, MusicTrack?>, List<String>, String?> {
         val none = Triple(null to null, emptyList<String>(), null as String?)
         if (mode == "none") return none
-        val lib = withContext(Dispatchers.IO) { musicStore.list() }
+        val lib = libraryWithProfiles()
         if (lib.isEmpty()) return Triple(null to null, emptyList(), "Tu biblioteca de música está vacía: el podcast queda sin intro ni salida musical. Sube canciones en IA → Mi música.")
         val order = com.primeraapp.vaistudio.core.MusicPicker.inOrder(lib, listOf(PodcastMusic.INTRO_MS, PodcastMusic.OUTRO_MS))
         val byOrder = Triple(order[0] to order[1], emptyList<String>(), null as String?)
@@ -1192,10 +1221,10 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                             dur == null -> { file.delete(); failed += "$name: no pude leer la duración (¿es un audio válido? prueba con MP3 o M4A)" }
                             dur < 5_000 -> { file.delete(); failed += "$name: dura menos de 5 s" }
                             else -> {
-                                val hook = runCatching {
-                                    com.primeraapp.vaistudio.core.MusicPicker.hookStartMs(SilenceAnalyzer.levels(app, Uri.fromFile(file), { false }), SilenceAnalyzer.WINDOW_MS, dur, 15_000)
-                                }.getOrDefault(0L)
-                                musicStore.add(com.primeraapp.vaistudio.core.MusicTrack(id, safe.substringBeforeLast('.'), file.name, dur, hookMs = hook)); added += name
+                                val lv = runCatching { SilenceAnalyzer.levels(app, Uri.fromFile(file), { false }) }.getOrDefault(FloatArray(0))
+                                val hook = runCatching { com.primeraapp.vaistudio.core.MusicPicker.hookStartMs(lv, SilenceAnalyzer.WINDOW_MS, dur, 15_000) }.getOrDefault(0L)
+                                val prof = com.primeraapp.vaistudio.core.MusicFeatures.analyze(lv, SilenceAnalyzer.WINDOW_MS)
+                                musicStore.add(com.primeraapp.vaistudio.core.MusicTrack(id, safe.substringBeforeLast('.'), file.name, dur, com.primeraapp.vaistudio.core.MusicFeatures.suggestMoods(prof), hook, prof.energy, prof.bpm, prof.loudDb)); added += name
                             }
                         }
                     } catch (e: Throwable) {
@@ -1226,7 +1255,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         Triple<List<com.primeraapp.vaistudio.core.MusicTrack?>, List<String>, String?> {
         val none = Triple(windows.map { null }, emptyList<String>(), null as String?)
         if (mode == "none") return none
-        val lib = withContext(Dispatchers.IO) { musicStore.list() }
+        val lib = libraryWithProfiles()
         if (lib.isEmpty()) return Triple(windows.map { null }, emptyList(), "Tu biblioteca de música está vacía: los reels quedan sin música. Sube canciones en IA → Mi música.")
         val order = com.primeraapp.vaistudio.core.MusicPicker.inOrder(lib, windows.map { it.last - it.first + 1 })
         if (mode != "ai") return Triple(order, emptyList(), null)
@@ -1306,7 +1335,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                             if (!dst.exists()) src.copyTo(dst)
                             val reelMs = tl.totalMs
                             val trim = if (m.hookMs > 0 && m.durationMs - m.hookMs >= reelMs) m.hookMs else 0L   // salta la intro si queda canción suficiente
-                            tl = TimelineOps.addTrack(tl, AudioTrack(kind = TrackKind.MUSIC, uri = Uri.fromFile(dst).toString(), name = m.name, durationMs = m.durationMs - trim, volume = 0.25f, trimStartMs = trim))
+                            tl = TimelineOps.addTrack(tl, AudioTrack(kind = TrackKind.MUSIC, uri = Uri.fromFile(dst).toString(), name = m.name, durationMs = m.durationMs - trim, volume = com.primeraapp.vaistudio.core.MusicFeatures.volumeFor(m, 0.25f), trimStartMs = trim))
                                 .copy(duckMusic = tl.subtitles.isNotEmpty())   // baja la música cuando hay voz
                         }
                     }

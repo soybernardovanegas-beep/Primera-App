@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizePlan, normalizeContent, normalizeReels, normalizeMusic, MAX_ACTIONS } from './actions.mjs';
+import { MUSIC_PROMPT, energyWord, normalizePlan, normalizeContent, normalizeReels, normalizeMusic, MAX_ACTIONS } from './actions.mjs';
 
 test('limita rangos y rellena valores por defecto', () => {
   const p = normalizePlan({ actions: [{ type: 'set_speed', speed: 99 }, { type: 'remove_silences', sensitivity: 5, minSilenceMs: 10 }, { type: 'trim_to_duration', seconds: 'x' }], unsupported: [] });
@@ -61,4 +61,11 @@ test('música: con pocas canciones sí puede repetir; basura no revienta', () =>
   const p = normalizeMusic({ picks: [{ reelIndex: 0, trackId: 'a', why: '' }, { reelIndex: 1, trackId: 'a', why: '' }] }, 2, [{ id: 'a' }]);
   assert.equal(p.length, 2);
   assert.deepEqual(normalizeMusic(undefined, 3, lib), []);
+});
+
+test('el prompt de música incluye energía y ritmo medidos de cada canción', () => {
+  const p = MUSIC_PROMPT([{ title: 'a', reason: 'b', text: 'c' }], [{ id: 'x1', name: 'Rápida', tags: ['energética'], durationMs: 120000, energy: 0.8, bpm: 128 }, { id: 'x2', name: 'Vieja', tags: [], durationMs: 90000, energy: -1, bpm: 0 }], 'español');
+  assert.match(p, /x1 \| Rápida \| energética \| 120 \| energía alta \| 128 bpm/);
+  assert.match(p, /x2 \| Vieja \| sin estilos \| 90 \| energía sin medir \| ritmo no medido/);
+  assert.equal(energyWord(0.2), 'energía baja'); assert.equal(energyWord(0.5), 'energía media');
 });

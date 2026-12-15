@@ -125,6 +125,7 @@ const server = http.createServer(async (req, res) => {
       const { reels, tracks, lang } = await readJson(req);
       const rs = (Array.isArray(reels) ? reels : []).slice(0, 8).map((r) => ({ title: String(r?.title ?? '').slice(0, 80), reason: String(r?.reason ?? '').slice(0, 200), text: String(r?.text ?? '') }));
       const ts = (Array.isArray(tracks) ? tracks : []).slice(0, 200).map((t) => ({ id: String(t?.id ?? ''), name: String(t?.name ?? '').slice(0, 80), durationMs: Number(t?.durationMs) || 0,
+        energy: Number.isFinite(Number(t?.energy)) ? Number(t.energy) : -1, bpm: Math.max(0, Math.min(250, Math.round(Number(t?.bpm)) || 0)),
         tags: (Array.isArray(t?.tags) ? t.tags : []).map((x) => String(x).slice(0, 30)).slice(0, 8) })).filter((t) => t.id);
       if (!rs.length || !ts.length) return send(400, { error: 'Faltan reels o canciones en la biblioteca.' });
       const picks = normalizeMusic(await gemini(MUSIC_PROMPT(rs, ts, LANGS[lang] || LANGS.es), MUSIC_SCHEMA), rs.length, ts);

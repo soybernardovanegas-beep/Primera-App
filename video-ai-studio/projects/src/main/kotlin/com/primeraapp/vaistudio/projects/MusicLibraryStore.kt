@@ -20,6 +20,9 @@ class MusicLibraryStore(val dir: File) {
 
     fun add(t: MusicTrack) = write(list().filter { it.id != t.id } + t)
     fun setTags(id: String, tags: List<String>) = write(list().map { if (it.id == id) it.copy(tags = tags.distinct()) else it })
+    /** Guarda lo medido de la canción; las etiquetas sugeridas solo se usan si la persona no puso las suyas. */
+    fun setProfile(id: String, p: com.primeraapp.vaistudio.core.MusicProfile, suggestedTags: List<String>) =
+        write(list().map { if (it.id == id) it.copy(energy = p.energy, bpm = p.bpm, loudDb = p.loudDb, tags = if (it.tags.isEmpty()) suggestedTags else it.tags) else it })
     fun remove(id: String) {
         list().firstOrNull { it.id == id }?.let { File(dir, it.fileName).delete() }
         write(list().filter { it.id != id })
@@ -28,12 +31,13 @@ class MusicLibraryStore(val dir: File) {
     private fun write(all: List<MusicTrack>) {
         dir.mkdirs()
         val tmp = File(index.path + ".tmp")
-        tmp.writeText(JSONArray(all.map { JSONObject().put("id", it.id).put("name", it.name).put("file", it.fileName).put("dur", it.durationMs).put("hook", it.hookMs).put("tags", JSONArray(it.tags)) }).toString())
+        tmp.writeText(JSONArray(all.map { JSONObject().put("id", it.id).put("name", it.name).put("file", it.fileName).put("dur", it.durationMs).put("hook", it.hookMs).put("energy", it.energy.toDouble()).put("bpm", it.bpm).put("loud", it.loudDb.toDouble()).put("tags", JSONArray(it.tags)) }).toString())
         if (!tmp.renameTo(index)) { index.delete(); check(tmp.renameTo(index)) { "No pude guardar la biblioteca" } }
     }
 
     private fun parse(o: JSONObject): MusicTrack {
         val t = o.optJSONArray("tags")
-        return MusicTrack(o.getString("id"), o.getString("name"), o.getString("file"), o.getLong("dur"), (0 until (t?.length() ?: 0)).map { t!!.getString(it) }, o.optLong("hook", 0))
+        return MusicTrack(o.getString("id"), o.getString("name"), o.getString("file"), o.getLong("dur"), (0 until (t?.length() ?: 0)).map { t!!.getString(it) }, o.optLong("hook", 0),
+            o.optDouble("energy", -1.0).toFloat(), o.optInt("bpm", 0), o.optDouble("loud", 0.0).toFloat())
     }
 }
