@@ -427,9 +427,13 @@ private fun MusicPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolea
         Text("Sube aquí las canciones que quieras usar y márcales el estilo. La app no descarga música por su cuenta: usa solo música que puedas usar comercialmente (revisa la licencia de donde la bajes) y, si exige dar crédito, ponlo en tu publicación. La IA elige entre estas canciones para cada reel.",
             style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { pick.launch(arrayOf("audio/*")) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Subir canciones") }
+            // además de "audio/*" se aceptan archivos de tipo desconocido: algunos MP3 pasados desde el PC o descargados llegan sin tipo y el selector los oculta
+            Button(onClick = { pick.launch(arrayOf("audio/*", "application/ogg", "application/octet-stream")) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Subir canciones") }
+            OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, enabled = enabled) { Text("Ver todos los archivos") }
             if (state.music.isNotEmpty()) OutlinedButton(onClick = { open = !open }) { Text(if (open) "Ocultar lista" else "Ver lista (${state.music.size})") }
         }
+        Text("Si el selector sale vacío («Recientes: sin elementos»), no es que no tengas canciones: abre el menú ☰ del selector, entra a «Almacenamiento interno» y busca la carpeta donde las guardaste (Descargas, Música, Documents…). Si siguen sin salir, toca «Ver todos los archivos».",
+            style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         state.musicReport?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (state.music.isEmpty()) Text("Aún no hay canciones.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         else if (!open) Text("${state.music.size} canción(es) en la biblioteca.", style = MaterialTheme.typography.bodySmall)
