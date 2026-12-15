@@ -54,3 +54,7 @@ El servidor valida: solo ids de la biblioteca, una canción por reel y sin repet
 
 ## Transcripción literal (`/transcribe?...&verbatim=1`)
 Conserva muletillas (eh, mm, este, o sea) como subtítulos cortos para poder quitarlas con "Quitar muletillas". No hay garantía de que el modelo las conserve siempre.
+
+## Gemini saturado (503) y reintentos
+Los errores 429/500/502/503/504 de Gemini casi siempre son pasajeros («modelo saturado»). El servicio reintenta solo (hasta 3 veces con espera creciente, respetando `Retry-After`) y, si el modelo principal sigue saturado, prueba un modelo de respaldo: `TRANSCRIBE_FALLBACK_MODEL` (por defecto `TEXT_MODEL`) para transcribir y `TEXT_FALLBACK_MODEL` (por defecto `GEMINI_MODEL`) para texto. Si todo sigue saturado responde **503** con un mensaje claro y no gasta el límite diario. La app, además, reintenta 2 veces por su cuenta cada parte de una transcripción larga.
+

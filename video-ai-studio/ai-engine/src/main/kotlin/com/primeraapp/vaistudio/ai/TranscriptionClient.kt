@@ -6,7 +6,8 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-class TranscriptionException(message: String) : Exception(message)
+/** [busy] = el servicio o Gemini están saturados un momento (502/503/504): vale la pena reintentar en unos segundos. */
+class TranscriptionException(message: String, val busy: Boolean = false) : Exception(message)
 
 /**
  * Cliente del servicio de transcripción propio (ver /backend). La app no habla nunca con Gemini
@@ -36,14 +37,7 @@ class TranscriptionClient(
 
             val code = conn.responseCode
             val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText().orEmpty()
-            if (code !in 200..299) throw TranscriptionException(
-                when (code) {
-                    401 -> "El código del servicio no es correcto."
-                    413 -> "El audio es demasiado grande para el servicio."
-        429 -> runCatching { JSONObject(body).getString("error") }.getOrDefault("Llegaste al límite diario de uso.")
-                    else -> "El servicio respondió $code" + (runCatching { ": " + JSONObject(body).getString("error") }.getOrDefault(""))
-                }
-            )
+            if (code !in 200..299) throw failure(code, body)
             val arr = JSONObject(body).getJSONArray("cues")
             return (0 until arr.length()).map { arr.getJSONObject(it) }.map {
                 SubtitleCue(startMs = it.getLong("startMs"), endMs = it.getLong("endMs"), text = it.getString("text"))
@@ -91,7 +85,7 @@ class TranscriptionClient(
             val code = conn.responseCode
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText().orEmpty()
             if (code == 401) throw TranscriptionException("Este código no es de administrador (define ADMIN_CODE en el servicio).")
-            if (code !in 200..299) throw TranscriptionException(describeError(code, text))
+            if (code !in 200..299) throw failure(code, text)
             val team = JSONObject(text).getJSONArray("team")
             val labels = listOf("transcribe" to "subtítulos", "assistant" to "asistente/reels/música", "generate" to "generador")
             return (0 until team.length()).joinToString("\n") { i ->
@@ -113,7 +107,7 @@ class TranscriptionClient(
             conn.setRequestProperty("x-app-token", token)
             val code = conn.responseCode
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText().orEmpty()
-            if (code !in 200..299) throw TranscriptionException(describeError(code, text))
+            if (code !in 200..299) throw failure(code, text)
             return Usage.parse(JSONObject(text))
         } catch (e: TranscriptionException) { throw e
         } catch (e: java.io.IOException) { throw TranscriptionException("No pude conectar con el servicio: ${e.message}")
@@ -133,7 +127,7 @@ class TranscriptionClient(
             conn.outputStream.use { it.write(bytes) }
             val code = conn.responseCode
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText().orEmpty()
-            if (code !in 200..299) throw TranscriptionException(describeError(code, text))
+            if (code !in 200..299) throw failure(code, text)
             return JSONObject(text)
         } catch (e: TranscriptionException) { throw e
         } catch (e: java.io.IOException) { throw TranscriptionException("No pude conectar con el servicio: ${e.message}")
@@ -148,11 +142,19 @@ class TranscriptionClient(
         return base
     }
 
-    private fun describeError(code: Int, body: String) = when (code) {
-        401 -> "El código del servicio no es correcto."
-        413 -> "El audio es demasiado grande para el servicio."
-        else -> "El servicio respondió $code" + (runCatching { ": " + JSONObject(body).getString("error") }.getOrDefault(""))
+    private fun failure(code: Int, body: String) = TranscriptionException(describeError(code, body), busy = code in BUSY_CODES)
+
+    private fun describeError(code: Int, body: String): String {
+        val reason = runCatching { JSONObject(body).getString("error") }.getOrNull()
+        return when (code) {
+            401 -> "El código del servicio no es correcto."
+            413 -> "El audio es demasiado grande para el servicio."
+            429 -> reason ?: "Llegaste al límite diario de uso."
+            in BUSY_CODES -> "Gemini (la IA de Google) está saturado en este momento (código $code" + (reason?.let { ": $it" }.orEmpty()) +
+                "). Es pasajero: espera un minuto y vuelve a intentar. Este intento no gastó tu límite diario."
+            else -> "El servicio respondió $code" + (reason?.let { ": $it" }.orEmpty())
+        }
     }
 
-    companion object { const val MAX_BYTES = 14L * 1024 * 1024 }
+    companion object { const val MAX_BYTES = 14L * 1024 * 1024; val BUSY_CODES = setOf(502, 503, 504) }
 }

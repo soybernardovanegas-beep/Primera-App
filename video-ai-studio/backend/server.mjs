@@ -3,6 +3,7 @@
 // o, por persona y con límites: ACCESS_CODES='{"codigo-largo-1":{"name":"Ana","limits":{"transcribe":20}}}'
 import http from 'node:http';
 import { createAccess, loadConfig, same } from './access.mjs';
+import { callGemini } from './gemini.mjs';
 import { normalizeCues, PROMPT } from './cues.mjs';
 import { normalizePlan, normalizeContent, REELS_PROMPT, REELS_SCHEMA, normalizeReels, MUSIC_PROMPT, MUSIC_SCHEMA, normalizeMusic, ASSISTANT_PROMPT, ASSISTANT_SCHEMA, GENERATE_PROMPT, GENERATE_SCHEMA } from './actions.mjs';
 
@@ -10,6 +11,9 @@ const PORT = process.env.PORT || 8787;
 const KEY = process.env.GEMINI_API_KEY;
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'; // transcripción: dio mejores tiempos que el modelo grande
 const TEXT_MODEL = process.env.TEXT_MODEL || 'gemini-3.5-flash'; // asistente y guiones: siguió mejor las instrucciones
+// Si el modelo principal está saturado (503), se prueba este. Cambian con TRANSCRIBE_FALLBACK_MODEL / TEXT_FALLBACK_MODEL.
+const TRANSCRIBE_FALLBACK = process.env.TRANSCRIBE_FALLBACK_MODEL || TEXT_MODEL;
+const TEXT_FALLBACK = process.env.TEXT_FALLBACK_MODEL || MODEL;
 const MAX_BYTES = 14 * 1024 * 1024; // el límite de Gemini inline es 20 MB en total (base64 crece 33 %)
 const LANGS = { es: 'español', en: 'inglés', pt: 'portugués', fr: 'francés' };
 
@@ -24,32 +28,26 @@ async function readBody(req) {
 }
 
 async function transcribe(audio, mime, lang, durationMs, verbatim = false) {
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': KEY },
-    body: JSON.stringify({
+  const { json: j, model } = await callGemini({
+    key: KEY, models: [...new Set([MODEL, TRANSCRIBE_FALLBACK])], log: console.warn,
+    body: {
       contents: [{ parts: [{ text: PROMPT(lang === 'auto' ? null : (LANGS[lang] || LANGS.es), verbatim) }, { inline_data: { mime_type: mime, data: audio.toString('base64') } }] }],
       generationConfig: {
         temperature: 0, responseMimeType: 'application/json',
         responseSchema: { type: 'ARRAY', items: { type: 'OBJECT', properties: { start: { type: 'NUMBER' }, end: { type: 'NUMBER' }, text: { type: 'STRING' } }, required: ['start', 'end', 'text'] } },
       },
-    }),
+    },
   });
-  if (!r.ok) throw Object.assign(new Error(`Gemini respondió ${r.status}`), { status: 502, detail: (await r.text()).slice(0, 300) });
-  const j = await r.json();
   const text = j.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') ?? '[]';
   let raw; try { raw = JSON.parse(text); } catch { throw Object.assign(new Error('Respuesta inválida del modelo'), { status: 502 }); }
-  return { cues: normalizeCues(raw, durationMs), usage: j.usageMetadata };
+  return { cues: normalizeCues(raw, durationMs), usage: j.usageMetadata, model };
 }
 
 async function gemini(prompt, schema) {
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TEXT_MODEL}:generateContent`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': KEY },
-    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2, responseMimeType: 'application/json', responseSchema: schema } }),
+  const { json: j } = await callGemini({
+    key: KEY, models: [...new Set([TEXT_MODEL, TEXT_FALLBACK])], log: console.warn,
+    body: { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2, responseMimeType: 'application/json', responseSchema: schema } },
   });
-  if (!r.ok) throw Object.assign(new Error(`Gemini respondió ${r.status}`), { status: 502, detail: (await r.text()).slice(0, 300) });
-  const j = await r.json();
   try { return JSON.parse(j.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') ?? '{}'); }
   catch { throw Object.assign(new Error('Respuesta inválida del modelo'), { status: 502 }); }
 }
@@ -126,9 +124,9 @@ http.createServer(async (req, res) => {
     if (!/^audio\//.test(mime)) return send(415, { error: 'se espera audio/*' });
     const durationMs = Number(url.searchParams.get('durationMs')) || Infinity;
     const audio = await readBody(req);
-    const { cues, usage } = await transcribe(audio, mime, url.searchParams.get('lang') || 'es', durationMs, url.searchParams.get('verbatim') === '1');
+    const { cues, usage, model } = await transcribe(audio, mime, url.searchParams.get('lang') || 'es', durationMs, url.searchParams.get('verbatim') === '1');
     console.log(`transcribe ${audio.length}B -> ${cues.length} cues`, usage ? JSON.stringify(usage) : '');
-    send(200, { cues, model: MODEL });
+    send(200, { cues, model });
   } catch (e) {
     console.error(e.message, e.detail ?? '');
     send(e.status || 500, { error: e.message });

@@ -430,6 +430,7 @@ private fun MusicPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolea
             Button(onClick = { pick.launch(arrayOf("audio/*")) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Subir canciones") }
             if (state.music.isNotEmpty()) OutlinedButton(onClick = { open = !open }) { Text(if (open) "Ocultar lista" else "Ver lista (${state.music.size})") }
         }
+        state.musicReport?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (state.music.isEmpty()) Text("Aún no hay canciones.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         else if (!open) Text("${state.music.size} canción(es) en la biblioteca.", style = MaterialTheme.typography.bodySmall)
         if (open) Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {

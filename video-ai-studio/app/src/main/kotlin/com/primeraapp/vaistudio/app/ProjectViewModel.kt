@@ -13,6 +13,7 @@ import com.primeraapp.vaistudio.ai.AssistantAction
 import com.primeraapp.vaistudio.ai.AssistantPlan
 import com.primeraapp.vaistudio.ai.GeneratedContent
 import com.primeraapp.vaistudio.ai.TranscriptionClient
+import com.primeraapp.vaistudio.ai.TranscriptionException
 import com.primeraapp.vaistudio.audio.CueAligner
 import com.primeraapp.vaistudio.audio.SilenceAnalyzer
 import com.primeraapp.vaistudio.video.FaceFramer
@@ -145,6 +146,7 @@ data class EditorState(
     val verbatim: Boolean = false,                    // transcripción literal (conserva muletillas)
     val batchResults: List<ResultFile> = emptyList(), // reels exportados de una vez
     val teamUsage: String? = null,
+    val musicReport: String? = null,                  // resultado de la última importación de canciones (se muestra dentro de «Mi música»)
     val savedTimeline: Timeline? = null,              // lo último que quedó escrito en disco (para el indicador de guardado)
     val savedAtMs: Long? = null,
     val saveError: String? = null,
@@ -611,10 +613,19 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun durationOf(file: File): Long? {
         val r = MediaMetadataRetriever()
-        return try {
+        val viaRetriever = try {
             r.setDataSource(file.absolutePath)
             r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
         } catch (e: Exception) { null } finally { r.release() }
+        if (viaRetriever != null && viaRetriever > 0) return viaRetriever
+        // algunos formatos (ogg, opus, flac…) no los lee el primero: se prueba con el extractor del sistema
+        val ex = android.media.MediaExtractor()
+        return try {
+            ex.setDataSource(file.absolutePath)
+            (0 until ex.trackCount).map { ex.getTrackFormat(it) }
+                .firstOrNull { (it.getString(android.media.MediaFormat.KEY_MIME) ?: "").startsWith("audio/") && it.containsKey(android.media.MediaFormat.KEY_DURATION) }
+                ?.let { it.getLong(android.media.MediaFormat.KEY_DURATION) / 1000 }
+        } catch (e: Exception) { null } finally { ex.release() }
     }
 
     /** Graba la voz en off desde el cabezal actual. El permiso de micrófono lo pide la pantalla. */
@@ -889,6 +900,20 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     /** Extrae el audio de la línea de tiempo, lo transcribe y ajusta los tiempos a la voz real. Dentro de [runTask]. */
+    /** Si Gemini está saturado un momento (502/503/504), espera y reintenta hasta 2 veces antes de rendirse; así una parte de un podcast largo no tira todo el trabajo. */
+    private suspend fun <T> retryWhenBusy(label: String, f: suspend () -> T): T {
+        var attempt = 0
+        while (true) {
+            try { return f() }
+            catch (e: TranscriptionException) {
+                if (!e.busy || attempt >= 2) throw e
+                attempt++
+                val wait = 15 * attempt
+                for (s in wait downTo 1) { _state.update { it.copy(busy = Busy("$label: Gemini está saturado, reintento en $s s ($attempt de 2)…")) }; kotlinx.coroutines.delay(1000) }
+            }
+        }
+    }
+
     private suspend fun transcribeToCues(lang: String): List<SubtitleCue> {
         val cl = client()
         val timeline = _state.value.timeline
@@ -902,7 +927,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             val m4a = extractM4a(if (parts.size > 1) TimelineOps.slice(timeline, from, to) else timeline, "Extrayendo audio$tag…")
             try {
                 _state.update { it.copy(busy = Busy("Transcribiendo$tag…")) }
-                val raw = withContext(Dispatchers.IO) { cl.transcribe(m4a, "audio/mp4", lang, to - from, _state.value.verbatim) }
+                val raw = retryWhenBusy("Transcribiendo$tag") { withContext(Dispatchers.IO) { cl.transcribe(m4a, "audio/mp4", lang, to - from, _state.value.verbatim) } }
                 _state.update { it.copy(busy = Busy("Ajustando tiempos a la voz$tag…")) }
                 val aligned = withContext(Dispatchers.Default) {
                     val lv = runCatching { SilenceAnalyzer.levels(app, Uri.fromFile(m4a)) }.getOrDefault(FloatArray(0))
@@ -1131,30 +1156,43 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     fun loadMusic() { viewModelScope.launch { val l = withContext(Dispatchers.IO) { musicStore.list() }; _state.update { it.copy(music = l) } } }
 
     fun importMusicLibrary(items: List<Pair<Uri, String>>) {
-        if (items.isEmpty()) return
+        if (items.isEmpty()) { _state.update { it.copy(musicReport = "No se eligió ningún archivo. En el selector marca las canciones (mantén pulsada una y toca las demás) y confirma con «Abrir» o «Listo».") }; return }
+        if (_state.value.busy != null) { _state.update { it.copy(musicReport = "Hay otra tarea en curso: espera a que termine y vuelve a subir las canciones.") }; return }
         runTask {
-            _state.update { it.copy(busy = Busy("Importando música…")) }
-            var ok = 0; var bad = 0
+            _state.update { it.copy(busy = Busy("Importando música…"), musicReport = null) }
+            val added = mutableListOf<String>(); val failed = mutableListOf<String>()
             withContext(Dispatchers.IO) {
-                items.forEach { (uri, name) ->
+                items.forEachIndexed { n, (uri, name) ->
+                    _state.update { it.copy(busy = Busy("Importando música (${n + 1} de ${items.size})…", n.toFloat() / items.size)) }
                     val id = java.util.UUID.randomUUID().toString()
                     val safe = name.replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").take(80).ifBlank { "cancion" }
                     val file = File(musicStore.dir.apply { mkdirs() }, "${id.take(8)}_$safe")
                     try {
-                        app.contentResolver.openInputStream(uri)!!.use { i -> file.outputStream().use { o -> i.copyTo(o) } }
+                        val input = app.contentResolver.openInputStream(uri) ?: throw java.io.IOException("el selector no dejó abrir el archivo")
+                        input.use { i -> file.outputStream().use { o -> i.copyTo(o) } }
                         val dur = durationOf(file)
-                        if (dur == null || dur < 5_000) { file.delete(); bad++ }
-                        else {
-                            val hook = runCatching {
-                                com.primeraapp.vaistudio.core.MusicPicker.hookStartMs(SilenceAnalyzer.levels(app, Uri.fromFile(file), { false }), SilenceAnalyzer.WINDOW_MS, dur, 15_000)
-                            }.getOrDefault(0L)
-                            musicStore.add(com.primeraapp.vaistudio.core.MusicTrack(id, safe.substringBeforeLast('.'), file.name, dur, hookMs = hook)); ok++
+                        when {
+                            dur == null -> { file.delete(); failed += "$name: no pude leer la duración (¿es un audio válido? prueba con MP3 o M4A)" }
+                            dur < 5_000 -> { file.delete(); failed += "$name: dura menos de 5 s" }
+                            else -> {
+                                val hook = runCatching {
+                                    com.primeraapp.vaistudio.core.MusicPicker.hookStartMs(SilenceAnalyzer.levels(app, Uri.fromFile(file), { false }), SilenceAnalyzer.WINDOW_MS, dur, 15_000)
+                                }.getOrDefault(0L)
+                                musicStore.add(com.primeraapp.vaistudio.core.MusicTrack(id, safe.substringBeforeLast('.'), file.name, dur, hookMs = hook)); added += name
+                            }
                         }
-                    } catch (e: Exception) { file.delete(); bad++ }
+                    } catch (e: Throwable) {
+                        file.delete(); failed += "$name: ${e.message ?: e.javaClass.simpleName}"
+                        CrashLog.append(app, "Importar canción '$name' falló: ${e.javaClass.simpleName}: ${e.message}")
+                    }
                 }
             }
             val l = withContext(Dispatchers.IO) { musicStore.list() }
-            _state.update { it.copy(music = l, message = "Música importada: $ok." + if (bad > 0) " No pude leer $bad archivo(s)." else "") }
+            val report = buildString {
+                append("Subí ${added.size} de ${items.size} canción(es).")
+                if (failed.isNotEmpty()) append("\nNo entraron:\n").append(failed.joinToString("\n") { "• $it" })
+            }
+            _state.update { it.copy(music = l, musicReport = report, message = "Música importada: ${added.size}." + if (failed.isNotEmpty()) " No pude leer ${failed.size} archivo(s): mira el detalle en «Mi música»." else "") }
         }
     }
 
@@ -1228,7 +1266,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                 if (t.subtitles.size < 3) error("No pude generar subtítulos suficientes (¿hay voz en el video?).")
             }
             _state.update { it.copy(busy = Busy("La IA está eligiendo los reels…"), autoPlan = null) }
-            val picks = withContext(Dispatchers.IO) { cl.reels(t.subtitles, count, reelSec, t.totalMs) }
+            val picks = retryWhenBusy("Eligiendo reels") { withContext(Dispatchers.IO) { cl.reels(t.subtitles, count, reelSec, t.totalMs) } }
             val windows = picks.map { p -> p.startMs..(p.endMs - 1) }
             val (music, why, note) = pickMusic(musicMode, t, windows, picks.map { p -> p.title }, picks.map { p -> p.reason })
             _state.update { it.copy(autoPlan = AutoPlan.Reels(t, windows, reelSec, picks.map { p -> p.title }, picks.map { p -> p.reason }, music, why, note, hook)) }

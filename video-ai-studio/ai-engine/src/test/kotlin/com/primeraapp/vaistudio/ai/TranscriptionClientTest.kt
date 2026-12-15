@@ -68,6 +68,17 @@ class TranscriptionClientTest {
         assertTrue(e.message!!.contains("429"))
     }
 
+    @Test fun busyServerIsFlaggedForRetryAndExplained() {
+        status = 502; reply = """{"error":"Gemini respondió 503"}"""
+        val e = assertThrows(TranscriptionException::class.java) { client().transcribe(audio, "audio/mp4", "es", 1) }
+        assertTrue(e.busy); assertTrue(e.message!!.contains("saturado")); assertTrue(e.message!!.contains("503"))
+    }
+
+    @Test fun badCodeIsNotRetried() {
+        status = 401; reply = """{"error":"no autorizado"}"""
+        assertFalse(assertThrows(TranscriptionException::class.java) { client().transcribe(audio, "audio/mp4", "es", 1) }.busy)
+    }
+
     @Test fun garbageResponseIsHandled() {
         reply = "no json"
         assertThrows(TranscriptionException::class.java) { client().transcribe(audio, "audio/mp4", "es", 1) }
