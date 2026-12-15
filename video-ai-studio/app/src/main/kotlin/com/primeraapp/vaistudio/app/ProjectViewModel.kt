@@ -111,6 +111,12 @@ sealed interface AutoPlan {
         override val summary get() = "Centraría la imagen en la persona en ${byClip.size} clip(s) (${byFaces} por cara detectada, ${byClip.size - byFaces} por movimiento). Es una posición fija por clip: si la persona se mueve mucho, no la sigue. Puedes deshacer."
         override val isEmpty get() = byClip.isEmpty()
     }
+    data class Volume(override val forTimeline: Timeline, val gainByClip: Map<String, Float>, val measured: Int) : AutoPlan {
+        override val summary get() = "Medí la voz de $measured clip(s). Cambiaría el volumen de ${gainByClip.size}: " +
+            gainByClip.entries.take(8).joinToString(", ") { (id, g) -> "#${forTimeline.clips.indexOfFirst { it.id == id } + 1} ×${"%.2f".format(g)}" } + (if (gainByClip.size > 8) "…" else "") +
+            ". Los clips sin voz clara no se tocan. Puedes deshacer."
+        override val isEmpty get() = gainByClip.isEmpty()
+    }
     data class Color(override val forTimeline: Timeline, val byClip: Map<String, com.primeraapp.vaistudio.core.ColorAdjust>) : AutoPlan {
         override val summary get() = "Ajustaría el color de ${byClip.size} clip(s) (brillo/contraste suaves)."
         override val isEmpty get() = byClip.isEmpty()
@@ -1296,6 +1302,27 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         AutoPlan.Scenes(t, AutoEdit.cutsToTimeline(t, byClip))
     }
 
+    /** Mide la voz de cada clip y propone volúmenes para que se oigan parejos. Se mide por archivo de origen y tramo de cada clip. */
+    fun analyzeVolume() = autoTask("Midiendo el volumen de la voz…") { t ->
+        val levels = HashMap<String, FloatArray>()
+        val measured = t.clips.mapIndexed { i, c ->
+            val lv = levels.getOrPut(c.uri) {
+                try { SilenceAnalyzer.levels(app, Uri.parse(c.uri), { !job!!.isActive }) } catch (e: PcmDecoder.NoAudioException) { FloatArray(0) }
+            }
+            _state.update { s -> s.copy(busy = s.busy?.copy(progress = (i + 1f) / t.clips.size)) }
+            if (c.muted) null else com.primeraapp.vaistudio.core.VolumeLeveler.speechLevelDb(SilenceAnalyzer.slice(lv, c.startMs, c.endMs))
+        }
+        val gains = com.primeraapp.vaistudio.core.VolumeLeveler.gains(measured)
+        val out = LinkedHashMap<String, Float>()
+        t.clips.forEachIndexed { i, c ->
+            if (gains[i] != 1f) {
+                val v = (c.volume * gains[i]).coerceIn(0f, 2f)
+                if (kotlin.math.abs(v - c.volume) > 0.02f) out[c.id] = v / c.volume.coerceAtLeast(0.01f)
+            }
+        }
+        AutoPlan.Volume(t, out, measured.count { it != null })
+    }
+
     fun analyzeAutoColor() = autoTask("Analizando color…") { t ->
         val out = LinkedHashMap<String, com.primeraapp.vaistudio.core.ColorAdjust>()
         t.clips.forEachIndexed { i, c ->
@@ -1585,6 +1612,8 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             is AutoPlan.Reels -> Unit
             is AutoPlan.Fillers -> edit("Quitar muletillas") { t0 -> TimelineOps.removeTimeRanges(t0, plan.cuts) }
             is AutoPlan.Reframe -> edit("Reencuadrar") { t0 -> plan.byClip.entries.fold(t0) { t, (id, x) -> TimelineOps.setReframe(t, id, x) } }
+            is AutoPlan.Volume -> edit("Nivelar volumen") { t0 -> plan.gainByClip.entries.fold(t0) { t, (id, g) ->
+                t.clips.firstOrNull { it.id == id }?.let { c -> TimelineOps.setVolume(t, id, c.volume * g) } ?: t } }
             is AutoPlan.Color -> edit("Ajuste de color") { t0 -> plan.byClip.entries.fold(t0) { t, (id, c) -> TimelineOps.setColor(t, id, c) } }
         }
         _state.update { it.copy(autoPlan = null, selectedClipId = it.timeline.clips.firstOrNull()?.id, seekNonce = it.seekNonce + 1,

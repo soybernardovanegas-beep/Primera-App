@@ -594,6 +594,7 @@ private fun AutoPanel(state: EditorState, vm: ProjectViewModel, enabled: Boolean
         }
         if (state.reelRanges.isNotEmpty()) Button(onClick = { vm.planManualReels(musicMode, hook) }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Crear reels de estos ${state.reelRanges.size} tramos") }
         Button(onClick = { vm.analyzeAutoColor() }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Mejorar color automáticamente") }
+        Button(onClick = { vm.analyzeVolume() }, enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text("Nivelar volumen de la voz entre clips") }
         if (plan != null) {
             val bring = remember { BringIntoViewRequester() }
             LaunchedEffect(plan) { bring.bringIntoView() }
