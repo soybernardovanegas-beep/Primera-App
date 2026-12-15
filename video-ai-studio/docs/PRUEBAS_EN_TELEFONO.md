@@ -63,3 +63,10 @@ No verificado en teléfono: el volumen real de la intro/salida y que la salida s
 ## Quitar silencios sin comer el inicio (v28)
 1. Con un video donde ya quitaste silencios antes: Editor → «Historial» → vuelve a «Inicio» (o al punto anterior a «Quitar silencios») y repite IA → «Analizar silencios».
 2. Revisa los primeros segundos y el arranque de cada frase: no deben quedar recortados. Repetir la operación varias veces no debe seguir comiendo audio.
+
+## v30 — Tareas en segundo plano
+1. Al abrir la app por primera vez te pedirá permiso de notificaciones: acepta (solo sirve para ver el avance).
+2. Inicia una transcripción larga o un export. Debe aparecer una notificación "Video AI Studio" con la barra de avance.
+3. Abre otra app o bloquea el teléfono 2–3 minutos y vuelve: la tarea debe seguir (o haber terminado), sin error de DNS/conexión.
+4. Al terminar o cancelar, la notificación desaparece.
+5. Si aun así se corta: Ajustes → Aplicaciones → Video AI Studio → Batería → "Sin restricciones".

@@ -3,6 +3,11 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <!-- INTERNET solo se usa para enviar audio a TU servicio de transcripción, y únicamente tras tu confirmación. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Tareas largas (transcribir/exportar) siguen con la pantalla bloqueada u otra app abierta: servicio en primer plano + aviso de progreso. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <!-- Sin permisos de almacenamiento: los videos se eligen con el selector del sistema (SAF).
          RECORD_AUDIO se pide solo al grabar voz en off. CAMERA se añadirá cuando se grabe video. -->
     <application
@@ -17,5 +22,6 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <service android:name=".TaskService" android:exported="false" android:foregroundServiceType="dataSync"/>
     </application>
 </manifest>

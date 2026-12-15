@@ -182,6 +182,14 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     init { loadUserTemplates(); loadMusic() }
 
     init {
+        // Mientras haya una tarea larga, servicio en primer plano (no se congela con otra app/pantalla bloqueada).
+        viewModelScope.launch {
+            _state.map { st -> st.busy?.let { Busy(it.label, if (it.progress < 0f) -1f else Math.round(it.progress * 20) / 20f) } }
+                .distinctUntilChanged().collect { TaskService.sync(app, it) }
+        }
+    }
+
+    init {
         // Recuperar sesión: abre el proyecto más reciente y guarda automáticamente los cambios.
         viewModelScope.launch {
             val recent = withContext(Dispatchers.IO) { store.list() }
@@ -671,6 +679,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         runCatching { recorder?.stop() }; recorder?.release()
+        TaskService.sync(app, null)
         super.onCleared()
     }
 
