@@ -105,3 +105,34 @@ function cierreConfig() {
   };
 }
 window.cierreConfig = cierreConfig;
+
+/* ---- deshacer en el editor ---- */
+{
+  let stack = [], last = null, lastT = 0, lastKey = null;
+  const cur = () => ed ? JSON.stringify(blocksOf(ed.key) || []) : null;
+  const ids = s => JSON.parse(s).map(b => b.id + (b.d ? '1' : '0') + (b.tm || '') + (b.ind || 0)).join();
+  const btn = () => $('#tbUndo');
+  const upd = () => { const b = btn(); if (b) b.disabled = !stack.length; };
+  const _fl = flush;
+  flush = function () {
+    _fl.apply(this, arguments);
+    if (!ed) { last = null; return; }
+    const s = cur();
+    if (lastKey !== ed.key || last === null) { lastKey = ed.key; stack = []; last = s; lastT = 0; upd(); return; }
+    if (s === last) return;
+    const now = Date.now(), typing = ids(s) === ids(last) && now - lastT < 1500;
+    if (!typing) { stack.push(last); if (stack.length > 60) stack.shift(); }
+    lastT = now; last = s; upd();
+  };
+  const _oe = openEditor;
+  openEditor = function (key) { stack = []; last = null; lastKey = null; _oe.apply(this, arguments); last = cur(); lastKey = key; upd(); };
+  document.addEventListener('click', e => {
+    if (!e.target.closest('#tbUndo') || !ed || !stack.length) return;
+    const prev = stack.pop(); const arr = JSON.parse(prev);
+    if (ed.key === 'notes') db.notes = arr; else db.days[ed.key] = arr;
+    last = prev; lastT = 0; flush(); closePop();
+    renderRows(); document.querySelectorAll('#paper textarea').forEach(grow); upd(); toast('↩ ' + t('undone'), 1200);
+  });
+  document.addEventListener('mousedown', e => { if (e.target.closest('#tbUndo')) e.preventDefault(); });
+  Object.assign(I18N.es, { undone: 'Deshecho' }); Object.assign(I18N.en, { undone: 'Undone' });
+}
