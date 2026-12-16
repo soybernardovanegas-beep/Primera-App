@@ -376,19 +376,31 @@ internal class SubtitleBitmapOverlay(cues: List<SubtitleCue>, private val st: Su
     private val blank: android.graphics.Bitmap by lazy { android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888) }
     private var key = Long.MIN_VALUE
     private var current: android.graphics.Bitmap? = null
+    private val buffers = arrayOfNulls<android.graphics.Bitmap>(2)   // mientras anima se alternan dos (Media3 vuelve a subir la textura cuando cambia el bitmap)
+    private var flip = 0
 
     override fun getBitmap(presentationTimeUs: Long): android.graphics.Bitmap {
         val ms = presentationTimeUs / 1000
         val i = sorted.indexOfFirst { ms >= it.startMs && ms < it.endMs }
         if (i < 0) return blank
-        val word = if (st.highlight) WordTiming.activeWord(sorted[i].text, sorted[i].startMs, sorted[i].endMs, ms) else -1
+        val cue = sorted[i]
+        val word = if (st.highlight) WordTiming.activeWord(cue.text, cue.startMs, cue.endMs, ms) else -1
+        val fr = com.primeraapp.vaistudio.core.SubtitleAnimator.frame(st.anim, cue.text, ms, cue.startMs, cue.endMs)
+        if (!fr.steady) {
+            if (fr.alpha <= 0f) return blank
+            flip = 1 - flip
+            val b = buffers[flip] ?: android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888).also { buffers[flip] = it }
+            b.eraseColor(Color.TRANSPARENT)
+            key = Long.MIN_VALUE
+            return render(cue, word, fr, b)
+        }
         val kk = i * 1000L + (word + 1)
-        if (kk != key || current == null) { current = render(sorted[i], word); key = kk }
+        if (kk != key || current == null) { current = render(cue, word, fr, null); key = kk }
         return current!!
     }
 
-    private fun render(cue: SubtitleCue, word: Int): android.graphics.Bitmap {
-        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+    private fun render(cue: SubtitleCue, word: Int, fr: com.primeraapp.vaistudio.core.SubFrame, into: android.graphics.Bitmap?): android.graphics.Bitmap {
+        val bmp = into ?: android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
         val c = android.graphics.Canvas(bmp)
         val px = (st.sizePx * k).coerceAtLeast(12f)
         val f = com.primeraapp.vaistudio.core.SubtitleFonts.of(st.font)
@@ -406,11 +418,16 @@ internal class SubtitleBitmapOverlay(cues: List<SubtitleCue>, private val st: Su
             sp.setSpan(ForegroundColorSpan(0xFFFFFFFF.toInt()), m.range.first, m.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             sp.setSpan(BackgroundColorSpan(st.highlightColor.toInt()), m.range.first, m.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
+        if (fr.visibleWords != Int.MAX_VALUE) Regex("\\S+").findAll(sp.toString()).forEachIndexed { n, m ->
+            if (n >= fr.visibleWords) sp.setSpan(ForegroundColorSpan(Color.TRANSPARENT), m.range.first, m.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         val maxW = (w * 0.86f).toInt().coerceAtLeast(1)
         val layout = android.text.StaticLayout.Builder.obtain(sp, 0, sp.length, paint, maxW).setAlignment(android.text.Layout.Alignment.ALIGN_CENTER).build()
         val x0 = (w - layout.width) / 2f
         val top = (h * st.yFraction - layout.height / 2f).coerceIn(0f, (h - layout.height).toFloat().coerceAtLeast(0f))
-        c.save(); c.translate(x0, top)
+        if (fr.alpha < 0.999f) c.saveLayerAlpha(0f, 0f, w.toFloat(), h.toFloat(), (fr.alpha * 255).toInt().coerceIn(0, 255)) else c.save()
+        c.translate(x0, top + fr.dy * h)
+        if (fr.scale != 1f) c.scale(fr.scale, fr.scale, layout.width / 2f, layout.height / 2f)
         if (st.shape != com.primeraapp.vaistudio.core.SubtitleShape.NONE && Color.alpha(st.bgColor.toInt()) > 0) {
             val bg = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = st.bgColor.toInt() }
             val pad = px * 0.28f

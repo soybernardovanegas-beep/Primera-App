@@ -168,3 +168,10 @@ El servidor ahora pide escenas ricas (sujeto, elementos de apoyo, fondo con prof
 3. Revisa en la vista previa con la guía de zona segura de Instagram: cada imagen debe quedar dentro de su recuadro verde, y lo mismo en el video exportado.
 4. Nota: las medidas de los recuadros se estimaron a partir de tu captura; si quedan corridos, dime en qué lado y cuánto. Los subtítulos (y el gancho los primeros 3 s) pueden tapar parte de las imágenes porque comparten esa zona.
 5. Los proyectos viejos no cambian: sus imágenes cuadradas siguen igual.
+
+## v54 — Subtítulos con animaciones
+1. Editor → pestaña Texto/Subtítulos → «Diseño de subtítulos» → fila «Animación de entrada»: Aparecer, Pop, Subir suave, Zoom cine, Rebote, Palabra por palabra.
+2. Botón «Estilo premium» (fondo redondeado + palabras clave en color + Pop).
+3. Reproduce en la vista previa y luego exporta unos segundos («Probar 10 s»): la animación debe verse igual en el video guardado.
+4. Revisa que no se corte ni parpadee el subtítulo al entrar/salir, y que «Palabra por palabra» no se adelante mucho a la voz (los tiempos son aproximados).
+5. Proyectos viejos quedan en «Sin animación».

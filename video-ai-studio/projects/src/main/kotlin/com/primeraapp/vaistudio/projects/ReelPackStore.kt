@@ -30,7 +30,7 @@ class ReelPackStore(private val file: File) {
         .put("music", p.musicMode).put("preset", p.presetLabel)
         .put("style", JSONObject().put("sizePx", p.style.sizePx).put("y", p.style.yFraction.toDouble()).put("fg", p.style.textColor).put("bg", p.style.bgColor)
             .put("hl", p.style.highlight).put("hlColor", p.style.highlightColor).put("font", p.style.font).put("shape", p.style.shape.name)
-            .put("kw", p.style.keywords).put("kwColor", p.style.keywordColor))
+            .put("kw", p.style.keywords).put("kwColor", p.style.keywordColor).put("anim", p.style.anim.name))
 
     private fun parse(o: JSONObject): ReelPack {
         val s = o.getJSONObject("style")
@@ -39,7 +39,8 @@ class ReelPackStore(private val file: File) {
             SubtitleStyle(s.getInt("sizePx"), s.getDouble("y").toFloat(), s.getLong("fg"), s.getLong("bg"), s.optBoolean("hl", false), s.optLong("hlColor", 0xFFE53935),
                 s.optString("font", com.primeraapp.vaistudio.core.SubtitleFonts.DEFAULT),
                 runCatching { SubtitleShape.valueOf(s.optString("shape", "ROUNDED")) }.getOrDefault(SubtitleShape.ROUNDED),
-                s.optBoolean("kw", false), s.optLong("kwColor", 0xFFFFD400)),
+                s.optBoolean("kw", false), s.optLong("kwColor", 0xFFFFD400),
+                runCatching { com.primeraapp.vaistudio.core.SubtitleAnim.valueOf(s.optString("anim", "NONE")) }.getOrDefault(com.primeraapp.vaistudio.core.SubtitleAnim.NONE)),
             o.optDouble("fit", 0.5).toFloat().coerceIn(0f, 1f), o.optBoolean("hook", false), o.optString("music", "none"), o.optString("preset", ""),
         )
     }

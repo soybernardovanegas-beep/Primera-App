@@ -217,8 +217,10 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel, scroll: androidx.comp
                     state.timeline.subtitles.takeIf { !state.timeline.subtitlesHidden }?.firstOrNull { state.playheadMs >= it.startMs && state.playheadMs < it.endMs }?.let { c ->
                         val st = state.timeline.subtitleStyle
                         val sizeSp = st.sizePx * maxWidth.value / 1080f
+                        val sf = com.primeraapp.vaistudio.core.SubtitleAnimator.frame(st.anim, c.text, state.playheadMs, c.startMs, c.endMs)
                         SubtitleSample(c.text, st, maxWidth.value, Modifier.align(Alignment.TopCenter)
-                            .offset(y = maxHeight * st.yFraction - (sizeSp * 1.2f * c.text.lines().size / 2).dp))
+                            .offset(y = maxHeight * st.yFraction - (sizeSp * 1.2f * c.text.lines().size / 2).dp),
+                            frame = if (st.anim == com.primeraapp.vaistudio.core.SubtitleAnim.NONE) null else sf, heightDp = maxHeight.value)
                     }
                     state.timeline.texts.filter { state.playheadMs in it.startMs..it.endMs }.forEach { o ->
                         val sizeSp = o.sizePx * maxWidth.value / 1080f

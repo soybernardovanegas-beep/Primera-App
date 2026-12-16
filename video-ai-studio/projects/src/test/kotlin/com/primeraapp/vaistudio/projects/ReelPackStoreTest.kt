@@ -15,7 +15,7 @@ class ReelPackStoreTest {
 
     @Test fun roundTripKeepsEverything() {
         val s = ReelPackStore(File(tmp.root, "paquetes.json"))
-        val p = ReelPack(name = "Podcast", style = SubtitleStyle(sizePx = 60, yFraction = 0.8f, shape = SubtitleShape.NONE, keywords = true, keywordColor = 0xFF3DDC97), fit = 0.5f, hook = true, musicMode = "ai", presetLabel = "Vertical 1080")
+        val p = ReelPack(name = "Podcast", style = SubtitleStyle(sizePx = 60, yFraction = 0.8f, shape = SubtitleShape.NONE, keywords = true, keywordColor = 0xFF3DDC97, anim = com.primeraapp.vaistudio.core.SubtitleAnim.WORDS), fit = 0.5f, hook = true, musicMode = "ai", presetLabel = "Vertical 1080")
         s.save(p)
         val back = s.list().single()
         assertEquals(p, back)

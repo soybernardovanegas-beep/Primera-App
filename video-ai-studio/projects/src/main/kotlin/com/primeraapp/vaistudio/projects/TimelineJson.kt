@@ -34,7 +34,7 @@ object TimelineJson {
         if (t.duckMusic) put("duckMusic", true)
         if (t.subtitlesHidden) put("subtitlesHidden", true)
         if (t.images.isNotEmpty()) put("images", JSONArray(t.images.map { i -> JSONObject().put("id", i.id).put("uri", i.uri).put("startMs", i.startMs).put("endMs", i.endMs).put("x", i.xFraction.toDouble()).put("y", i.yFraction.toDouble()).put("w", i.widthFraction.toDouble()).put("anim", i.anim.name).put("prompt", i.prompt).also { o -> if (i.aspect != 1f) o.put("aspect", i.aspect.toDouble()) } }))
-        put("subtitleStyle", t.subtitleStyle.let { JSONObject().put("sizePx", it.sizePx).put("yFraction", it.yFraction.toDouble()).put("textColor", it.textColor).put("bgColor", it.bgColor).put("highlight", it.highlight).put("highlightColor", it.highlightColor).put("font", it.font).put("shape", it.shape.name).apply { if (it.keywords) put("keywords", true).put("keywordColor", it.keywordColor) } })
+        put("subtitleStyle", t.subtitleStyle.let { JSONObject().put("sizePx", it.sizePx).put("yFraction", it.yFraction.toDouble()).put("textColor", it.textColor).put("bgColor", it.bgColor).put("highlight", it.highlight).put("highlightColor", it.highlightColor).put("font", it.font).put("shape", it.shape.name).apply { if (it.keywords) put("keywords", true).put("keywordColor", it.keywordColor); if (it.anim != com.primeraapp.vaistudio.core.SubtitleAnim.NONE) put("anim", it.anim.name) } })
     }
 
     fun fromJson(o: JSONObject): Timeline = Timeline(
@@ -85,7 +85,7 @@ object TimelineJson {
                 runCatching { com.primeraapp.vaistudio.core.TextAnim.valueOf(it.optString("anim", "POP")) }.getOrDefault(com.primeraapp.vaistudio.core.TextAnim.POP), it.optString("prompt", ""), it.optDouble("aspect", 1.0).toFloat())
         },
         subtitleStyle = o.optJSONObject("subtitleStyle")?.let {
-            SubtitleStyle(it.getInt("sizePx"), it.getDouble("yFraction").toFloat(), it.getLong("textColor"), it.getLong("bgColor"), it.optBoolean("highlight", false), it.optLong("highlightColor", 0xFFE53935), it.optString("font", SubtitleFonts.DEFAULT), runCatching { com.primeraapp.vaistudio.core.SubtitleShape.valueOf(it.optString("shape", "RECT")) }.getOrDefault(com.primeraapp.vaistudio.core.SubtitleShape.RECT), it.optBoolean("keywords", false), it.optLong("keywordColor", 0xFFFFD400))
+            SubtitleStyle(it.getInt("sizePx"), it.getDouble("yFraction").toFloat(), it.getLong("textColor"), it.getLong("bgColor"), it.optBoolean("highlight", false), it.optLong("highlightColor", 0xFFE53935), it.optString("font", SubtitleFonts.DEFAULT), runCatching { com.primeraapp.vaistudio.core.SubtitleShape.valueOf(it.optString("shape", "RECT")) }.getOrDefault(com.primeraapp.vaistudio.core.SubtitleShape.RECT), it.optBoolean("keywords", false), it.optLong("keywordColor", 0xFFFFD400), runCatching { com.primeraapp.vaistudio.core.SubtitleAnim.valueOf(it.optString("anim", "NONE")) }.getOrDefault(com.primeraapp.vaistudio.core.SubtitleAnim.NONE))
         } ?: SubtitleStyle(),
     )
 
