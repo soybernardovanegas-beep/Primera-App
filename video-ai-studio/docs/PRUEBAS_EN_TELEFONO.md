@@ -175,3 +175,9 @@ El servidor ahora pide escenas ricas (sujeto, elementos de apoyo, fondo con prof
 3. Reproduce en la vista previa y luego exporta unos segundos («Probar 10 s»): la animación debe verse igual en el video guardado.
 4. Revisa que no se corte ni parpadee el subtítulo al entrar/salir, y que «Palabra por palabra» no se adelante mucho a la voz (los tiempos son aproximados).
 5. Proyectos viejos quedan en «Sin animación».
+
+## v55 — Los reels siempre salen verticales
+1. Abre un reel creado antes (nombre «Reel N – …», el que se veía en 16:9 con barras negras): ahora debe abrirse en vertical 9:16.
+2. Para reels nuevos: IA → «Crear reels» desde un proyecto en horizontal; cada reel nuevo debe quedar vertical y con la persona centrada.
+3. «Exportar todos los reels» exporta en 1080×1920. Revisa en la galería que no haya barras negras a los lados.
+4. Los reels viejos que se crearon en horizontal no tenían centrado de persona; si se ven mal encuadrados, vuelve a crearlos.

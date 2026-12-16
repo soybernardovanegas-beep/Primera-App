@@ -264,7 +264,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
             it.copy(
                 history = History(p.timeline), selectedClipId = p.timeline.clips.firstOrNull()?.id, playheadMs = 0,
                 seekNonce = it.seekNonce + 1, projectId = id, projectName = p.meta.name, result = null,
-                preset = ExportPreset.all.firstOrNull { x -> x.label == p.presetKey } ?: it.preset,
+                preset = (ExportPreset.all.firstOrNull { x -> x.label == p.presetKey } ?: it.preset).let { pr -> if (isReelName(p.meta.name)) reelPresetFor(pr) else pr },
                 savedTimeline = p.timeline, savedAtMs = p.meta.updatedAt, saveError = null,
                 message = if (p.fromBackup) "El archivo del proyecto estaba dañado: abrí la copia de seguridad (puede faltar lo último que hiciste)." else it.message,
             )
@@ -513,7 +513,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                 if (p == null || p.timeline.clips.isEmpty()) { failed += "${meta.name}: no se pudo abrir"; continue }
                 val need = ExportPreset.all.firstOrNull { it.label == p.presetKey }?.let { it.estimateBytes(p.timeline.totalMs) } ?: 0L
                 if (need > 0 && freeBytes() < need * 2) { failed += "${meta.name}: poco espacio"; break }
-                val preset = ExportPreset.all.firstOrNull { it.label == p.presetKey } ?: ExportPreset.Vertical1080
+                val preset = reelPresetFor(ExportPreset.all.firstOrNull { it.label == p.presetKey } ?: ExportPreset.Vertical1080)
                 try {
                     val (f, lite) = exportWithRetries(p.timeline, preset, outFile("reel_${i + 1}_${System.currentTimeMillis()}.mp4"), "Reel ${i + 1} de ${reels.size}: ")
                     done += ResultFile(f, "video/mp4", meta.name + if (lite > 0) " (modo simple)" else "")
@@ -1533,15 +1533,20 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Un reel es vertical: si el proyecto de origen está en horizontal, se usa 1080p vertical. */
+    private fun reelPresetFor(p: ExportPreset): ExportPreset = if (p.height > p.width) p else ExportPreset.Vertical1080
+    private fun isReelName(name: String) = name.startsWith("Reel ")
+
     private fun presetAspect(p: ExportPreset) = p.width.toFloat() / p.height
     private fun podcastSlots() = com.primeraapp.vaistudio.core.TextLayout.forAspect(presetAspect(_state.value.preset))
 
     private fun createReelProjects(plan: AutoPlan.Reels) {
         val base = _state.value.projectName.ifBlank { "Video" }
-        val preset = _state.value.preset.label
-        val slots = com.primeraapp.vaistudio.core.TextLayout.forAspect(presetAspect(_state.value.preset))
+        val reelPreset = reelPresetFor(_state.value.preset)   // los reels son SIEMPRE verticales, aunque el video de origen esté en horizontal
+        val preset = reelPreset.label
+        val slots = com.primeraapp.vaistudio.core.TextLayout.forAspect(presetAspect(reelPreset))
         val fit = _state.value.reelFit
-        val dst = presetAspect(_state.value.preset)
+        val dst = presetAspect(reelPreset)
         viewModelScope.launch {
             _state.update { it.copy(busy = Busy("Buscando a la persona para centrarla en cada reel…")) }
             withContext(Dispatchers.IO) {
