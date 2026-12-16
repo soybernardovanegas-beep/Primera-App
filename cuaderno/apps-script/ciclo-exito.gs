@@ -33,6 +33,20 @@ function doGet(e) {
     const cols = JSON.parse(p.cols || '{"ll":"B","pl":"E","sg":"F","pr":"D"}');
     const NUM = ['ll', 'pl', 'sg', 'pr', 'ef', 'pe', 'ag', 'ru'];
     const TXT = ['ap', 'gr', 'me'];
+    // Encabezados de la evaluación en el bloque de la semana (fila "ciclo N") si aún no están
+    const HEAD = { ef: 'Esforzarme al máximo (1-5)', pe: 'Estar presente (1-5)', ag: 'Estar agradecido (1-5)', ru: 'Centrarme en mi rutina (1-5)', ap: '¿Qué aprendí hoy?', gr: '¿Qué agradezco hoy?', me: 'Meta más importante para mañana' };
+    const above = sh.getRange(Math.max(1, row - 12), 1, Math.min(12, row - 1) + 1, 1).getDisplayValues();
+    for (let i = above.length - 1; i >= 0; i--) {
+      if (/^ciclo/i.test(String(above[i][0]).trim())) {
+        const hr = Math.max(1, row - 12) + i;
+        Object.keys(HEAD).forEach(function (k) {
+          if (!cols[k]) return;
+          const c = sh.getRange(cols[k] + hr);
+          if (c.getDisplayValue() === '') c.setValue(HEAD[k]);
+        });
+        break;
+      }
+    }
     NUM.forEach(function (k) {
       if (p[k] === undefined || p[k] === '' || !cols[k]) return;
       const v = Number(p[k]);
