@@ -11,3 +11,6 @@ Cada noche a la hora elegida (22:00) la app te pregunta los 4 números y los esc
 ## Actualización (evaluación del día)
 Columnas por defecto de la evaluación (cámbialas en la app si usas otras): L = Esforzarme al máximo (1–5), M = Estar presente, N = Estar agradecido, O = Centrarme en mi rutina, P = ¿Qué aprendí hoy?, Q = ¿Qué agradezco hoy?, R = Meta más importante para mañana.
 Tras pegar la nueva versión de `ciclo-exito.gs`: Implementar → Gestionar implementaciones → lápiz → Versión: *Nueva versión* → Implementar (la URL no cambia).
+
+## Semanas automáticas
+Si el cierre llega para un día cuyo bloque semanal todavía no existe, el script completa la semana en curso (días hasta el domingo, fila "total" y "metas proxima semana") y crea los bloques siguientes copiando el último: mismo encabezado "ciclo N" (el número no cambia), 7 fechas nuevas, fórmulas de total y formato. Solo crea semanas futuras (hasta 3 semanas adelante).

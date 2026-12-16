@@ -28,6 +28,14 @@ function doGet(e) {
     for (let i = vals.length - 1; i >= 0; i--) {
       if (norm_(vals[i][0]) === want) { row = from + i; break; }
     }
+    if (!row && !p.test && p.date && ensureBlocks_(sh, p.date)) {
+      // se creó la semana que faltaba: buscar otra vez
+      const last2 = sh.getLastRow(), from2 = Math.max(1, last2 - SCAN_ROWS + 1);
+      const vals2 = sh.getRange(from2, 1, last2 - from2 + 1, 1).getDisplayValues();
+      for (let i = vals2.length - 1; i >= 0; i--) {
+        if (norm_(vals2[i][0]) === want) { row = from2 + i; break; }
+      }
+    }
     if (!row) return out_({ ok: false, error: 'no encontré la fila "' + p.label + '" en las últimas ' + SCAN_ROWS + ' filas' });
     if (p.test) return out_({ ok: true, row: row });
     const cols = JSON.parse(p.cols || '{"ll":"B","pl":"E","sg":"F","pr":"D"}');
@@ -64,6 +72,75 @@ function doGet(e) {
   } catch (err) {
     return out_({ ok: false, error: String(err) });
   }
+}
+
+/* ===== Crea automáticamente la semana (bloque) que falta ===== */
+const BLOCK_COLS = 18; // A..R
+
+function serial_(y, m, d) { return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 86400000); }
+function dowMon_(ser) { return (((ser - 2) % 7) + 7) % 7; } // 0 = lunes ... 6 = domingo
+
+function ensureBlocks_(sh, dateStr) {
+  const pr = String(dateStr).split('-').map(Number);
+  if (pr.length !== 3 || pr.some(isNaN)) return false;
+  const tgt = serial_(pr[0], pr[1], pr[2]);
+  const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
+  const A = sh.getRange(1, 1, sh.getMaxRows(), 1).getValues();
+  const empty = function (r) { return String(A[r - 1] ? A[r - 1][0] : '').trim() === ''; };
+  let lastA = 0;
+  for (let i = A.length - 1; i >= 0; i--) { if (String(A[i][0]).trim() !== '') { lastA = i + 1; break; } }
+  let ldr = 0, lser = 0;
+  for (let r = lastA; r >= 1; r--) {
+    const v = A[r - 1][0];
+    if (v instanceof Date) {
+      const q = Utilities.formatDate(v, tz, 'yyyy-MM-dd').split('-').map(Number);
+      lser = serial_(q[0], q[1], q[2]); ldr = r; break;
+    }
+  }
+  if (!ldr || tgt <= lser || tgt - lser > 21) return false; // solo semanas futuras cercanas
+  let hdr = 0;
+  for (let r = ldr; r >= 1; r--) { if (/^ciclo/i.test(String(A[r - 1][0]).trim())) { hdr = r; break; } }
+  if (!hdr) return false;
+
+  const weekEnd = lser + (6 - dowMon_(lser));
+  const extra = tgt > weekEnd ? Math.ceil((tgt - weekEnd) / 7) : 0;
+  const needRows = hdr + 9 + 10 * extra;
+  if (needRows > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), needRows - sh.getMaxRows());
+
+  // 1) completar los días hasta el domingo
+  let r = ldr, s = lser;
+  while (dowMon_(s) < 6) {
+    if (!empty(r + 1)) return false;
+    sh.getRange(r, 1, 1, BLOCK_COLS).copyTo(sh.getRange(r + 1, 1, 1, BLOCK_COLS));
+    sh.getRange(r + 1, 2, 1, BLOCK_COLS - 1).clearContent();
+    sh.getRange(r + 1, 1).setValue(s + 1);
+    r++; s++;
+  }
+  // 2) fila "total" y "metas" si faltan
+  if (empty(hdr + 8) && empty(hdr + 9)) {
+    let tr = 0;
+    for (let q = hdr - 1; q >= 1; q--) { if (/^total/i.test(String(A[q - 1][0]).trim())) { tr = q; break; } }
+    if (tr) {
+      sh.getRange(tr, 1, 2, BLOCK_COLS).copyTo(sh.getRange(hdr + 8, 1, 2, BLOCK_COLS));
+      sh.getRange(hdr + 9, 2, 1, BLOCK_COLS - 1).clearContent();
+    } else {
+      sh.getRange(hdr + 8, 1).setValue('total ');
+      ['B', 'C', 'D', 'E', 'F'].forEach(function (c) { sh.getRange(c + (hdr + 8)).setFormula('=SUM(' + c + (hdr + 1) + ':' + c + (hdr + 7) + ')'); });
+      sh.getRange(hdr + 9, 1).setValue('metas proxima semana');
+    }
+  }
+  // 3) bloques nuevos (copia del anterior, sin datos)
+  let end = hdr + 9, endSer = s;
+  while (endSer < tgt) {
+    const nh = end + 1;
+    sh.getRange(hdr, 1, 10, BLOCK_COLS).copyTo(sh.getRange(nh, 1, 10, BLOCK_COLS));
+    sh.getRange(nh + 1, 2, 7, BLOCK_COLS - 1).clearContent();
+    for (let k = 0; k < 7; k++) sh.getRange(nh + 1 + k, 1).setValue(endSer + 1 + k);
+    sh.getRange(nh + 9, 2, 1, BLOCK_COLS - 1).clearContent();
+    hdr = nh; end = nh + 9; endSer += 7;
+  }
+  SpreadsheetApp.flush();
+  return true;
 }
 
 function out_(o) {
