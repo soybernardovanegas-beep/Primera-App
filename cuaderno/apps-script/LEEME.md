@@ -7,3 +7,7 @@
 5. En Cuaderno: **Ajustes → Cierre del día → Conexión con Google Sheets**: pega URL y clave, revisa columnas (por defecto Llamadas=B, Presentaciones/planes=E, Seguimientos=F, Nuevos proyectos=D "prospectos nuevos") y pulsa **Probar conexión**.
 
 Cada noche a la hora elegida (22:00) la app te pregunta los 4 números y los escribe en la fila del día. Si no hay conexión, queda pendiente y se reenvía solo.
+
+## Actualización (evaluación del día)
+Columnas por defecto de la evaluación (cámbialas en la app si usas otras): L = Esforzarme al máximo (1–5), M = Estar presente, N = Estar agradecido, O = Centrarme en mi rutina, P = ¿Qué aprendí hoy?, Q = ¿Qué agradezco hoy?, R = Meta más importante para mañana.
+Tras pegar la nueva versión de `ciclo-exito.gs`: Implementar → Gestionar implementaciones → lápiz → Versión: *Nueva versión* → Implementar (la URL no cambia).

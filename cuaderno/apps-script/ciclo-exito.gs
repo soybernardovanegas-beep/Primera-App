@@ -31,9 +31,20 @@ function doGet(e) {
     if (!row) return out_({ ok: false, error: 'no encontré la fila "' + p.label + '" en las últimas ' + SCAN_ROWS + ' filas' });
     if (p.test) return out_({ ok: true, row: row });
     const cols = JSON.parse(p.cols || '{"ll":"B","pl":"E","sg":"F","pr":"D"}');
-    ['ll', 'pl', 'sg', 'pr'].forEach(function (k) {
+    const NUM = ['ll', 'pl', 'sg', 'pr', 'ef', 'pe', 'ag', 'ru'];
+    const TXT = ['ap', 'gr', 'me'];
+    NUM.forEach(function (k) {
       if (p[k] === undefined || p[k] === '' || !cols[k]) return;
-      sh.getRange(cols[k] + row).setValue(Number(p[k]));
+      const v = Number(p[k]);
+      // las evaluaciones en 0 ("sin evaluar") dejan la celda vacía
+      if (['ef', 'pe', 'ag', 'ru'].indexOf(k) >= 0 && v === 0) { sh.getRange(cols[k] + row).clearContent(); return; }
+      sh.getRange(cols[k] + row).setValue(v);
+    });
+    TXT.forEach(function (k) {
+      if (p[k] === undefined || !cols[k]) return;
+      let v = String(p[k]);
+      if (/^[=+\-@]/.test(v)) v = "'" + v; // evita que se interprete como fórmula
+      sh.getRange(cols[k] + row).setValue(v);
     });
     return out_({ ok: true, row: row });
   } catch (err) {
