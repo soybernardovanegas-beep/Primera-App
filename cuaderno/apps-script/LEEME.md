@@ -14,3 +14,10 @@ Tras pegar la nueva versión de `ciclo-exito.gs`: Implementar → Gestionar impl
 
 ## Semanas automáticas
 Si el cierre llega para un día cuyo bloque semanal todavía no existe, el script completa la semana en curso (días hasta el domingo, fila "total" y "metas proxima semana") y crea los bloques siguientes copiando el último: mismo encabezado "ciclo N" (el número no cambia), 7 fechas nuevas, fórmulas de total y formato. Solo crea semanas futuras (hasta 3 semanas adelante).
+
+## Análisis con IA (Gemini)
+1. Saca una clave en Google AI Studio (aistudio.google.com → Get API key).
+2. En Apps Script: engranaje (Configuración del proyecto) → *Propiedades de la secuencia de comandos* → Añadir propiedad `GEMINI_KEY` = tu clave. (Opcional: `GEMINI_MODEL`; por defecto `gemini-flash-latest`.)
+3. Pega la nueva versión de `ciclo-exito.gs`, guarda y publica nueva versión; acepta el permiso de "conectarse a un servicio externo".
+4. En la app: botón "Guardar y analizar con IA" en el cierre del día, o Ajustes → Cierre del día → "Analizar mi semana con IA".
+La clave nunca sale de tu script.
