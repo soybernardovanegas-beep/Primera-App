@@ -27,3 +27,6 @@ La clave nunca sale de tu script.
 - **Automático cada domingo (22:00):** en Apps Script elige la función `instalarGALA` en el menú y pulsa **Ejecutar** una sola vez (acepta los permisos).
 - **Manual:** app → Ajustes → Cierre del día → "Generar GALA de la semana".
 - Necesita la propiedad `GEMINI_KEY` (ver arriba).
+
+## Comandos con IA (✨)
+Botón ✨ arriba en la app: escribe "agrega llamar a Pedro el viernes a las 3 pm" o "pon comprar leche mañana". Sin hora → tarea sin hora; sin día → hoy. Se puede deshacer al instante. Requiere la nueva versión del script y `GEMINI_KEY`.
