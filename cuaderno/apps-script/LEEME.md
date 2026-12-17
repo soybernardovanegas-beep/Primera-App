@@ -21,3 +21,9 @@ Si el cierre llega para un día cuyo bloque semanal todavía no existe, el scrip
 3. Pega la nueva versión de `ciclo-exito.gs`, guarda y publica nueva versión; acepta el permiso de "conectarse a un servicio externo".
 4. En la app: botón "Guardar y analizar con IA" en el cierre del día, o Ajustes → Cierre del día → "Analizar mi semana con IA".
 La clave nunca sale de tu script.
+
+## GALA semanal (Gratitud, Alegrías, Logros, Aprendizajes)
+- Se crea la pestaña **"GALA semanal"** con un cuadro por semana, armado con lo que escribiste esa semana (aprendí, agradezco, números, evaluaciones, metas).
+- **Automático cada domingo (22:00):** en Apps Script elige la función `instalarGALA` en el menú y pulsa **Ejecutar** una sola vez (acepta los permisos).
+- **Manual:** app → Ajustes → Cierre del día → "Generar GALA de la semana".
+- Necesita la propiedad `GEMINI_KEY` (ver arriba).
