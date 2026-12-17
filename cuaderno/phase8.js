@@ -210,15 +210,21 @@ function cmdOpen() {
         const k = /^\d{4}-\d{2}-\d{2}$/.test(String(x.fecha || '')) && !isNaN(parse(x.fecha)) ? x.fecha : todayStr();
         const tx = String(x.texto || '').trim().slice(0, 200); if (!tx) return;
         const b = newBlock('todo', tx); const hm = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(x.hora || '')); if (hm) { b.tm = hm[1].padStart(2, '0') + ':' + hm[2]; b.al = al; }
+        const rp = x.repite && typeof x.repite === 'object' && ['daily', 'weekly', 'monthly', 'yearly'].includes(x.repite.f) ? x.repite : null;
+        if (rp) {
+          const until = /^\d{4}-\d{2}-\d{2}$/.test(String(rp.hasta || '')) ? rp.hasta : undefined;
+          const rec = { id: uid(), t: 'todo', x: tx, tm: b.tm, al: b.tm ? al : null, lb: null, pr: 0, h: false, start: k, f: rp.f, n: Math.max(1, Math.min(99, Math.round(+rp.n || 1))), until, skip: [], done: {} };
+          db.rec.push(rec); added.push({ k, rid: rec.id, tx, tm: b.tm, sum: recSummary(rec) }); return;
+        }
         if (ed && ed.key === k) return;
         addToDay(k, b); added.push({ k, id: b.id, tx, tm: b.tm });
       });
       if (!added.length) { out.textContent = t('cmdNone'); e.target.disabled = false; return; }
       flush(); renderWeek();
-      m.innerHTML = `<div class="mcard"><h3>✨ ${esc(t('cmdAdded'))}</h3><div style="line-height:1.5">${added.map(a => `✅ <b>${esc(a.tx)}</b><br><small style="color:var(--mute)">${esc(dayName(a.k, { weekday: 'long', day: 'numeric', month: 'short' }))} · ${esc(a.tm || t('cmdNoHour'))}</small>`).join('<br>')}</div><div class="two"><button class="alt" data-a="undo">${esc(t('cmdUndo'))}</button><button data-a="x">${esc(t('aiClose'))}</button></div></div>`;
+      m.innerHTML = `<div class="mcard"><h3>✨ ${esc(t('cmdAdded'))}</h3><div style="line-height:1.5">${added.map(a => `✅ <b>${esc(a.tx)}</b><br><small style="color:var(--mute)">${esc(dayName(a.k, { weekday: 'long', day: 'numeric', month: 'short' }))} · ${esc(a.tm || t('cmdNoHour'))}${a.sum ? ' · 🔁 ' + esc(a.sum.split(' · ')[0]) : ''}</small>`).join('<br>')}</div><div class="two"><button class="alt" data-a="undo">${esc(t('cmdUndo'))}</button><button data-a="x">${esc(t('aiClose'))}</button></div></div>`;
       m.onclick = ev => {
         if (ev.target === m || ev.target.dataset.a === 'x') { m.hidden = true; return; }
-        if (ev.target.dataset.a === 'undo') { added.forEach(a => { const bl = db.days[a.k]; if (!bl) return; const i = bl.findIndex(b => b.id === a.id); if (i >= 0) bl.splice(i, 1); if (!bl.length) delete db.days[a.k]; }); flush(); renderWeek(); m.hidden = true; toast('↩ ' + t('undone'), 1500); }
+        if (ev.target.dataset.a === 'undo') { added.forEach(a => { if (a.rid) { db.rec = db.rec.filter(r => r.id !== a.rid); return; } const bl = db.days[a.k]; if (!bl) return; const i = bl.findIndex(b => b.id === a.id); if (i >= 0) bl.splice(i, 1); if (!bl.length) delete db.days[a.k]; }); flush(); renderWeek(); m.hidden = true; toast('↩ ' + t('undone'), 1500); }
       };
     } catch (er) { out.textContent = '✗ ' + String(er.message || er); e.target.disabled = false; }
   };
