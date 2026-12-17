@@ -1,7 +1,7 @@
 'use strict';
 /* ===== Puente nativo (Capacitor): notificaciones reales, compartir archivos, botón atrás, dictado.
    En la web normal NATIVE es false y este archivo no hace nada. ===== */
-window.APP_VERSION = '1.5.3';
+window.APP_VERSION = '1.5.4';
 const NATIVE = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
 if (NATIVE) {
   const P = Capacitor.Plugins; const LN = P.LocalNotifications;
@@ -65,6 +65,13 @@ if (NATIVE) {
   window.nativePushWidget = pushWidget; setTimeout(pushWidget, 800);
   document.addEventListener('visibilitychange', pushWidget);
   window.nativeSoonResched = () => nativeSoon();
+  /* diagnóstico del cierre: ¿cuántas notificaciones hay programadas y cuándo es la próxima del cierre? */
+  window.nativeCierreInfo = async () => {
+    await refreshPerm(); const pend = await LN.getPending(); const ci = pend.notifications.filter(n => n.extra && String(n.extra.tag || '').startsWith('cierre|'));
+    const nxt = ci.map(n => n.schedule && n.schedule.at ? new Date(n.schedule.at).getTime() : 0).filter(Boolean).sort((a, b) => a - b)[0];
+    return { perm: nativePerm, total: pend.notifications.length, cierre: ci.length, next: nxt || 0 };
+  };
+  window.nativeCierreTest = () => LN.schedule({ notifications: [{ id: idOf('cierretest' + Date.now()), title: '🌙 ' + t('ciT'), body: 'Prueba', channelId: 'alarms', smallIcon: 'ic_stat_icon', schedule: { at: new Date(Date.now() + 15000), allowWhileIdle: true }, extra: { key: todayStr(), tag: 'cierre|' + todayStr() } }] });
   /* programa en el sistema las alarmas de los próximos 30 días (y el fin del Pomodoro) */
   let rsT = null, busy = false;
   async function nativeReschedule() {
