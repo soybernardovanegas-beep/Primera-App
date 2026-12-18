@@ -8,7 +8,7 @@ Object.assign(I18N.es, {
   plGo: 'Proponer opciones', plWait: 'Armando tu plan… (puede tardar ~20 s)', plNoTopics: 'Agrega al menos un tema con horas', plNoDays: 'No hay días para planear', plNone: 'La IA no devolvió un plan, intenta de nuevo',
   plOpt: 'Opciones de plan', plApply: 'Aplicar este plan', plAdjust: 'Ajustar…', plAdjPh: 'Ej: pasa las llamadas a la tarde y deja el jueves liviano', plAdjGo: 'Enviar ajuste', plRepeat: 'Se repite cada semana, ajustado a tus eventos', plDropped: n => `${n} bloques no cupieron`,
   plApplied: n => `${n} bloques en tu agenda`, plUndo: 'Deshacer plan', plClose: 'Cerrar', plProj: 'Proyección', plWeek: 'Semana', plPlanned: 'planificado', plDone: 'hechas', plRoutine: 'Rutina de la mañana', plReplan: 'Replanificar lo que queda de la semana', plClear: 'Quitar lo pendiente del plan', plClearQ: '¿Quitar los bloques pendientes del plan?', plCleared: n => `${n} bloques quitados`,
-  plConf: n => `⚠ ${n} bloque(s) del plan chocan con otras tareas`, plNoGoals: 'Ya cumpliste tus metas de la semana 🎉', plNew: 'Nuevo plan', plEmpty: 'Aún no hay plan. Crea uno con el botón de abajo.', plSet: 'Planear semana con IA', plProjSet: 'Proyección de la semana', plFreeSeen: 'Huecos que ve la app', plNoFree: 'sin hueco', rtLive: 'Rutina en vivo (correr el horario si me atraso)', lvToast: e => `⏱ Rutina corrida · terminarías ~${e}`, lvEnd: 'termina', 
+  plConf: n => `⚠ ${n} bloque(s) del plan chocan con otras tareas`, plNoGoals: 'Ya cumpliste tus metas de la semana 🎉', plNew: 'Nuevo plan', plEmpty: 'Aún no hay plan. Crea uno con el botón de abajo.', plSet: 'Planear semana con IA', plProjSet: 'Proyección de la semana', plBedBad: (b, w) => `Me acuesto (${b}) queda muy cerca de levantarte (${w}). Revisa a. m./p. m.: debería ser en la noche, ej. 22:30`, plFreeSeen: 'Huecos que ve la app', plNoFree: 'sin hueco', rtLive: 'Rutina en vivo (correr el horario si me atraso)', lvToast: e => `⏱ Rutina corrida · terminarías ~${e}`, lvEnd: 'termina', 
 });
 Object.assign(I18N.en, {
   plT: 'Plan with AI', plFrom: 'From', plSpan: 'How far to plan', plRest: 'Rest of this week', pl1w: '1 week', pl2w: '2 weeks', pl4w: '4 weeks',
@@ -18,7 +18,7 @@ Object.assign(I18N.en, {
   plGo: 'Suggest options', plWait: 'Building your plan… (about 20 s)', plNoTopics: 'Add at least one topic with hours', plNoDays: 'No days to plan', plNone: 'The AI returned no plan, try again',
   plOpt: 'Plan options', plApply: 'Apply this plan', plAdjust: 'Adjust…', plAdjPh: 'E.g. move calls to the afternoon and keep Thursday light', plAdjGo: 'Send adjustment', plRepeat: 'Repeats every week, adjusted to your events', plDropped: n => `${n} blocks did not fit`,
   plApplied: n => `${n} blocks added`, plUndo: 'Undo plan', plClose: 'Close', plProj: 'Projection', plWeek: 'Week', plPlanned: 'planned', plDone: 'done', plRoutine: 'Morning routine', plReplan: 'Re-plan the rest of the week', plClear: 'Remove pending plan blocks', plClearQ: 'Remove pending plan blocks?', plCleared: n => `${n} blocks removed`,
-  plConf: n => `⚠ ${n} plan block(s) clash with other tasks`, plNoGoals: 'You already met this week\'s goals 🎉', plNew: 'New plan', plEmpty: 'No plan yet. Create one with the button below.', plSet: 'Plan week with AI', plProjSet: 'Week projection', plFreeSeen: 'Free time the app sees', plNoFree: 'none', rtLive: 'Live routine (shift schedule if I fall behind)', lvToast: e => `⏱ Routine shifted · would end ~${e}`, lvEnd: 'ends',
+  plConf: n => `⚠ ${n} plan block(s) clash with other tasks`, plNoGoals: 'You already met this week\'s goals 🎉', plNew: 'New plan', plEmpty: 'No plan yet. Create one with the button below.', plSet: 'Plan week with AI', plProjSet: 'Week projection', plBedBad: (b, w) => `Bedtime (${b}) is too close to wake-up (${w}). Check AM/PM: it should be at night, e.g. 22:30`, plFreeSeen: 'Free time the app sees', plNoFree: 'none', rtLive: 'Live routine (shift schedule if I fall behind)', lvToast: e => `⏱ Routine shifted · would end ~${e}`, lvEnd: 'ends',
 });
 
 /* ---------- ajustes del plan (se guardan en settings) ---------- */
@@ -58,7 +58,7 @@ function why9(key, P) {
   let a = toMin(P.wake), z = toMin(P.bed); if (z <= a) z = 1439; const hw = (db.days[key] || []).find(b => b.rt === 'wake'); if (hw && hw.tm) a = toMin(hw.tm);
   if (key === todayStr()) { const n = new Date(); a = Math.max(a, ceil5(n.getHours() * 60 + n.getMinutes() + 10)); }
   if (!(z - a >= 30)) return `horario ${fromMin(a)}–${fromMin(z)}`;
-  return 'ocupado: ' + busy9(key).map(([x, y]) => fromMin(x) + '–' + fromMin(y)).join(', ').slice(0, 120);
+  const M = []; busy9(key).sort((p, q) => p[0] - q[0]).forEach(([x, y]) => { const l = M[M.length - 1]; if (l && x <= l[1]) l[1] = Math.max(l[1], y); else M.push([x, y]); }); return 'ocupado: ' + M.map(([x, y]) => fromMin(x) + '–' + fromMin(y)).join(', ') + ` · horario ${fromMin(a)}–${fromMin(z)}`;
 }
 function range9(P, startKey) {
   const st = parse(startKey); let n;
@@ -127,6 +127,7 @@ function planOpen(mode) {
     if (a !== 'go') return;
     const topics = [...document.querySelectorAll('#p9list .p9t')].map(r => ({ id: r.dataset.id, n: r.querySelector('.p9n').value.trim(), h: Math.max(0.5, +r.querySelector('.p9h').value || 0), p: r.querySelector('.p9p').value, mx: 120 })).filter(x => x.n && x.h > 0);
     if (!topics.length) { $('#p9msg').textContent = t('plNoTopics'); return; }
+    { const wz = toMin($('#p9wake').value || P.wake), bz = toMin($('#p9bed').value || P.bed); if (bz > wz && bz - wz < 480) { $('#p9msg').textContent = t('plBedBad')($('#p9bed').value || P.bed, $('#p9wake').value || P.wake); return; } }
     const old = P.topics; topics.forEach(x => { const o = old.find(y => y.id === x.id); if (o && o.mx) x.mx = o.mx; });
     Object.assign(P, { topics, span: $('#p9span').value, wake: $('#p9wake').value || P.wake, bed: $('#p9bed').value || P.bed, maxd: Math.max(1, +$('#p9max').value || 6), mg: +$('#p9mg').value, note: $('#p9note').value.trim(), free: [...document.querySelectorAll('#p9free button.on')].map(x => +x.dataset.d) });
     flush();
