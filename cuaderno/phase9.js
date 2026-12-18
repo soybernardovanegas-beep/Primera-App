@@ -8,7 +8,7 @@ Object.assign(I18N.es, {
   plGo: 'Proponer opciones', plWait: 'Armando tu plan… (puede tardar ~20 s)', plNoTopics: 'Agrega al menos un tema con horas', plNoDays: 'No hay días para planear', plNone: 'La IA no devolvió un plan, intenta de nuevo',
   plOpt: 'Opciones de plan', plApply: 'Aplicar este plan', plAdjust: 'Ajustar…', plAdjPh: 'Ej: pasa las llamadas a la tarde y deja el jueves liviano', plAdjGo: 'Enviar ajuste', plRepeat: 'Se repite cada semana, ajustado a tus eventos', plDropped: n => `${n} bloques no cupieron`,
   plApplied: n => `${n} bloques en tu agenda`, plUndo: 'Deshacer plan', plClose: 'Cerrar', plProj: 'Proyección', plWeek: 'Semana', plPlanned: 'planificado', plDone: 'hechas', plRoutine: 'Rutina de la mañana', plReplan: 'Replanificar lo que queda de la semana', plClear: 'Quitar lo pendiente del plan', plClearQ: '¿Quitar los bloques pendientes del plan?', plCleared: n => `${n} bloques quitados`,
-  plConf: n => `⚠ ${n} bloque(s) del plan chocan con otras tareas`, plNoGoals: 'Ya cumpliste tus metas de la semana 🎉', plNew: 'Nuevo plan', plEmpty: 'Aún no hay plan. Crea uno con el botón de abajo.', plSet: 'Planear semana con IA', plProjSet: 'Proyección de la semana', plFreeSeen: 'Huecos que ve la app', plNoFree: 'sin hueco',
+  plConf: n => `⚠ ${n} bloque(s) del plan chocan con otras tareas`, plNoGoals: 'Ya cumpliste tus metas de la semana 🎉', plNew: 'Nuevo plan', plEmpty: 'Aún no hay plan. Crea uno con el botón de abajo.', plSet: 'Planear semana con IA', plProjSet: 'Proyección de la semana', plFreeSeen: 'Huecos que ve la app', plNoFree: 'sin hueco', rtLive: 'Rutina en vivo (correr el horario si me atraso)', lvToast: e => `⏱ Rutina corrida · terminarías ~${e}`, lvEnd: 'termina', 
 });
 Object.assign(I18N.en, {
   plT: 'Plan with AI', plFrom: 'From', plSpan: 'How far to plan', plRest: 'Rest of this week', pl1w: '1 week', pl2w: '2 weeks', pl4w: '4 weeks',
@@ -18,7 +18,7 @@ Object.assign(I18N.en, {
   plGo: 'Suggest options', plWait: 'Building your plan… (about 20 s)', plNoTopics: 'Add at least one topic with hours', plNoDays: 'No days to plan', plNone: 'The AI returned no plan, try again',
   plOpt: 'Plan options', plApply: 'Apply this plan', plAdjust: 'Adjust…', plAdjPh: 'E.g. move calls to the afternoon and keep Thursday light', plAdjGo: 'Send adjustment', plRepeat: 'Repeats every week, adjusted to your events', plDropped: n => `${n} blocks did not fit`,
   plApplied: n => `${n} blocks added`, plUndo: 'Undo plan', plClose: 'Close', plProj: 'Projection', plWeek: 'Week', plPlanned: 'planned', plDone: 'done', plRoutine: 'Morning routine', plReplan: 'Re-plan the rest of the week', plClear: 'Remove pending plan blocks', plClearQ: 'Remove pending plan blocks?', plCleared: n => `${n} blocks removed`,
-  plConf: n => `⚠ ${n} plan block(s) clash with other tasks`, plNoGoals: 'You already met this week\'s goals 🎉', plNew: 'New plan', plEmpty: 'No plan yet. Create one with the button below.', plSet: 'Plan week with AI', plProjSet: 'Week projection', plFreeSeen: 'Free time the app sees', plNoFree: 'none',
+  plConf: n => `⚠ ${n} plan block(s) clash with other tasks`, plNoGoals: 'You already met this week\'s goals 🎉', plNew: 'New plan', plEmpty: 'No plan yet. Create one with the button below.', plSet: 'Plan week with AI', plProjSet: 'Week projection', plFreeSeen: 'Free time the app sees', plNoFree: 'none', rtLive: 'Live routine (shift schedule if I fall behind)', lvToast: e => `⏱ Routine shifted · would end ~${e}`, lvEnd: 'ends',
 });
 
 /* ---------- ajustes del plan (se guardan en settings) ---------- */
@@ -52,6 +52,13 @@ function wins9(key, P) {
   if (key === todayStr()) { const n = new Date(); a = Math.max(a, ceil5(n.getHours() * 60 + n.getMinutes() + 10)); }
   let W = [[a, z]]; busy9(key).forEach(([s, e]) => { W = cut9(W, s - P.mg, e + P.mg); });
   return W.filter(([x, y]) => y - x >= 30);
+}
+function why9(key, P) {
+  const dw = parse(key).getDay(); if (P.free.includes(dw)) return 'día marcado sin plan';
+  let a = toMin(P.wake), z = toMin(P.bed); if (z <= a) z = 1439; const hw = (db.days[key] || []).find(b => b.rt === 'wake'); if (hw && hw.tm) a = toMin(hw.tm);
+  if (key === todayStr()) { const n = new Date(); a = Math.max(a, ceil5(n.getHours() * 60 + n.getMinutes() + 10)); }
+  if (!(z - a >= 30)) return `horario ${fromMin(a)}–${fromMin(z)}`;
+  return 'ocupado: ' + busy9(key).map(([x, y]) => fromMin(x) + '–' + fromMin(y)).join(', ').slice(0, 120);
 }
 function range9(P, startKey) {
   const st = parse(startKey); let n;
@@ -144,7 +151,7 @@ function showOpts9() {
   const { P, dates, hours, opts } = st9, cyc = dates.slice(0, 7), nm = id => (P.topics.find(x => x.id === id) || { n: id }).n;
   const card = (o, i) => {
     const tot = cycTot9(o.fit, dates);
-    const days = cyc.map(k => { const L = o.fit.res[k] || []; return `<div style="font-size:13px;line-height:1.35;margin-top:3px"><b>${esc(dayName(k, { weekday: 'short', day: 'numeric' }))}</b> ${L.length ? L.map(x => `${esc(x.tm)} ${esc(nm(x.th))} ${esc(fmtH(x.m))}`).join(' · ') : '<span style="color:var(--mute)">—</span>'}</div>`; }).join('') + `<div style="font-size:11px;color:var(--mute);margin-top:6px">${esc(t('plFreeSeen'))}: ${cyc.map(k => { const w = wins9(k, P); return esc(dayName(k, { weekday: 'short' })) + ' ' + (w.length ? w.map(([a, z]) => fromMin(a) + '–' + fromMin(z)).join(', ') : t('plNoFree')); }).join(' · ')}</div>`;
+    const days = cyc.map(k => { const L = o.fit.res[k] || []; return `<div style="font-size:13px;line-height:1.35;margin-top:3px"><b>${esc(dayName(k, { weekday: 'short', day: 'numeric' }))}</b> ${L.length ? L.map(x => `${esc(x.tm)} ${esc(nm(x.th))} ${esc(fmtH(x.m))}`).join(' · ') : '<span style="color:var(--mute)">—</span>'}</div>`; }).join('') + `<div style="font-size:11px;color:var(--mute);margin-top:6px">${esc(t('plFreeSeen'))}: ${cyc.map(k => { const w = wins9(k, P); return esc(dayName(k, { weekday: 'short' })) + ' ' + (w.length ? w.map(([a, z]) => fromMin(a) + '–' + fromMin(z)).join(', ') : t('plNoFree') + ' (' + esc(why9(k, P)) + ')'); }).join(' · ')}</div>`;
     const sums = P.topics.map(x => { const got = (tot[x.id] || 0) / 60, want = hours[x.id]; const ok = got >= want - 0.6; return `<span style="display:inline-block;margin:4px 6px 0 0;padding:2px 8px;border-radius:99px;font-size:12px;background:${ok ? '#2e9e5b22' : '#e5a23c33'}">${esc(x.n)} ${fmtHH(got * 60)}/${fmtHH(want * 60)}</span>`; }).join('');
     return `<div style="border:1px solid var(--rule);border-radius:14px;padding:12px;margin-top:10px"><b style="font-size:17px">${i + 1}. ${esc(o.nombre)}</b>${o.resumen ? `<div style="font-size:13px;color:var(--mute);margin:2px 0 4px">${esc(o.resumen)}</div>` : ''}${days}<div>${sums}</div>${dates.length > 7 ? `<div style="font-size:12px;color:var(--mute);margin-top:4px">${esc(t('plRepeat'))} (${dates.length} días)</div>` : ''}${o.fit.dropped ? `<div style="font-size:12px;color:#c77d12;margin-top:4px">${esc(t('plDropped')(o.fit.dropped))}</div>` : ''}
       <div class="two" style="margin-top:10px"><button class="alt" data-p9="adj" data-i="${i}">${esc(t('plAdjust'))}</button><button data-p9="apply" data-i="${i}">${esc(t('plApply'))}</button></div><div class="p9adj" data-i="${i}" hidden style="margin-top:8px"><textarea rows="2" placeholder="${esc(t('plAdjPh'))}" style="width:100%;font:inherit;font-size:15px;padding:9px;border:1px solid var(--rule);border-radius:10px;background:transparent;color:inherit"></textarea><button class="full" data-p9="adjgo" data-i="${i}" style="margin-top:6px">${esc(t('plAdjGo'))}</button></div></div>`;
@@ -250,3 +257,47 @@ $('#setBody').addEventListener('click', e => {
   if (e.target.closest('#p9plan')) { $('#setBack').click(); planOpen(); } else if (e.target.closest('#p9view')) { $('#setBack').click(); planView(); }
 });
 window.planOpen = planOpen; window.planView = planView;
+
+/* ===== Rutina en vivo: si no haces una actividad a su hora, el resto se corre con el reloj ===== */
+let liveBusy = false;
+function liveRoutine() {
+  if (liveBusy || typeof db === 'undefined' || !db) return; const r = RT(); if (!r || !r.on || r.live === false) return; if (typeof ed !== 'undefined' && ed) return;
+  const key = todayStr(), day = db.days[key]; if (!day) return;
+  const items = day.filter(b => b.rt && b.rt !== 'wake' && b.rt !== 'bed' && b.t === 'todo' && b.tm); if (!items.length) return;
+  const n = new Date(), nowM = n.getHours() * 60 + n.getMinutes(); let ch = false;
+  const fresh = Date.now() - (r.liveAt || 0) < 4 * 60000; r.liveAt = Date.now();
+  items.forEach(b => { if (b.d && b.dt == null && fresh) { b.dt = nowM; ch = true; } else if (!b.d && b.dt != null) { delete b.dt; ch = true; } });
+  let cursor = Math.max(0, ...items.filter(b => b.d && b.dt != null).map(b => b.dt)), first = true, shifted = false; const fired = getFired(); let fch = false;
+  items.forEach(b => {
+    if (b.d) return; const orig = b.o || b.tm, o = toMin(orig), dur = estMin(b); let s = Math.max(o, cursor);
+    if (first) { first = false; if (s + dur <= nowM && nowM < 1260 && s + dur + 180 >= nowM) s = Math.max(s, ceil5(nowM)); }
+    const nt = fromMin(s);
+    if (nt !== b.tm) { if (s !== o) b.o = orig; else delete b.o; b.tm = nt; ch = true; shifted = true; if (s > nowM) { delete fired[b.id + '|' + key]; fch = true; } }
+    cursor = s + dur;
+  });
+  if (fch) localStorage.setItem(FIRED, JSON.stringify(fired));
+  if (!ch) return; liveBusy = true;
+  try {
+    flush();
+    if (shifted) { const end = liveEnd(key); if (end && end.delay > 0 && r.liveToast !== key) { r.liveToast = key; flush(); toast(t('lvToast')(end.end), 4000); } renderWeek(); }
+  } finally { liveBusy = false; }
+}
+function liveEnd(key) {
+  const it = (db.days[key] || []).filter(b => b.rt && b.rt !== 'wake' && b.rt !== 'bed' && b.t === 'todo' && b.tm); if (!it.length) return null;
+  const e = it.reduce((m, b) => Math.max(m, toMin(b.tm) + estMin(b)), 0), e0 = it.reduce((m, b) => Math.max(m, toMin(b.o || b.tm) + estMin(b)), 0);
+  return { end: fromMin(e), delay: e - e0 };
+}
+{
+  const _rh = rtHeadHTML;
+  rtHeadHTML = function () { let h = _rh(); try { const e = liveEnd(ed.key); if (e && e.delay > 0) h += ` · ⏱ ${esc(t('lvEnd'))} ${e.end} (+${e.delay} min)`; } catch (er) { } return h; };
+  const _rs10 = renderRoutine;
+  renderRoutine = function (body) {
+    _rs10(body); const r = RT(); if (!r || !body.querySelector('.plist')) return;
+    const row = document.createElement('div'); row.className = 'pit'; row.innerHTML = `<span class="ptx">⏱ ${esc(t('rtLive'))}</span><div class="seg"><button data-rt="live" data-v="1" class="${r.live !== false ? 'on' : ''}">${esc(t('yes'))}</button><button data-rt="live" data-v="0" class="${r.live === false ? 'on' : ''}">${esc(t('no'))}</button></div>`;
+    body.querySelector('.plist').appendChild(row);
+  };
+  const _fl = flush; flush = function () { _fl(); if (!liveBusy) { clearTimeout(window.__lvT); window.__lvT = setTimeout(liveRoutine, 600); } };
+}
+setInterval(() => { if (!document.hidden) liveRoutine(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(liveRoutine, 1000); });
+setTimeout(liveRoutine, 6000);
