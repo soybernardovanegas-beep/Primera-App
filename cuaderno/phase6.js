@@ -70,6 +70,7 @@ function applyRoutine(key, wake) {
   bedB.forEach(b => { if (b.al != null) { const [h, mi] = b.tm.split(':').map(Number), ev = parse(key); ev.setHours(h, mi, 0, 0); if (ev.getTime() - b.al * 60000 <= now) { fired[b.id + '|' + key] = now; ch = true; } } }); if (ch) localStorage.setItem(FIRED, JSON.stringify(fired));
   db.days[key] = [...rest, head, ...items, ...bedB];
 }
+function dedupeRoutine() { let ch = false; Object.keys(db.days).forEach(k => { const seen = {}; const day = db.days[k]; const out = []; day.forEach(b => { if (b.rt) { if (seen[b.rt]) { if (b.d) seen[b.rt].d = true; ch = true; return; } seen[b.rt] = b; } out.push(b); }); if (out.length !== day.length) db.days[k] = out; }); if (ch) { flush(); renderWeek(); } }
 function clearRoutineFrom(key) { const day = db.days[key]; if (!day) return; const rest = day.filter(b => !b.rt); if (rest.length) db.days[key] = rest; else delete db.days[key]; }
 function ensureRoutine(force) {
   const r = RT(); if (!r || !r.on || !r.acts.length || ed) return false; let ch = false; const today = todayStr(); r.gen = (r.gen || []).filter(k => k >= ymd(addDays(new Date(), -14)));
@@ -181,7 +182,7 @@ function routineOffer() {
   const m = $('#modal'); m.hidden = false; m.innerHTML = `<div class="mcard"><h3>☀️ ${esc(t('rtTitle'))}</h3><p>${esc(t('rtOffer'))}</p><div class="two"><button class="alt" data-a="x">${esc(t('rtLater'))}</button><button data-a="go">${esc(t('rtYes'))}</button></div></div>`;
   m.onclick = e => { const a = e.target.dataset.a; if (e.target === m || a === 'x') m.hidden = true; if (a === 'go') startSurvey(); };
 }
-let rtTick = () => { if (!db || (typeof ed !== 'undefined' && ed)) return; ensureRoutine(false); routinePrompt(false); };
+let rtTick = () => { if (!db || (typeof ed !== 'undefined' && ed)) return; dedupeRoutine(); ensureRoutine(false); routinePrompt(false); };
 setTimeout(() => { rtTick(); routineOffer(); }, 4500);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(rtTick, 800); });
 window.pageRoutine = pageRoutine;

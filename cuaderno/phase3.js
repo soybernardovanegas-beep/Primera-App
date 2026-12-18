@@ -408,7 +408,7 @@ window.p3Extra = name => {
 /* ---------- pasar pendientes a hoy ---------- */
 function carryOver() {
   if (!db.settings.carry) return; const today = todayStr(); if (db.settings.lastCarry === today) return; db.settings.lastCarry = today; let n = 0; const keys = Object.keys(db.days).filter(k => k < today && dayNum(today) - dayNum(k) <= 14);
-  keys.forEach(k => { const keep = []; db.days[k].forEach(b => { if (b.t === 'todo' && !b.d && b.x.trim() && !b.rid) { (db.days[today] ||= []).push({ ...b, tm: b.tm, al: null }); n++; } else keep.push(b); }); if (keep.length) db.days[k] = keep; else delete db.days[k]; });
+  keys.forEach(k => { const keep = []; db.days[k].forEach(b => { if (b.t === 'todo' && !b.d && b.x.trim() && !b.rid && !b.rt) { (db.days[today] ||= []).push({ ...b, tm: b.tm, al: null }); n++; } else keep.push(b); }); if (keep.length) db.days[k] = keep; else delete db.days[k]; });
   flush(); if (n) { renderWeek(); toast(`↪ ${n} ${t('carried')}`, 3500); }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !ed) carryOver(); });
