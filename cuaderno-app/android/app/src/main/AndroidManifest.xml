@@ -26,6 +26,7 @@
 
         <receiver
             android:name=".TodayWidgetProvider"
+            android:label="Cuaderno · Tareas de hoy"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -37,6 +38,7 @@
 
         <receiver
             android:name=".SocialWidgetProvider"
+            android:label="Cuaderno · Redes sociales hoy"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

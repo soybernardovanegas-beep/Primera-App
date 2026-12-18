@@ -4,4 +4,6 @@
     <string name="title_activity_main">Cuaderno</string>
     <string name="package_name">app.cuaderno.planner</string>
     <string name="custom_url_scheme">app.cuaderno.planner</string>
+    <string name="wd_today">Tus tareas del día</string>
+    <string name="wd_social">Tiempo que llevas hoy en redes sociales</string>
 </resources>
