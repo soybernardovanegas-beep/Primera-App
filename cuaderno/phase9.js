@@ -8,7 +8,7 @@ Object.assign(I18N.es, {
   plGo: 'Proponer opciones', plWait: 'Armando tu plan… (puede tardar ~20 s)', plNoTopics: 'Agrega al menos un tema con horas', plNoDays: 'No hay días para planear', plNone: 'La IA no devolvió un plan, intenta de nuevo',
   plOpt: 'Opciones de plan', plApply: 'Aplicar este plan', plAdjust: 'Ajustar…', plAdjPh: 'Ej: pasa las llamadas a la tarde y deja el jueves liviano', plAdjGo: 'Enviar ajuste', plRepeat: 'Se repite cada semana, ajustado a tus eventos', plDropped: n => `${n} bloques no cupieron`,
   plApplied: n => `${n} bloques en tu agenda`, plUndo: 'Deshacer plan', plClose: 'Cerrar', plProj: 'Proyección', plWeek: 'Semana', plPlanned: 'planificado', plDone: 'hechas', plRoutine: 'Rutina de la mañana', plReplan: 'Replanificar lo que queda de la semana', plClear: 'Quitar lo pendiente del plan', plClearQ: '¿Quitar los bloques pendientes del plan?', plCleared: n => `${n} bloques quitados`,
-  plConf: n => `⚠ ${n} bloque(s) del plan chocan con otras tareas`, plNoGoals: 'Ya cumpliste tus metas de la semana 🎉', plNew: 'Nuevo plan', plEmpty: 'Aún no hay plan. Crea uno con el botón de abajo.', plSet: 'Planear semana con IA', plProjSet: 'Proyección de la semana', plBedBad: (b, w) => `Me acuesto (${b}) queda muy cerca de levantarte (${w}). Revisa a. m./p. m.: debería ser en la noche, ej. 22:30`, plFreeSeen: 'Huecos que ve la app', plNoFree: 'sin hueco', rtLive: 'Rutina en vivo (correr el horario si me atraso)', lvToast: e => `⏱ Rutina corrida · terminarías ~${e}`, lvEnd: 'termina', 
+  plConf: n => `⚠ ${n} bloque(s) del plan chocan con otras tareas`, plNoGoals: 'Ya cumpliste tus metas de la semana 🎉', plNew: 'Nuevo plan', plEmpty: 'Aún no hay plan. Crea uno con el botón de abajo.', plSet: 'Planear semana con IA', plProjSet: 'Proyección de la semana', plBedBad: (b, w) => `Me acuesto (${b}) queda muy cerca de levantarte (${w}). Revisa a. m./p. m.: debería ser en la noche, ej. 22:30`, soT: 'Tiempo en redes sociales', soToday: 'Hoy', soNoNative: 'Esta función solo está en la app de Android.', soPerm: 'Para medir el tiempo, Android pide un permiso especial: "Acceso a datos de uso". Toca el botón, busca Cuaderno en la lista y actívalo. Después vuelve aquí.', soGrant: 'Dar permiso', soLimit: 'Límite diario (minutos, 0 = sin límite)', soApps: 'Apps que cuentan', soSave: 'Guardar', soNone: 'Sin uso registrado todavía 🎉', soWidget: 'Para verlo en la pantalla de inicio: mantén pulsado un espacio vacío → Widgets → Cuaderno → "Redes sociales hoy".', plFreeSeen: 'Huecos que ve la app', plNoFree: 'sin hueco', rtLive: 'Rutina en vivo (correr el horario si me atraso)', lvToast: e => `⏱ Rutina corrida · terminarías ~${e}`, lvEnd: 'termina', 
 });
 Object.assign(I18N.en, {
   plT: 'Plan with AI', plFrom: 'From', plSpan: 'How far to plan', plRest: 'Rest of this week', pl1w: '1 week', pl2w: '2 weeks', pl4w: '4 weeks',
@@ -18,7 +18,7 @@ Object.assign(I18N.en, {
   plGo: 'Suggest options', plWait: 'Building your plan… (about 20 s)', plNoTopics: 'Add at least one topic with hours', plNoDays: 'No days to plan', plNone: 'The AI returned no plan, try again',
   plOpt: 'Plan options', plApply: 'Apply this plan', plAdjust: 'Adjust…', plAdjPh: 'E.g. move calls to the afternoon and keep Thursday light', plAdjGo: 'Send adjustment', plRepeat: 'Repeats every week, adjusted to your events', plDropped: n => `${n} blocks did not fit`,
   plApplied: n => `${n} blocks added`, plUndo: 'Undo plan', plClose: 'Close', plProj: 'Projection', plWeek: 'Week', plPlanned: 'planned', plDone: 'done', plRoutine: 'Morning routine', plReplan: 'Re-plan the rest of the week', plClear: 'Remove pending plan blocks', plClearQ: 'Remove pending plan blocks?', plCleared: n => `${n} blocks removed`,
-  plConf: n => `⚠ ${n} plan block(s) clash with other tasks`, plNoGoals: 'You already met this week\'s goals 🎉', plNew: 'New plan', plEmpty: 'No plan yet. Create one with the button below.', plSet: 'Plan week with AI', plProjSet: 'Week projection', plBedBad: (b, w) => `Bedtime (${b}) is too close to wake-up (${w}). Check AM/PM: it should be at night, e.g. 22:30`, plFreeSeen: 'Free time the app sees', plNoFree: 'none', rtLive: 'Live routine (shift schedule if I fall behind)', lvToast: e => `⏱ Routine shifted · would end ~${e}`, lvEnd: 'ends',
+  plConf: n => `⚠ ${n} plan block(s) clash with other tasks`, plNoGoals: 'You already met this week\'s goals 🎉', plNew: 'New plan', plEmpty: 'No plan yet. Create one with the button below.', plSet: 'Plan week with AI', plProjSet: 'Week projection', plBedBad: (b, w) => `Bedtime (${b}) is too close to wake-up (${w}). Check AM/PM: it should be at night, e.g. 22:30`, soT: 'Social media time', soToday: 'Today', soNoNative: 'This feature is only in the Android app.', soPerm: 'To measure time, Android asks for a special permission: "Usage access". Tap the button, find Cuaderno in the list and turn it on. Then come back here.', soGrant: 'Grant permission', soLimit: 'Daily limit (minutes, 0 = none)', soApps: 'Apps that count', soSave: 'Save', soNone: 'No usage recorded yet 🎉', soWidget: 'To see it on your home screen: long-press an empty spot → Widgets → Cuaderno → "Social media today".', plFreeSeen: 'Free time the app sees', plNoFree: 'none', rtLive: 'Live routine (shift schedule if I fall behind)', lvToast: e => `⏱ Routine shifted · would end ~${e}`, lvEnd: 'ends',
 });
 
 /* ---------- ajustes del plan (se guardan en settings) ---------- */
@@ -302,3 +302,53 @@ function liveEnd(key) {
 setInterval(() => { if (!document.hidden) liveRoutine(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(liveRoutine, 1000); });
 setTimeout(liveRoutine, 6000);
+
+/* ===== Tiempo en redes sociales (Android: Acceso a datos de uso) + widget "Redes hoy" ===== */
+const SOC = [
+  { id: 'ig', n: 'Instagram', p: ['com.instagram.android', 'com.instagram.lite'], d: 1 }, { id: 'fb', n: 'Facebook', p: ['com.facebook.katana', 'com.facebook.lite'], d: 1 },
+  { id: 'tt', n: 'TikTok', p: ['com.zhiliaoapp.musically', 'com.ss.android.ugc.trill'], d: 1 }, { id: 'x', n: 'X (Twitter)', p: ['com.twitter.android'], d: 1 },
+  { id: 'th', n: 'Threads', p: ['com.instagram.barcelona'], d: 1 }, { id: 'sn', n: 'Snapchat', p: ['com.snapchat.android'], d: 1 },
+  { id: 'pi', n: 'Pinterest', p: ['com.pinterest'], d: 1 }, { id: 'rd', n: 'Reddit', p: ['com.reddit.frontpage'], d: 1 }, { id: 'li', n: 'LinkedIn', p: ['com.linkedin.android'], d: 1 },
+  { id: 'yt', n: 'YouTube', p: ['com.google.android.youtube'], d: 0 }, { id: 'wa', n: 'WhatsApp', p: ['com.whatsapp', 'com.whatsapp.w4b'], d: 0 },
+  { id: 'tg', n: 'Telegram', p: ['org.telegram.messenger'], d: 0 }, { id: 'ms', n: 'Messenger', p: ['com.facebook.orca'], d: 0 },
+];
+const SO = () => { const s = (db.settings.social ||= {}); if (!s.apps) s.apps = SOC.filter(x => x.d).map(x => x.id); if (s.limit == null) s.limit = 0; return s; };
+const wb9 = () => { try { return (typeof Capacitor !== 'undefined' && ((Capacitor.Plugins && Capacitor.Plugins.WidgetBridge) || (Capacitor.registerPlugin && Capacitor.registerPlugin('WidgetBridge')))) || null; } catch (e) { return null; } };
+const fmtMs = ms => { const m = Math.round(ms / 60000); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + pad(m % 60) + ' min'; };
+function socialPush() { const WB = wb9(); if (!WB || !WB.socialConfig) return Promise.resolve(); const S = SO(); return WB.socialConfig({ apps: JSON.stringify(SOC.filter(x => S.apps.includes(x.id)).map(x => ({ n: x.n, p: x.p }))), limit: S.limit || 0 }).catch(() => { }); }
+async function socialStatus() { const WB = wb9(); if (!WB || !WB.socialStatus) return null; try { const r = await WB.socialStatus(); return { access: !!r.access, total: +r.total || 0, rows: JSON.parse(r.rows || '[]') }; } catch (e) { return null; } }
+async function socialOpen() {
+  const S = SO(), m = modal9(`<h3>📱 ${esc(t('soT'))}</h3><div id="soBody" style="margin-top:8px">…</div><div class="two"><button class="alt" data-so="x">${esc(t('plClose'))}</button></div>`);
+  const draw = async () => {
+    const body = $('#soBody'); if (!body || m.hidden) return; await socialPush(); const st = await socialStatus();
+    if (!st) { body.innerHTML = `<p>${esc(t('soNoNative'))}</p>`; return; }
+    if (!st.access) { body.innerHTML = `<p style="font-size:14px;line-height:1.4">${esc(t('soPerm'))}</p><button class="full" data-so="perm" style="width:100%;margin-top:10px;padding:13px;border-radius:12px;background:#7a3bdb;color:#fff;font-weight:600">${esc(t('soGrant'))}</button>`; return; }
+    const lim = (S.limit || 0) * 60000, over = lim && st.total > lim, mx = Math.max(1, ...st.rows.map(r => r.ms));
+    body.innerHTML = `<div style="font-size:12px;color:var(--mute)">${esc(t('soToday'))}</div><div style="font-size:34px;font-weight:700;color:${over ? '#d33a3a' : '#4b1fa8'}">${esc(fmtMs(st.total))}</div>${lim ? `<div style="height:8px;border-radius:6px;background:var(--bar);overflow:hidden;margin:4px 0 8px"><div style="height:100%;width:${Math.min(100, st.total / lim * 100)}%;background:${over ? '#d33a3a' : '#7a3bdb'}"></div></div>` : ''}
+      ${st.rows.length ? st.rows.map(r => `<div style="margin-top:6px;font-size:14px;display:flex;justify-content:space-between"><span>${esc(r.n)}</span><span style="color:var(--mute)">${esc(fmtMs(r.ms))}</span></div><div style="height:5px;border-radius:4px;background:var(--bar);overflow:hidden"><div style="height:100%;width:${r.ms / mx * 100}%;background:#b9a0ec"></div></div>`).join('') : `<p style="color:var(--mute)">${esc(t('soNone'))}</p>`}
+      <label>${esc(t('soLimit'))}</label><input type="number" id="soLim" min="0" max="600" step="5" value="${S.limit || 0}">
+      <label>${esc(t('soApps'))}</label><div class="chips" style="display:flex;flex-wrap:wrap;gap:6px">${SOC.map(x => `<button data-so="app" data-id="${x.id}" class="fchip ${S.apps.includes(x.id) ? 'on' : ''}" style="padding:7px 11px;border-radius:99px;border:1px solid var(--rule);${S.apps.includes(x.id) ? 'background:#7a3bdb;color:#fff' : ''}">${esc(x.n)}</button>`).join('')}</div>
+      <button data-so="save" style="width:100%;margin-top:12px;padding:12px;border-radius:12px;background:#7a3bdb;color:#fff;font-weight:600">${esc(t('soSave'))}</button><p style="font-size:12px;color:var(--mute);margin-top:10px">${esc(t('soWidget'))}</p>`;
+  };
+  m.onclick = async e => {
+    const b = e.target.closest('[data-so]'); if (e.target === m) { m.hidden = true; return; } if (!b) return; const a = b.dataset.so;
+    if (a === 'x') { m.hidden = true; return; }
+    if (a === 'perm') { const WB = wb9(); try { await WB.socialOpenSettings(); } catch (er) { toast(String(er && er.message || er), 4000); } return; }
+    if (a === 'app') { const id = b.dataset.id, on = !S.apps.includes(id); S.apps = on ? [...S.apps, id] : S.apps.filter(x => x !== id); b.style.background = on ? '#7a3bdb' : ''; b.style.color = on ? '#fff' : ''; return; }
+    if (a === 'save') { S.limit = Math.max(0, Math.min(600, Math.round(+$('#soLim').value || 0))); flush(); await socialPush(); await draw(); toast('✓', 1200); }
+  };
+  const back = () => { if (!document.hidden && !m.hidden) draw(); }; document.addEventListener('visibilitychange', back); try { Capacitor.Plugins.App.addListener('resume', back); } catch (e) { }
+  draw();
+}
+{
+  const _rs11 = renderSettings;
+  renderSettings = function () {
+    _rs11(); if (typeof setView !== 'undefined' && setView !== 'main') return; const g = document.querySelector('#setBody .grp'); if (!g) return;
+    g.insertAdjacentHTML('beforeend', `<button class="item" id="p9soc">📱 ${esc(t('soT'))}<span class="v" id="p9socv"></span></button>`);
+    socialStatus().then(st => { const el = $('#p9socv'); if (el && st) el.textContent = st.access ? fmtMs(st.total) : '⚠'; });
+  };
+  $('#setBody').addEventListener('click', e => { if (e.target.closest('#p9soc')) { $('#setBack').click(); socialOpen(); } });
+}
+setTimeout(socialPush, 2500);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) socialStatus(); });
+window.socialOpen = socialOpen;

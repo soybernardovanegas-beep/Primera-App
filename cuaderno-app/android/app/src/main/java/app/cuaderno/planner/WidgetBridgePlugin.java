@@ -51,4 +51,43 @@ public class WidgetBridgePlugin extends Plugin {
         r.put("cierre", c);
         call.resolve(r);
     }
+
+    /** Guarda qué apps cuentan como "redes sociales" y el límite diario. */
+    @PluginMethod
+    public void socialConfig(PluginCall call) {
+        Context ctx = getContext();
+        Integer lim = call.getInt("limit", 0);
+        ctx.getSharedPreferences(SocialUsage.PREFS, Context.MODE_PRIVATE).edit()
+            .putString("apps", call.getString("apps", "[]"))
+            .putInt("limit", lim == null ? 0 : lim)
+            .apply();
+        SocialWidgetProvider.renderAll(ctx);
+        call.resolve();
+    }
+
+    /** ¿Hay permiso de uso? y el tiempo de hoy por app. */
+    @PluginMethod
+    public void socialStatus(PluginCall call) {
+        Context ctx = getContext();
+        SocialUsage.Result r = SocialUsage.today(ctx);
+        JSObject o = new JSObject();
+        o.put("access", r.access);
+        o.put("total", r.total);
+        org.json.JSONArray a = new org.json.JSONArray();
+        try { for (SocialUsage.Row w : r.rows) { org.json.JSONObject j = new org.json.JSONObject(); j.put("n", w.name); j.put("ms", w.ms); a.put(j); } } catch (Exception e) { /* ignorar */ }
+        o.put("rows", a.toString());
+        SocialWidgetProvider.renderAll(ctx);
+        call.resolve(o);
+    }
+
+    /** Abre la pantalla de Android donde se da el "Acceso a datos de uso". */
+    @PluginMethod
+    public void socialOpenSettings(PluginCall call) {
+        try {
+            android.content.Intent s = new android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS);
+            s.setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(s);
+            call.resolve();
+        } catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
+    }
 }
