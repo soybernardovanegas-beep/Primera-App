@@ -8,7 +8,7 @@ Object.assign(I18N.es, {
   plGo: 'Proponer opciones', plWait: 'Armando tu plan… (puede tardar ~20 s)', plNoTopics: 'Agrega al menos un tema con horas', plNoDays: 'No hay días para planear', plNone: 'La IA no devolvió un plan, intenta de nuevo',
   plOpt: 'Opciones de plan', plApply: 'Aplicar este plan', plAdjust: 'Ajustar…', plAdjPh: 'Ej: pasa las llamadas a la tarde y deja el jueves liviano', plAdjGo: 'Enviar ajuste', plRepeat: 'Se repite cada semana, ajustado a tus eventos', plDropped: n => `${n} bloques no cupieron`,
   plApplied: n => `${n} bloques en tu agenda`, plUndo: 'Deshacer plan', plClose: 'Cerrar', plProj: 'Proyección', plWeek: 'Semana', plPlanned: 'planificado', plDone: 'hechas', plRoutine: 'Rutina de la mañana', plReplan: 'Replanificar lo que queda de la semana', plClear: 'Quitar lo pendiente del plan', plClearQ: '¿Quitar los bloques pendientes del plan?', plCleared: n => `${n} bloques quitados`,
-  plConf: n => `⚠ ${n} bloque(s) del plan chocan con otras tareas`, plNoGoals: 'Ya cumpliste tus metas de la semana 🎉', plNew: 'Nuevo plan', plEmpty: 'Aún no hay plan. Crea uno con el botón de abajo.', plSet: 'Planear semana con IA', plProjSet: 'Proyección de la semana',
+  plConf: n => `⚠ ${n} bloque(s) del plan chocan con otras tareas`, plNoGoals: 'Ya cumpliste tus metas de la semana 🎉', plNew: 'Nuevo plan', plEmpty: 'Aún no hay plan. Crea uno con el botón de abajo.', plSet: 'Planear semana con IA', plProjSet: 'Proyección de la semana', plFreeSeen: 'Huecos que ve la app', plNoFree: 'sin hueco',
 });
 Object.assign(I18N.en, {
   plT: 'Plan with AI', plFrom: 'From', plSpan: 'How far to plan', plRest: 'Rest of this week', pl1w: '1 week', pl2w: '2 weeks', pl4w: '4 weeks',
@@ -18,7 +18,7 @@ Object.assign(I18N.en, {
   plGo: 'Suggest options', plWait: 'Building your plan… (about 20 s)', plNoTopics: 'Add at least one topic with hours', plNoDays: 'No days to plan', plNone: 'The AI returned no plan, try again',
   plOpt: 'Plan options', plApply: 'Apply this plan', plAdjust: 'Adjust…', plAdjPh: 'E.g. move calls to the afternoon and keep Thursday light', plAdjGo: 'Send adjustment', plRepeat: 'Repeats every week, adjusted to your events', plDropped: n => `${n} blocks did not fit`,
   plApplied: n => `${n} blocks added`, plUndo: 'Undo plan', plClose: 'Close', plProj: 'Projection', plWeek: 'Week', plPlanned: 'planned', plDone: 'done', plRoutine: 'Morning routine', plReplan: 'Re-plan the rest of the week', plClear: 'Remove pending plan blocks', plClearQ: 'Remove pending plan blocks?', plCleared: n => `${n} blocks removed`,
-  plConf: n => `⚠ ${n} plan block(s) clash with other tasks`, plNoGoals: 'You already met this week\'s goals 🎉', plNew: 'New plan', plEmpty: 'No plan yet. Create one with the button below.', plSet: 'Plan week with AI', plProjSet: 'Week projection',
+  plConf: n => `⚠ ${n} plan block(s) clash with other tasks`, plNoGoals: 'You already met this week\'s goals 🎉', plNew: 'New plan', plEmpty: 'No plan yet. Create one with the button below.', plSet: 'Plan week with AI', plProjSet: 'Week projection', plFreeSeen: 'Free time the app sees', plNoFree: 'none',
 });
 
 /* ---------- ajustes del plan (se guardan en settings) ---------- */
@@ -30,18 +30,19 @@ const P9 = () => {
 };
 const fmtH = m => m < 60 ? m + ' min' : m % 60 === 0 ? (m / 60) + ' h' : (m / 60).toFixed(1).replace('.', ',') + ' h';
 const fmtHH = m => { const h = m / 60; return (Math.round(h * 10) / 10).toString().replace('.', ',') + ' h'; };
-const estMin = b => { if (b.pl && b.du) return b.du; const x = b.x || ''; let m = /(\d+)\s*min/i.exec(x); if (m) return +m[1]; m = /(\d+(?:[.,]\d+)?)\s*h\b/i.exec(x); if (m) return Math.round(parseFloat(m[1].replace(',', '.')) * 60); return 30; };
+const estMin = b => { const v = estMin0(b); return isFinite(v) && v > 0 ? Math.min(v, 240) : 30; };
+const estMin0 = b => { if (b.pl && b.du) return b.du; const x = b.x || ''; let m = /(\d+)\s*min/i.exec(x); if (m) return +m[1]; m = /(\d+(?:[.,]\d+)?)\s*h\b/i.exec(x); if (m) return Math.round(parseFloat(m[1].replace(',', '.')) * 60); return 30; };
 const ceil5 = x => Math.ceil(x / 5) * 5;
 const cut9 = (W, s, e) => { const o = []; W.forEach(([a, b]) => { if (e <= a || s >= b) { o.push([a, b]); return; } if (s > a) o.push([a, s]); if (e < b) o.push([e, b]); }); return o; };
 
 /* intervalos ocupados de un día (eventos, tareas con hora, recurrentes, rutina) */
 function busy9(key, { onlyOther } = {}) {
   const iv = [], day = db.days[key] || [];
-  day.forEach(b => { if (!b.tm) return; if (b.pl && (onlyOther || !b.d)) return; if (b.rt === 'bed') return; const s = toMin(b.tm); iv.push([s, s + (b.rt === 'wake' ? 1 : estMin(b))]); });
-  occurrences(key).forEach(o => { if (o.tm) { const s = toMin(o.tm); iv.push([s, s + 30]); } });
+  day.forEach(b => { if (!b.tm) return; if (b.pl && (onlyOther || !b.d)) return; if (b.rt === 'bed') return; const s = toMin(b.tm); if (!isFinite(s)) return; iv.push([s, s + (b.rt === 'wake' ? 1 : estMin(b))]); });
+  occurrences(key).forEach(o => { if (o.tm) { const s = toMin(o.tm); if (isFinite(s)) iv.push([s, s + 30]); } });
   const r = RT();
-  if (r && r.on && !day.some(b => b.rt)) { const dw = parse(key).getDay(); if (dayOn(r, dw)) { const P = profFor(r, dw); if (P.acts.length) { const w = effWake(r, dw); iv.push([toMin(w), toMin(rtEnd({ acts: P.acts }, w))]); } } }
-  return iv;
+  if (r && r.on && !day.some(b => b.rt)) { const dw = parse(key).getDay(); if (dayOn(r, dw)) { const P = profFor(r, dw); if (P.acts.length) { const w = effWake(r, dw), a = toMin(w), z = toMin(rtEnd({ acts: P.acts }, w)); if (isFinite(a) && isFinite(z)) iv.push([a, z]); } } }
+  return iv.filter(([x, y]) => isFinite(x) && isFinite(y) && y > x);
 }
 /* ventanas libres de un día para colocar bloques del plan */
 function wins9(key, P) {
@@ -143,7 +144,7 @@ function showOpts9() {
   const { P, dates, hours, opts } = st9, cyc = dates.slice(0, 7), nm = id => (P.topics.find(x => x.id === id) || { n: id }).n;
   const card = (o, i) => {
     const tot = cycTot9(o.fit, dates);
-    const days = cyc.map(k => { const L = o.fit.res[k] || []; return `<div style="font-size:13px;line-height:1.35;margin-top:3px"><b>${esc(dayName(k, { weekday: 'short', day: 'numeric' }))}</b> ${L.length ? L.map(x => `${esc(x.tm)} ${esc(nm(x.th))} ${esc(fmtH(x.m))}`).join(' · ') : '<span style="color:var(--mute)">—</span>'}</div>`; }).join('');
+    const days = cyc.map(k => { const L = o.fit.res[k] || []; return `<div style="font-size:13px;line-height:1.35;margin-top:3px"><b>${esc(dayName(k, { weekday: 'short', day: 'numeric' }))}</b> ${L.length ? L.map(x => `${esc(x.tm)} ${esc(nm(x.th))} ${esc(fmtH(x.m))}`).join(' · ') : '<span style="color:var(--mute)">—</span>'}</div>`; }).join('') + `<div style="font-size:11px;color:var(--mute);margin-top:6px">${esc(t('plFreeSeen'))}: ${cyc.map(k => { const w = wins9(k, P); return esc(dayName(k, { weekday: 'short' })) + ' ' + (w.length ? w.map(([a, z]) => fromMin(a) + '–' + fromMin(z)).join(', ') : t('plNoFree')); }).join(' · ')}</div>`;
     const sums = P.topics.map(x => { const got = (tot[x.id] || 0) / 60, want = hours[x.id]; const ok = got >= want - 0.6; return `<span style="display:inline-block;margin:4px 6px 0 0;padding:2px 8px;border-radius:99px;font-size:12px;background:${ok ? '#2e9e5b22' : '#e5a23c33'}">${esc(x.n)} ${fmtHH(got * 60)}/${fmtHH(want * 60)}</span>`; }).join('');
     return `<div style="border:1px solid var(--rule);border-radius:14px;padding:12px;margin-top:10px"><b style="font-size:17px">${i + 1}. ${esc(o.nombre)}</b>${o.resumen ? `<div style="font-size:13px;color:var(--mute);margin:2px 0 4px">${esc(o.resumen)}</div>` : ''}${days}<div>${sums}</div>${dates.length > 7 ? `<div style="font-size:12px;color:var(--mute);margin-top:4px">${esc(t('plRepeat'))} (${dates.length} días)</div>` : ''}${o.fit.dropped ? `<div style="font-size:12px;color:#c77d12;margin-top:4px">${esc(t('plDropped')(o.fit.dropped))}</div>` : ''}
       <div class="two" style="margin-top:10px"><button class="alt" data-p9="adj" data-i="${i}">${esc(t('plAdjust'))}</button><button data-p9="apply" data-i="${i}">${esc(t('plApply'))}</button></div><div class="p9adj" data-i="${i}" hidden style="margin-top:8px"><textarea rows="2" placeholder="${esc(t('plAdjPh'))}" style="width:100%;font:inherit;font-size:15px;padding:9px;border:1px solid var(--rule);border-radius:10px;background:transparent;color:inherit"></textarea><button class="full" data-p9="adjgo" data-i="${i}" style="margin-top:6px">${esc(t('plAdjGo'))}</button></div></div>`;
