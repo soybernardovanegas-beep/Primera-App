@@ -30,3 +30,6 @@ La clave nunca sale de tu script.
 
 ## Comandos con IA (✨)
 Botón ✨ arriba en la app: escribe "agrega llamar a Pedro el viernes a las 3 pm" o "pon comprar leche mañana". Sin hora → tarea sin hora; sin día → hoy. Se puede deshacer al instante. Requiere la nueva versión del script y `GEMINI_KEY`.
+
+## Planificador semanal con IA (📅)
+Desde ✨ → "Planear semana con IA" (o Ajustes). La app calcula tus huecos libres (eventos, rutina de la mañana, hora de dormir) y la función `plan_` del script le pide a Gemini 2–3 opciones de horario para tus temas (llamadas, presentaciones…). Tras actualizar `ciclo-exito.gs` (pegar `plan_` y la línea `if (p.plan) return out_(plan_(p));` en `doGet`, justo debajo de la de `cmd`) publica una **nueva versión** de la implementación.
