@@ -191,3 +191,7 @@ El servidor ahora pide escenas ricas (sujeto, elementos de apoyo, fondo con prof
 ## v57 — Exportar videos largos sin «no responde»
 1. Exporta un video largo (10+ min) con muchos cortes. Antes la app se congelaba al empezar («Video AI Studio no responde»); ahora el inicio debe ser casi inmediato y la barra debe avanzar.
 2. Si aun así aparece el aviso, elige «Esperar» y dime en qué minuto/porcentaje ocurrió.
+
+## v58 — Exportación de videos largos: más paciencia del muxer
+1. Antes la exportación del video de 17 min abortaba con ERROR_CODE_MUXING_TIMEOUT («no output sample written in the last 10000 ms»). Ahora el límite es 120 s entre muestras.
+2. Prueba exportar en 720p el video largo. Si aún se atasca, el mensaje ahora lo explica y sugiere exportar por partes.

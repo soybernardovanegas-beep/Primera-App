@@ -167,6 +167,7 @@ class TimelineExporter(private val context: Context) {
     }
 
     private fun start(b: Transformer.Builder, composition: Composition, output: File, cb: Callback) {
+        b.setMaxDelayBetweenMuxerSamplesMs(MAX_MUXER_GAP_MS)   // por defecto son 10 s: con videos largos y muchos cortes un cambio de corte puede tardar más y la exportación se abortaba (MUXING_TIMEOUT)
         val t = b.addListener(object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                 transformer = null
@@ -183,12 +184,16 @@ class TimelineExporter(private val context: Context) {
         t.start(composition, output.absolutePath)
     }
 
+    private companion object { const val MAX_MUXER_GAP_MS = 120_000L }
+
     private fun describe(e: ExportException): String = when (e.errorCode) {
         ExportException.ERROR_CODE_IO_FILE_NOT_FOUND,
         ExportException.ERROR_CODE_IO_NO_PERMISSION -> "No pude leer uno de los videos. Impórtalo de nuevo."
         ExportException.ERROR_CODE_ENCODER_INIT_FAILED,
         ExportException.ERROR_CODE_ENCODING_FORMAT_UNSUPPORTED ->
             "Este teléfono no pudo codificar con esa calidad. Prueba 720p."
+        ExportException.ERROR_CODE_MUXING_TIMEOUT ->
+            "La exportación se atascó más de 2 minutos sin avanzar (video muy largo o con muchísimos cortes). Prueba 720p o exporta por partes."
         ExportException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ->
             "Uno de los videos tiene un formato que este teléfono no puede leer."
         else -> "Falló la exportación (${e.errorCodeName})" + (generateSequence<Throwable>(e) { it.cause }.mapNotNull { it.message }.distinct().drop(1).firstOrNull()?.let { ": ${it.take(160)}" } ?: "") + "."
