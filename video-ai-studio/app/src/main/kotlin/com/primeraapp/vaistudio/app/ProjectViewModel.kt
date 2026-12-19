@@ -194,6 +194,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("vai", android.content.Context.MODE_PRIVATE)
     // Los almacenes van ANTES de cualquier bloque init: un init que los usara antes de crearlos daba NullPointerException al abrir la app.
     private val musicStore by lazy { com.primeraapp.vaistudio.projects.MusicLibraryStore(File(app.filesDir, "musica")) }
+    private val transcribeCache by lazy { com.primeraapp.vaistudio.projects.TranscribeCache(File(app.filesDir, "transcripcion_en_curso.json")) }
     private val reelPackStore by lazy { com.primeraapp.vaistudio.projects.ReelPackStore(File(app.filesDir, "paquetes_reel.json")) }
     private val templateStore by lazy { com.primeraapp.vaistudio.projects.TemplateStore(File(app.filesDir, "plantillas.json")) }
 
@@ -1110,9 +1111,15 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         // Los videos largos se transcriben por partes de 5 min (el servicio acepta ~14 MB por envío); los tiempos se corrigen con el inicio de cada parte.
         val parts = (0 until ((total + CHUNK_MS - 1) / CHUNK_MS).toInt()).map { it * CHUNK_MS to minOf(total, (it + 1) * CHUNK_MS) }
         val all = mutableListOf<SubtitleCue>()
+        val cacheKey = com.primeraapp.vaistudio.projects.TranscribeCache.key(timeline, lang, _state.value.verbatim, CHUNK_MS)
+        val saved = withContext(Dispatchers.IO) { transcribeCache.load(cacheKey) }
+        var resumed = 0
+        try {
         for ((i, part) in parts.withIndex()) {
             val (from, to) = part
             val tag = if (parts.size > 1) " (parte ${i + 1} de ${parts.size})" else ""
+            val back = saved[i]
+            if (back != null) { back.forEach { all += it.copy(startMs = it.startMs + from, endMs = it.endMs + from) }; resumed++; continue }
             val m4a = extractM4a(if (parts.size > 1) TimelineOps.slice(timeline, from, to) else timeline, "Extrayendo audio$tag…", forUpload = true)
             try {
                 _state.update { it.copy(busy = Busy("Transcribiendo$tag…")) }
@@ -1126,12 +1133,22 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                     val snapped = CueAligner.snap(stretched.map { CueAligner.Span(it.startMs, it.endMs) }, lv, SilenceAnalyzer.WINDOW_MS)
                     stretched.mapIndexed { j, c -> c.copy(startMs = snapped[j].startMs, endMs = snapped[j].endMs) }
                 }
-                aligned.flatMap { c ->
+                val done = aligned.flatMap { c ->
                     if (c.endMs - c.startMs > 5_000 || c.text.length > 44) SubtitleSplitter.split(c.text, c.startMs, c.endMs, maxChars = 22) else listOf(c)
-                }.forEach { all += it.copy(startMs = it.startMs + from, endMs = it.endMs + from) }
+                }
+                withContext(Dispatchers.IO) { runCatching { transcribeCache.put(cacheKey, i, done) } }   // la parte queda guardada ya: si algo falla después no se repite
+                done.forEach { all += it.copy(startMs = it.startMs + from, endMs = it.endMs + from) }
             } finally { m4a.delete() }
         }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (e: Exception) {
+            val n = withContext(kotlinx.coroutines.NonCancellable) { withContext(Dispatchers.IO) { transcribeCache.load(cacheKey).size } }
+            if (n > 0 && parts.size > 1) throw IllegalStateException("${e.message ?: "falló"} — Guardé el avance ($n de ${parts.size} partes): al volver a pulsar «Generar con IA» continúa desde ahí.", e)
+            throw e
+        }
         if (all.isEmpty()) error("No se detectó voz para transcribir.")
+        withContext(Dispatchers.IO) { transcribeCache.clear() }
+        if (resumed > 0) _state.update { it.copy(message = "Retomé ${resumed} de ${parts.size} partes que ya estaban listas.") }
         return all
     }
 

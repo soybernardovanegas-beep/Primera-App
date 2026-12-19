@@ -181,3 +181,9 @@ El servidor ahora pide escenas ricas (sujeto, elementos de apoyo, fondo con prof
 2. Para reels nuevos: IA → «Crear reels» desde un proyecto en horizontal; cada reel nuevo debe quedar vertical y con la persona centrada.
 3. «Exportar todos los reels» exporta en 1080×1920. Revisa en la galería que no haya barras negras a los lados.
 4. Los reels viejos que se crearon en horizontal no tenían centrado de persona; si se ven mal encuadrados, vuelve a crearlos.
+
+## v56 — La transcripción por partes guarda su avance
+1. Con un video largo (varias partes), IA → Subtítulos → «Generar con IA». Cuando ya vaya en la parte 3 o más, pulsa «Cancelar» (o cierra la app desde recientes).
+2. Vuelve a pulsar «Generar con IA» sin tocar el video: debe saltarse las partes ya hechas y al final avisar «Retomé N de M partes que ya estaban listas».
+3. Si el servicio se satura y falla, el mensaje dice cuántas partes quedaron guardadas; al reintentar continúa desde ahí.
+4. Si cortas, cambias la velocidad, el volumen o el idioma, el avance se descarta a propósito (el audio sería distinto) y empieza de cero. El avance guardado caduca a las 48 h.
