@@ -1,7 +1,7 @@
 'use strict';
 /* ===== Puente nativo (Capacitor): notificaciones reales, compartir archivos, botón atrás, dictado.
    En la web normal NATIVE es false y este archivo no hace nada. ===== */
-window.APP_VERSION = '1.7.1';
+window.APP_VERSION = '1.8.0';
 const NATIVE = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
 if (NATIVE) {
   const P = Capacitor.Plugins; const LN = P.LocalNotifications;
@@ -49,6 +49,7 @@ if (NATIVE) {
   function checkLaunch() {
     const WB = getWB(); if (!WB || !WB.getLaunch) return;
     WB.getLaunch().then(r => {
+      if (r && r.social) { setTimeout(() => { if (typeof socialOpen === 'function') socialOpen(); }, 300); return; }
       if (r && r.cierre) { setTimeout(() => { if (typeof cierreOpen === 'function') cierreOpen(todayStr()); }, 300); return; }
       if (!r || !r.day) return;
       const go = () => {

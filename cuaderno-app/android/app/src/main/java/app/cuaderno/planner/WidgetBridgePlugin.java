@@ -49,6 +49,9 @@ public class WidgetBridgePlugin extends Plugin {
         boolean c = sp.getBoolean("launch_cierre", false);
         if (c) sp.edit().putBoolean("launch_cierre", false).apply();
         r.put("cierre", c);
+        boolean so = sp.getBoolean("launch_social", false);
+        if (so) sp.edit().putBoolean("launch_social", false).apply();
+        r.put("social", so);
         call.resolve(r);
     }
 
@@ -60,6 +63,8 @@ public class WidgetBridgePlugin extends Plugin {
         ctx.getSharedPreferences(SocialUsage.PREFS, Context.MODE_PRIVATE).edit()
             .putString("apps", call.getString("apps", "[]"))
             .putInt("limit", lim == null ? 0 : lim)
+            .putBoolean("alerts", !Boolean.FALSE.equals(call.getBoolean("alerts", true)))
+            .putInt("long", call.getInt("longMin", 20) == null ? 20 : call.getInt("longMin", 20))
             .apply();
         SocialWidgetProvider.renderAll(ctx);
         call.resolve();
@@ -89,5 +94,17 @@ public class WidgetBridgePlugin extends Plugin {
             getContext().startActivity(s);
             call.resolve();
         } catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
+    }
+
+    /** Historial por día y por hora (Android solo conserva unos 7-10 días de eventos). */
+    @PluginMethod
+    public void socialHistory(PluginCall call) {
+        Context ctx = getContext();
+        Integer days = call.getInt("days", 14);
+        JSObject o = new JSObject();
+        o.put("access", SocialUsage.hasAccess(ctx));
+        o.put("data", SocialUsage.historyJson(ctx, days == null ? 14 : days));
+        SocialWidgetProvider.tick(ctx);
+        call.resolve(o);
     }
 }
