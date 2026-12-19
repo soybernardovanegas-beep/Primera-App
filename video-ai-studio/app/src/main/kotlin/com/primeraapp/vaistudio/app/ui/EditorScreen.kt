@@ -45,6 +45,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
@@ -291,9 +294,9 @@ fun EditorScreen(state: EditorState, vm: ProjectViewModel, scroll: androidx.comp
             tabs.forEachIndexed { i, l -> FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(l) }) }
         }
         val sel = state.selected
-        if (sel == null && tab in 0..2) Text("Toca un clip en la línea de tiempo para ajustarlo.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        if (sel == null && tab in 1..2) Text("Toca un clip en la línea de tiempo para ajustarlo.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
         when (tab) {
-            0 -> sel?.let { ClipPanel(it, state, vm) }
+            0 -> { ClipOrderPanel(state, vm); sel?.let { ClipPanel(it, state, vm) } }
             1 -> sel?.let { FramePanel(it, vm) }
             2 -> sel?.let { ColorPanel(it, vm); FxPanel(it, vm); StabPanel(it, state, vm) }
             3 -> TextPanel(state, vm)
@@ -557,6 +560,39 @@ internal fun Panel(title: String, content: @Composable () -> Unit) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             content()
         }
+    }
+}
+
+/** Lista de clips en orden: subir/bajar cada uno y sacar un clip como reel (proyecto nuevo o MP4 directo). */
+@Composable
+private fun ClipOrderPanel(state: EditorState, vm: ProjectViewModel) {
+    val clips = state.timeline.clips
+    if (clips.isEmpty()) return
+    Panel("Orden de los clips y reels (${clips.size})") {
+        Text("Cambia el orden con ↑ ↓ (también puedes arrastrar un clip en la línea de tiempo). Toca un clip para sacarlo como reel.", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        val selIdx = clips.indexOfFirst { it.id == state.selectedClipId }.coerceAtLeast(0)
+        val from = (selIdx - 15).coerceAtLeast(0); val to = (from + 30).coerceAtMost(clips.size)
+        if (from > 0) Text("… ${from} clips antes (selecciona uno de la línea de tiempo para ver más)", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+        var start = clips.take(from).sumOf { it.durationMs }
+        for (i in from until to) {
+            val c = clips[i]; val chosen = c.id == state.selectedClipId; val st = start; start += c.durationMs
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (chosen) VaiColors.Violet.copy(alpha = 0.18f) else Color.Transparent).clickable { vm.select(c.id) }.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${i + 1}", fontWeight = FontWeight.Bold, modifier = Modifier.width(26.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(c.name, maxLines = 1, style = MaterialTheme.typography.bodyMedium)
+                        Text("${st.formatDuration()} – ${(st + c.durationMs).formatDuration()} · dura ${c.durationMs.formatDuration()}", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
+                    }
+                    IconButton(onClick = { vm.moveClip(c.id, -1) }, enabled = i > 0) { Icon(Icons.Filled.ArrowUpward, "Subir") }
+                    IconButton(onClick = { vm.moveClip(c.id, 1) }, enabled = i < clips.lastIndex) { Icon(Icons.Filled.ArrowDownward, "Bajar") }
+                }
+                if (chosen) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { vm.clipToReelProject(c.id) }, enabled = state.busy == null) { Text("Crear reel (proyecto)") }
+                    Button(onClick = { vm.exportClipAsReel(c.id) }, enabled = state.busy == null) { Text("Exportar como reel") }
+                }
+            }
+        }
+        if (to < clips.size) Text("… ${clips.size - to} clips después", style = MaterialTheme.typography.bodySmall, color = VaiColors.TextSecondary)
     }
 }
 

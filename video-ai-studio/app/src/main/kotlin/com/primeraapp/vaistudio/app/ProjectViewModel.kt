@@ -385,6 +385,48 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                 playheadMs = st.playheadMs.coerceAtMost(st.timeline.totalMs), seekNonce = st.seekNonce + 1)
         }
     }
+    /** Mueve un clip concreto una posición (-1 antes, +1 después) y lo deja seleccionado. */
+    fun moveClip(id: String, delta: Int) {
+        val i = _state.value.timeline.clips.indexOfFirst { it.id == id }
+        if (i < 0) return
+        edit("Mover clip") { TimelineOps.move(it, id, i + delta) }
+        select(id)
+    }
+
+    /** Dónde cae un clip en la línea de tiempo (ms), como rango [inicio, fin). */
+    private fun clipWindow(id: String): LongRange? {
+        var acc = 0L
+        for (c in _state.value.timeline.clips) { if (c.id == id) return acc..(acc + c.durationMs - 1); acc += c.durationMs }
+        return null
+    }
+
+    /** Crea un proyecto de reel (vertical, con sus subtítulos) con solo este clip. No cambia el video actual. */
+    fun clipToReelProject(id: String) {
+        val s = _state.value; val c = s.timeline.clips.firstOrNull { it.id == id } ?: return; val w = clipWindow(id) ?: return
+        val n = s.projects.count { it.name.startsWith("Reel ") } + 1
+        createReelProjects(AutoPlan.Reels(s.timeline, listOf(w), (c.durationMs / 1000).toInt(), titles = listOf(c.name.substringBeforeLast('.'))), n)
+    }
+
+    /** Exporta de una vez este clip como reel vertical (MP4), sin crear proyecto. */
+    fun exportClipAsReel(id: String) {
+        if (_state.value.busy != null) return
+        val s = _state.value; val c = s.timeline.clips.firstOrNull { it.id == id } ?: return; val w = clipWindow(id) ?: return
+        val preset = reelPresetFor(s.preset)
+        val need = preset.estimateBytes(c.durationMs)
+        if (freeBytes() < need * 2) { _state.update { it.copy(message = "Poco espacio: necesito ~${need * 2 / 1_048_576} MB libres y hay ${freeBytes() / 1_048_576} MB.") }; return }
+        runTask {
+            val dst = presetAspect(preset)
+            var tl = TimelineOps.reel(s.timeline, w.first, w.last + 1).let { x -> TimelineOps.setFitAll(x, s.reelFit) }
+            if (c.rotation % 180 == 0) {
+                _state.update { it.copy(busy = Busy("Buscando a la persona para centrarla…")) }
+                val r = withContext(Dispatchers.IO) { runCatching { FaceFramer.analyze(app, Uri.parse(c.uri), c.startMs, c.endMs) }.getOrNull() }
+                if (r != null && r.aspect > dst * 1.05f && kotlin.math.abs(r.x) > 0.05f) tl = tl.clips.fold(tl) { t, cl -> if (cl.reframeX == 0f) TimelineOps.setReframe(t, cl.id, r.x) else t }
+            }
+            val (f, _) = exportWithRetries(tl, preset, outFile("reel_clip_${System.currentTimeMillis()}.mp4"), "")
+            _state.update { it.copy(result = ResultFile(f, "video/mp4", "Reel exportado (${fmtMs(tl.totalMs)})")) }
+        }
+    }
+
     fun moveSelected(delta: Int) {
         val s = _state.value
         val id = s.selectedClipId ?: return
@@ -1603,7 +1645,8 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun presetAspect(p: ExportPreset) = p.width.toFloat() / p.height
     private fun podcastSlots() = com.primeraapp.vaistudio.core.TextLayout.forAspect(presetAspect(_state.value.preset))
 
-    private fun createReelProjects(plan: AutoPlan.Reels) {
+    private fun createReelProjects(plan: AutoPlan.Reels, firstNumber: Int = 1) {
+        if (_state.value.busy != null) return
         val base = _state.value.projectName.ifBlank { "Video" }
         val reelPreset = reelPresetFor(_state.value.preset)   // los reels son SIEMPRE verticales, aunque el video de origen esté en horizontal
         val preset = reelPreset.label
@@ -1621,7 +1664,7 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
                     if (r != null && r.aspect > dst * 1.05f && kotlin.math.abs(r.x) > 0.05f) personX[uri] = r.x
                 }
                 plan.windows.forEachIndexed { i, r ->
-                    val name = "Reel ${i + 1} – " + (plan.titles.getOrNull(i)?.takeIf { it.isNotBlank() } ?: base)
+                    val name = "Reel ${firstNumber + i} – " + (plan.titles.getOrNull(i)?.takeIf { it.isNotBlank() } ?: base)
                     val id = store.create(name)
                     var tl = TimelineOps.reel(plan.forTimeline, r.first, r.last + 1).let { x -> TimelineOps.setFitAll(x, fit) }   // encuadre elegido para los reels
                     tl = tl.clips.fold(tl) { t, c -> personX[c.uri]?.takeIf { c.reframeX == 0f }?.let { x -> TimelineOps.setReframe(t, c.id, x) } ?: t }

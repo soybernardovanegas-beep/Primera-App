@@ -202,3 +202,9 @@ El servidor ahora pide escenas ricas (sujeto, elementos de apoyo, fondo con prof
 3. Prueba el guardado: empieza a exportar, cancela a mitad (o deja que falle) y vuelve a exportar sin tocar nada: debe decir «Retomé X de N partes».
 4. Videos de 6 min o menos, o de un solo clip largo, se exportan como siempre (sin partes).
 5. Los subtítulos/textos que cruzan un empalme se muestran en las dos partes (puede repetirse su animación de entrada).
+
+## v60 — Orden de los clips y sacar un clip como reel
+1. Editor → pestaña «Clip»: arriba hay una tarjeta «Orden de los clips y reels» con todos los clips en orden (número, nombre, desde–hasta, duración).
+2. Flechas ↑ ↓ de cada fila: suben o bajan ese clip; el video y la línea de tiempo se reordenan (se puede deshacer).
+3. Toca un clip: aparecen «Crear reel (proyecto)» (crea un proyecto «Reel N – …» vertical con ese clip y sus subtítulos, el video actual no cambia) y «Exportar como reel» (exporta ya un MP4 vertical de ese clip, centrando a la persona).
+4. Con cientos de clips la lista muestra 30 alrededor del seleccionado; selecciona otro en la línea de tiempo para moverte.
