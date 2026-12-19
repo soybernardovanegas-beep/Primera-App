@@ -56,6 +56,17 @@ function peakHour(n = 14) {
 const socialPeak = () => { const p = peakHour(); return p ? p.h : null; };
 function socialAiLine(key) { const o = shGet()[key], p = peakHour(); let s = ''; if (p) s += `, hora pico ${p.h}:00`; if (o && o.o) { const top = Object.entries(o.o).sort((a, b) => b[1] - a[1])[0]; if (top) s += `, abrió ${top[0]} ${top[1]} veces`; } return s; }
 
+/* ---------- hoja de cálculo: pestaña "Redes sociales" (minutos por hora de cada día) ---------- */
+async function socialToSheet() {
+  const s = (typeof CS === 'function') && CS(); if (!s || !s.url) return;
+  const o = shGet(), SS = (db.settings.socialSheet ||= {}), today = todayStr(); const ks = Object.keys(o).sort().filter(k => k >= (ymd(addDays(new Date(), -30))));
+  const sig = k => JSON.stringify(o[k]).length + ':' + dayTot(o[k]); const pend = ks.filter(k => SS[k] !== sig(k));
+  for (let i = 0; i < pend.length; i += 4) {
+    const part = pend.slice(i, i + 4), pl = {};
+    part.forEach(k => { const d = o[k]; pl[k] = { h: d.h.map(v => Math.round(v / 60)), a: Object.fromEntries(Object.entries(d.a || {}).map(([n, v]) => [n, Math.round(v / 60)])), o: Object.values(d.o || {}).reduce((a, b) => a + b, 0) }; });
+    try { await cierreCall({ rd: JSON.stringify(pl) }); part.forEach(k => { SS[k] = sig(k); }); flush(); } catch (e) { return; }
+  }
+}
 /* ---------- configuración hacia Android ---------- */
 function socialPush() { const WB = wb9(); if (!WB || !WB.socialConfig) return Promise.resolve(); const S = SO(); return WB.socialConfig({ apps: JSON.stringify(SOC.filter(x => S.apps.includes(x.id)).map(x => ({ n: x.n, p: x.p }))), limit: S.limit || 0, alerts: !!S.alerts, longMin: S.long || 0 }).catch(() => { }); }
 
@@ -70,7 +81,7 @@ function heatHTML(n) {
 async function renderSocial(body) {
   const WB = wb9(); if (!WB || !WB.socialHistory) { body.innerHTML = `<p style="padding:8px">${esc(t('soNoNative'))}</p>`; return; }
   if (!body.dataset.loaded) body.innerHTML = `<p style="padding:8px;color:var(--mute)">${esc(t('soLoading'))}</p>`;
-  await socialPush(); const st = await socialSync(14); body.dataset.loaded = '1';
+  await socialPush(); const st = await socialSync(14); socialToSheet(); body.dataset.loaded = '1';
   if (!st.access) { body.innerHTML = `<div style="padding:8px"><p style="font-size:15px;line-height:1.4">${esc(t('soPerm'))}</p><button data-so="perm" style="width:100%;margin-top:10px;padding:13px;border-radius:12px;background:#7a3bdb;color:#fff;font-weight:600">${esc(t('soGrant'))}</button></div>`; return; }
   const S = SO(), o = shGet(), today = todayStr(), tk = dayTot(o[today]), lim = (S.limit || 0) * 60, over = lim && tk > lim;
   const yk = ymd(addDays(new Date(), -1)), y = shGet()[yk] ? dayTot(o[yk]) : null, prev7 = avgDays(lastKeys(7, yk)), p14 = avgDays(lastKeys(7, ymd(addDays(new Date(), -8))));
@@ -151,6 +162,6 @@ $('#pg').addEventListener('change', async e => {
   };
   $('#setBody').addEventListener('click', e => { if (e.target.closest('#p9soc')) { $('#setBack').click(); socialOpen(); } });
 }
-setTimeout(() => { socialPush().then(() => socialSync(14, true)); }, 2500);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) socialSync(14); });
-Object.assign(window, { socialOpen, socialMin, socialSync, socialLineHTML, socialAiLine, socialPeak });
+setTimeout(() => { socialPush().then(() => socialSync(14, true)).then(() => socialToSheet()); }, 2500);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) socialSync(14).then(() => socialToSheet()); });
+Object.assign(window, { socialOpen, socialMin, socialSync, socialLineHTML, socialAiLine, socialPeak, socialToSheet });

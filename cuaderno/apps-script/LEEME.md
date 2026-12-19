@@ -36,3 +36,6 @@ Desde ✨ → "Planear semana con IA" (o Ajustes). La app calcula tus huecos lib
 
 ## Redes sociales: análisis con IA y columna S (📱)
 Pega la función `soc_` y la línea `if (p.soc) return out_(soc_(p));` en `doGet` (debajo de la de `plan`). Además: `NUM` incluye `'rs'`, `HEAD` incluye `rs`, `BLOCK_COLS = 19` y los rangos de `analyze_`/`gala_` leen 19 columnas. En la app, Cierre del día → configurar columnas: pon 📱 = `S`. Publica una **nueva versión** de la implementación.
+
+## Pestaña "Redes sociales" (horas de cada día)
+Pega la función `redes_` (y `const REDES_SHEET`) y la línea `if (p.rd) return out_(redes_(p));` en `doGet`, debajo de la de `soc`. Publica una nueva versión. La app crea sola la pestaña "Redes sociales" (fecha, total, hora pico, aperturas, apps y minutos de cada hora 0–23) y la actualiza al abrir la app o la pantalla de redes.

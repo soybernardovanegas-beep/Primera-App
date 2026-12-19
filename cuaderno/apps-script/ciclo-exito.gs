@@ -21,6 +21,7 @@ function doGet(e) {
     if (p.cmd) return out_(cmd_(p));
     if (p.plan) return out_(plan_(p));
     if (p.soc) return out_(soc_(p));
+    if (p.rd) return out_(redes_(p));
     const sh = SpreadsheetApp.getActive().getSheetByName(p.sheet || DEFAULT_SHEET);
     if (!sh) return out_({ ok: false, error: 'no existe la pestaña ' + (p.sheet || DEFAULT_SHEET) });
     if (p.analyze) return out_(analyze_(sh, p));
@@ -221,6 +222,32 @@ function plan_(p) {
   if (!g.ok) return g;
   const arr = Array.isArray(g.json.opciones) ? g.json.opciones : [];
   return { ok: true, opciones: arr.slice(0, 3) };
+}
+
+/* ===== Pestaña "Redes sociales": una fila por día con minutos por hora, total, apps y aperturas ===== */
+const REDES_SHEET = 'Redes sociales';
+function redes_(p) {
+  let d; try { d = JSON.parse(String(p.rd || '{}')); } catch (e) { return { ok: false, error: 'datos inválidos' }; }
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName(REDES_SHEET);
+  if (!sh) sh = ss.insertSheet(REDES_SHEET);
+  const head = ['Fecha', 'Total (min)', 'Hora pico', 'Aperturas', 'Apps (min)'];
+  for (let h = 0; h < 24; h++) head.push(h + ':00');
+  if (sh.getLastRow() === 0) { sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold'); sh.setFrozenRows(1); sh.getRange('A:A').setNumberFormat('@'); }
+  const last = sh.getLastRow();
+  const keys = last > 1 ? sh.getRange(2, 1, last - 1, 1).getDisplayValues().map(function (r) { return String(r[0]).trim(); }) : [];
+  let n = 0;
+  Object.keys(d).sort().forEach(function (k) {
+    const x = d[k]; if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !x || !Array.isArray(x.h) || x.h.length !== 24) return;
+    const tot = x.h.reduce(function (a, b) { return a + (Number(b) || 0); }, 0);
+    const mx = Math.max.apply(null, x.h), peak = mx > 0 ? x.h.indexOf(mx) + ':00' : '';
+    const apps = Object.keys(x.a || {}).sort(function (a, b) { return x.a[b] - x.a[a]; }).map(function (a) { return a + ' ' + x.a[a]; }).join(', ');
+    const row = [k, tot, peak, Number(x.o) || 0, apps].concat(x.h.map(function (v) { return Number(v) || 0; }));
+    let r = keys.indexOf(k) + 2;
+    if (r < 2) { r = Math.max(sh.getLastRow(), 1) + 1; keys.push(k); }
+    sh.getRange(r, 1, 1, row.length).setValues([row]); n++;
+  });
+  return { ok: true, filas: n };
 }
 
 /* ===== Redes sociales: la app manda horas del día, totales por app y cierres; Gemini busca patrones ===== */
