@@ -92,8 +92,8 @@ class TimelineExporter(private val context: Context) {
         val items = timeline.clips.map { videoItem(it, preset, removeAudio = override != null, lite = lite) }
         val sequences = mutableListOf(EditedMediaItemSequence.Builder(items).build())
         if (override != null) {
-            val clip = MediaItem.ClippingConfiguration.Builder().setEndPositionMs(
-                minOf(override.durationMs, timeline.totalMs)
+            val clip = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(override.trimStartMs).setEndPositionMs(
+                override.trimStartMs + minOf(override.durationMs, timeline.totalMs)
             ).build()
             val mi = MediaItem.Builder().setUri(override.uri.toUri()).setClippingConfiguration(clip).build()
             val audio = EditedMediaItem.Builder(mi)

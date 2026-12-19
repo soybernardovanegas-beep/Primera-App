@@ -195,3 +195,10 @@ El servidor ahora pide escenas ricas (sujeto, elementos de apoyo, fondo con prof
 ## v58 — Exportación de videos largos: más paciencia del muxer
 1. Antes la exportación del video de 17 min abortaba con ERROR_CODE_MUXING_TIMEOUT («no output sample written in the last 10000 ms»). Ahora el límite es 120 s entre muestras.
 2. Prueba exportar en 720p el video largo. Si aún se atasca, el mensaje ahora lo explica y sugiere exportar por partes.
+
+## v59 — Exportación por partes para videos largos (> 6 min)
+1. Exporta el video largo (17 min) en 720p primero. Verás «Parte 1 de N: Exportando video…», luego «Uniendo las N partes…».
+2. Reproduce el MP4 final de principio a fin: revisa los empalmes (cada ~3 min) buscando clics de audio, saltos de imagen, música que baja o sube, y que el audio siga sincronizado con los labios al final.
+3. Prueba el guardado: empieza a exportar, cancela a mitad (o deja que falle) y vuelve a exportar sin tocar nada: debe decir «Retomé X de N partes».
+4. Videos de 6 min o menos, o de un solo clip largo, se exportan como siempre (sin partes).
+5. Los subtítulos/textos que cruzan un empalme se muestran en las dos partes (puede repetirse su animación de entrada).

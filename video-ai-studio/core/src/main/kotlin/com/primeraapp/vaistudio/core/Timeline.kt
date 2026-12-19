@@ -90,6 +90,7 @@ data class AudioOverride(
     val name: String,
     val durationMs: Long,
     val volume: Float = 1f,
+    val trimStartMs: Long = 0,   // solo lo usa la exportación por partes: desde dónde del audio empieza esta parte
 )
 
 enum class TrackKind { MUSIC, VOICE }

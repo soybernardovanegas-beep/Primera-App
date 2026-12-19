@@ -484,10 +484,56 @@ class ProjectViewModel(private val app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    /** Exporta una línea de tiempo. Si el procesamiento de imagen falla, reintenta con menos adornos y devuelve el nivel usado (0 = completo). */
+    /**
+     * Exporta una línea de tiempo. Los videos largos (> 6 min con varios clips) se exportan por partes que se guardan en el teléfono y se unen al final:
+     * si algo falla, las partes ya hechas se conservan y al volver a exportar se continúa desde la primera pendiente.
+     */
     private suspend fun exportWithRetries(tl: Timeline, preset: ExportPreset, out: File, prefix: String): Pair<File, Int> {
-        val ex = TimelineExporter(app).also { exporter = it }
         val duck = if (tl.duckMusic && tl.tracks.any { it.kind == TrackKind.MUSIC }) duckEnvelope(tl) else null
+        val parts = com.primeraapp.vaistudio.core.ExportParts.split(tl)
+        if (parts.size < 2) return exportSingle(tl, preset, out, prefix, duck)
+
+        val key = java.security.MessageDigest.getInstance("SHA-256")
+            .digest((com.primeraapp.vaistudio.projects.TimelineJson.toJson(tl).toString() + "|" + preset.label + "|" + (duck?.size ?: -1)).toByteArray())
+            .joinToString("") { "%02x".format(it) }.take(24)
+        val root = File(app.cacheDir, "export_parts")
+        val dir = File(root, key).apply { mkdirs() }
+        root.listFiles()?.filter { it.isDirectory && it.name != key }?.forEach { it.deleteRecursively() }   // restos de otros videos: ya no se pueden reanudar
+        var lite = 0; var reused = 0
+        val files = ArrayList<File>()
+        for ((i, p) in parts.withIndex()) {
+            val file = File(dir, "parte_$i.mp4"); val ok = File(dir, "parte_$i.ok")
+            files += file
+            if (file.exists() && ok.exists()) { reused++; continue }
+            try {
+                val (_, l) = exportSingle(p.timeline, preset, file, prefix + "Parte ${i + 1} de ${parts.size}: ", com.primeraapp.vaistudio.core.ExportParts.duckFor(duck, p))
+                lite = maxOf(lite, l)
+                ok.writeText("1")
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) {
+                val saved = parts.indices.count { File(dir, "parte_$it.ok").exists() }
+                throw IllegalStateException("${e.message ?: "falló"} — Guardé el avance ($saved de ${parts.size} partes): al volver a exportar continúa desde ahí.", e)
+            }
+        }
+        _state.update { it.copy(busy = Busy("Uniendo las ${parts.size} partes…", 0f)) }
+        val offsets = parts.map { it.fromMs * 1000 }
+        try {
+            withContext(Dispatchers.IO) {
+                com.primeraapp.vaistudio.video.Mp4Joiner.join(files, offsets, out, { !isActive }) { pr -> _state.update { s -> s.copy(busy = s.busy?.copy(progress = pr)) } }
+            }
+        } catch (e: CancellationException) { out.delete(); throw e
+        } catch (e: Exception) {
+            out.delete()
+            throw IllegalStateException("No pude unir las partes (${e.message ?: e.javaClass.simpleName}). Las ${parts.size} partes siguen guardadas: vuelve a exportar para intentar unirlas de nuevo.", e)
+        }
+        dir.deleteRecursively()
+        if (reused > 0) _state.update { it.copy(message = "Retomé $reused de ${parts.size} partes que ya estaban exportadas.") }
+        return out to lite
+    }
+
+    /** Una exportación completa de [tl]. Si el procesamiento de imagen falla, reintenta con menos adornos y devuelve el nivel usado (0 = completo). */
+    private suspend fun exportSingle(tl: Timeline, preset: ExportPreset, out: File, prefix: String, duck: FloatArray?): Pair<File, Int> {
+        val ex = TimelineExporter(app).also { exporter = it }
         var lite = 0
         while (true) {
             try {
