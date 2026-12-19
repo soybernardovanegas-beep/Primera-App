@@ -187,3 +187,7 @@ El servidor ahora pide escenas ricas (sujeto, elementos de apoyo, fondo con prof
 2. Vuelve a pulsar «Generar con IA» sin tocar el video: debe saltarse las partes ya hechas y al final avisar «Retomé N de M partes que ya estaban listas».
 3. Si el servicio se satura y falla, el mensaje dice cuántas partes quedaron guardadas; al reintentar continúa desde ahí.
 4. Si cortas, cambias la velocidad, el volumen o el idioma, el avance se descarta a propósito (el audio sería distinto) y empieza de cero. El avance guardado caduca a las 48 h.
+
+## v57 — Exportar videos largos sin «no responde»
+1. Exporta un video largo (10+ min) con muchos cortes. Antes la app se congelaba al empezar («Video AI Studio no responde»); ahora el inicio debe ser casi inmediato y la barra debe avanzar.
+2. Si aun así aparece el aviso, elige «Esperar» y dime en qué minuto/porcentaje ocurrió.

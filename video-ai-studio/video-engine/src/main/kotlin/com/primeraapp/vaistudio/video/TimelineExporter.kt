@@ -237,7 +237,10 @@ class TimelineExporter(private val context: Context) {
     }
 
     /** Proporción (ancho/alto) del video tal como se ve, con la rotación propia del archivo. Null si no se puede leer. */
-    private fun displayAspect(c: TimelineClip): Float? = runCatching {
+    private val aspectCache = HashMap<String, Float?>()   // por archivo: abrir el video para leer su tamaño es lento y esto corre en el hilo principal (con cientos de cortes causaba «no responde»)
+    private fun displayAspect(c: TimelineClip): Float? = aspectCache.getOrPut(c.uri) { readAspect(c) }
+
+    private fun readAspect(c: TimelineClip): Float? = runCatching {
         val r = android.media.MediaMetadataRetriever()
         try {
             r.setDataSource(context, c.uri.toUri())
