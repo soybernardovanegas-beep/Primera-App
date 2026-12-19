@@ -25,9 +25,9 @@ export async function callGemini({ key, models, body, fetchImpl = fetch, sleep =
       if (r.ok) return { json: await r.json(), model };
       const detail = (await r.text()).slice(0, 300);
       last = { status: r.status, detail };
-      // 404 = ese nombre de modelo no existe para esta clave: se pasa al siguiente modelo en vez de abandonar.
-      if (r.status === 404 && mi < models.length - 1) { log(`Gemini 404 con ${model}: modelo no disponible, pruebo el siguiente. ${detail}`); break; }
-      if (!RETRYABLE.has(r.status)) throw Object.assign(new Error(`Gemini respondió ${r.status} con ${model}`), { status: 502, detail });
+      // 404/400 = ese nombre de modelo no existe (o no sirve) para esta clave: se pasa al siguiente modelo en vez de abandonar.
+      if ((r.status === 404 || r.status === 400) && mi < models.length - 1) { log(`Gemini ${r.status} con ${model}: modelo no válido o no disponible, pruebo el siguiente. ${detail}`); break; }
+      if (!RETRYABLE.has(r.status)) throw Object.assign(new Error(`Gemini respondió ${r.status} con ${model}${r.status === 400 ? ' (revisa que el nombre del modelo en las variables de Render exista)' : ''}`), { status: 502, detail });
       log(`Gemini ${r.status} con ${model} (intento ${a + 1}/${attempts})`);
       if (a < attempts - 1) {
         const ra = Number(r.headers?.get?.('retry-after'));

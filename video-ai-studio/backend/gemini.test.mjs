@@ -24,10 +24,12 @@ test('si todo sigue saturado, avisa con 503 y un mensaje claro', async () => {
   assert.equal(t.calls.length, 5);
 });
 test('errores que no son pasajeros (clave mala, petición inválida) no se reintentan', async () => {
-  for (const s of [400, 401, 403]) {
+  for (const s of [401, 403]) {
     const t = run([err(s), ok({})]);
     await assert.rejects(t.p, (e) => e.status === 502 && e.message === `Gemini respondió ${s} con A`); assert.equal(t.calls.length, 1);
   }
+  const t = run([err(400), ok({})], ['A']);   // 400 en el único modelo: falla y avisa qué revisar
+  await assert.rejects(t.p, (e) => e.status === 502 && /^Gemini respondió 400 con A/.test(e.message) && /Render/.test(e.message)); assert.equal(t.calls.length, 1);
 });
 test('un fallo de red también se reintenta', async () => {
   const t = run([new Error('ECONNRESET'), ok({ z: 3 })]); assert.deepEqual((await t.p).json, { z: 3 });
@@ -47,4 +49,15 @@ test('modelo inexistente (404) pasa al siguiente modelo', async () => {
 test('404 en el único/último modelo es un error claro', async () => {
   const t = run([err(404), err(404)]);
   await assert.rejects(t.p, (e) => e.status === 502 && /404 con B/.test(e.message));
+});
+
+test('callGemini: si el modelo principal da 400 (nombre inválido) pasa al respaldo en vez de fallar', async () => {
+  const seen = [];
+  const fetchImpl = async (u) => {
+    seen.push(u);
+    if (u.includes('malo')) return { ok: false, status: 400, text: async () => 'invalid model', headers: new Map() };
+    return { ok: true, json: async () => ({ ok: 1 }) };
+  };
+  const r = await callGemini({ key: 'k', models: ['malo', 'bueno'], body: {}, fetchImpl, sleep: async () => {} });
+  assert.equal(r.model, 'bueno'); assert.equal(seen.length, 2);
 });
