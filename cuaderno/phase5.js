@@ -161,7 +161,7 @@ function pageReview() { rvSel = null; openPage(t('review'), renderReview); }
 function renderReview(body) {
   const days = weekDays(todayStr()); const stats = days.map(k => allItems(k).filter(b => b.t === 'todo')); const N = stats.reduce((a, s) => a + s.length, 0), D = stats.reduce((a, s) => a + s.filter(b => b.d).length, 0); const pct = N ? Math.round(D / N * 100) : 0;
   const pm = db.pomo.filter(p => days.includes(p.d)); const pmin = pm.reduce((a, p) => a + p.m, 0);
-  const pend = []; days.forEach(k => (db.days[k] || []).forEach(b => { if (b.t === 'todo' && !b.d && b.x.trim()) pend.push({ k, b }); }));
+  const pend = []; days.forEach(k => (db.days[k] || []).forEach(b => { if (b.t === 'todo' && !b.d && b.x.trim() && !b.rt && !b.pl && !b.rid) pend.push({ k, b }); }));
   if (!rvSel) rvSel = new Set(pend.map(p => p.b.id));
   body.innerHTML = `<div class="sring"><div class="ring" style="--p:${pct}"><b>${pct}%</b></div><div><b>${D}/${N}</b> ${esc(t('tasks'))} ${esc(t('rvDoneW'))}<br><small>⏱ ${pm.length} ${esc(t('sessions'))} · ${pmin} min</small></div></div>
    <div class="hsec">${esc(t('rvPick'))} (${pend.length})</div>
@@ -173,7 +173,7 @@ $('#pgBody').addEventListener('click', e => {
   if (e.target.id === 'rvMark') { db.settings.lastReview = ymd(weekStartOf(todayStr())); flush(); toast('✓'); closePage(); }
   if (e.target.id === 'rvGo') {
     const target = weekDays(ymd(addDays(new Date(), 7)))[0]; let n = 0;
-    weekDays(todayStr()).forEach(k => { const bl = db.days[k] || []; const keep = []; bl.forEach(b => { if (b.t === 'todo' && !b.d && rvSel.has(b.id)) { (db.days[target] ||= []).push(b); n++; } else keep.push(b); }); if (keep.length) db.days[k] = keep; else delete db.days[k]; });
+    weekDays(todayStr()).forEach(k => { const bl = db.days[k] || []; const keep = []; bl.forEach(b => { if (b.t === 'todo' && !b.d && !b.rt && !b.pl && !b.rid && rvSel.has(b.id)) { (db.days[target] ||= []).push(b); n++; } else keep.push(b); }); if (keep.length) db.days[k] = keep; else delete db.days[k]; });
     db.settings.lastReview = ymd(weekStartOf(todayStr())); flush(); toast('↪ ' + t('rvMoved')(n), 3500); closePage();
   }
 });
