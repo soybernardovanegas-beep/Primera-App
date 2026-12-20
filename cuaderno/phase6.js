@@ -83,9 +83,9 @@ function ensureRoutine(force) {
   }
   if (ch) { flush(); renderWeek(); } return ch;
 }
-function applyAll() {
-  const r = RT(); if (!r) return; for (let i = 0; i <= 7; i++) { const d = addDays(new Date(), i), key = ymd(d); if (r.on && dayOn(r, d.getDay()) && profFor(r, d.getDay()).acts.length) { applyRoutine(key, effWake(r, d.getDay())); if (!(r.gen || []).includes(key)) (r.gen ||= []).push(key); } else clearRoutineFrom(key); }
-  flush(); renderWeek(); toast('✓ ' + t('rtApplied'));
+function applyAll(silent) {
+  const r = RT(); if (!r) return; for (let i = 0; i <= 7; i++) { const d = addDays(new Date(), i), key = ymd(d); if (r.on && dayOn(r, d.getDay()) && profFor(r, d.getDay()).acts.length) { const hw = i === 0 ? (db.days[key] || []).find(b => b.rt === 'wake') : null; applyRoutine(key, hw && hw.tm ? hw.tm : effWake(r, d.getDay())); if (!(r.gen || []).includes(key)) (r.gen ||= []).push(key); } else clearRoutineFrom(key); }
+  flush(); renderWeek(); if (!silent) toast('✓ ' + t('rtApplied'));
 }
 
 /* ---------- encuesta paso a paso ---------- */
@@ -142,7 +142,7 @@ function renderRoutine(body) {
 }
 let rtTab = 'main';
 const RTc = () => { const R = RT(); return R && rtTab === 'alt' && R.alt ? R.alt : R; };
-const rtSave = () => { flush(); rerenderPage(); };
+const rtSave = () => { applyAll(true); rerenderPage(); };
 $('#pgBody').addEventListener('click', e => {
   const r = RTc(); if (!r || !pgStack || pgStack.title !== t('rtTitle')) return; const d = e.target.closest('button') && e.target.closest('button').dataset; const id = e.target.id;
   if (d && d.rt) { r[d.rt] = d.v === '1'; return rtSave(); }
@@ -160,7 +160,7 @@ $('#pgBody').addEventListener('change', e => {
   const r = RTc(); if (!r || !pgStack || pgStack.title !== t('rtTitle')) return; const d = e.target.dataset;
   if (e.target.id === 'rtWakeIn') { r.wake = e.target.value || r.wake; return rtSave(); }
   if (e.target.id === 'rtBedIn') { r.bed = e.target.value || ''; return rtSave(); }
-  if (d.rn !== undefined) { r.acts[+d.rn].n = e.target.value.trim() || r.acts[+d.rn].n; return flush(); }
+  if (d.rn !== undefined) { r.acts[+d.rn].n = e.target.value.trim() || r.acts[+d.rn].n; return applyAll(true); }
   if (d.rm !== undefined) { r.acts[+d.rm].m = Math.max(1, +e.target.value || 1); return rtSave(); }
 });
 $('#pgAct').addEventListener('click', e => { if (e.target.id === 'rtWiz') startSurvey(); });
