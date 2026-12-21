@@ -1,0 +1,144 @@
+package app
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.primeraapp.vaistudio.projects.ProjectMeta
+
+private fun ago(t: Long): String = java.text.SimpleDateFormat("d MMM yyyy, HH:mm").format(java.util.Date(t))
+private fun statusLabel(s: String) = when (s) { "review" -> "Por revisar"; "ready" -> "Listo"; "discarded" -> "Descartado"; else -> "Sin marca" }
+
+@Composable
+fun HomePage(st: AppState) {
+    val f = LocalFl.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("Bienvenido a Video AI Studio", style = Ty.title, color = f.text)
+        Dim("Versión para Windows · fase 1: abrir, ordenar y revisar proyectos, subtítulos y textos.")
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FCard(Modifier.weight(1f), "Nuevo proyecto") { Dim("Empieza vacío y agrega tus videos."); FButton("Crear proyecto", { st.newProject() }, icon = Icons.Rounded.Add, accent = true) }
+            FCard(Modifier.weight(1f), "Abrir desde el teléfono") { Dim("Importa un proyecto compartido desde la app de Android (archivo .json)."); FButton("Importar proyecto", { st.importProjectJson() }, icon = Icons.Rounded.FileOpen) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FCard(Modifier.weight(1f), "Estado") {
+                StatusRow("FFmpeg", if (st.ffmpeg != null) "Encontrado" else "No encontrado (Ajustes)", st.ffmpeg != null)
+                StatusRow("Servicio de IA", when (st.serviceOk) { true -> "Conectado"; false -> "Sin conexión"; null -> if (st.hasService) "Configurado, sin probar" else "Sin configurar" }, st.serviceOk == true)
+            }
+            FCard(Modifier.weight(1f), "Recientes") {
+                if (st.projects.isEmpty()) Dim("Aún no hay proyectos.")
+                st.projects.take(4).forEach { p -> Row(Modifier.fillMaxWidth().clickable { st.openProject(p.id) }.padding(vertical = 4.dp)) { Text(p.name, style = Ty.body, color = f.text, modifier = Modifier.weight(1f), maxLines = 1); Dim(ago(p.updatedAt)) } }
+            }
+        }
+        FCard(title = "Qué falta (fase 2)") {
+            Dim("Reproducción en vivo con audio · exportar el video final con FFmpeg · generar subtítulos con IA · crear reels · música y voz · asistente de edición · estabilización, color y efectos.")
+            Dim("Hasta entonces, para exportar el video final usa la app de Android. Los proyectos son compatibles en ambos sentidos.")
+        }
+    }
+}
+
+@Composable
+private fun StatusRow(name: String, value: String, ok: Boolean) {
+    val f = LocalFl.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(8.dp).background(if (ok) f.ok else f.warn, androidx.compose.foundation.shape.CircleShape)); Text(name, style = Ty.bodyStrong, color = f.text); Dim(value)
+    }
+}
+
+@Composable
+fun ProjectsPage(st: AppState) {
+    val f = LocalFl.current
+    var q by remember { mutableStateOf("") }
+    var menu by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Proyectos", style = Ty.title, color = f.text, modifier = Modifier.weight(1f))
+            Box(Modifier.width(260.dp)) { FField(q, { q = it }, placeholder = "Buscar proyecto…") }
+            FButton("Nuevo", { st.newProject() }, icon = Icons.Rounded.Add, accent = true)
+            FButton("Importar", { st.importProjectJson() }, icon = Icons.Rounded.FileOpen)
+        }
+        val list = st.projects.filter { it.name.contains(q, true) }
+        if (list.isEmpty()) Dim(if (st.projects.isEmpty()) "Aún no hay proyectos. Crea uno o importa uno del teléfono." else "Nada coincide con la búsqueda.")
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(list, key = { it.id }) { p -> ProjectRow(st, p, menu == p.id, { menu = if (it) p.id else null }) }
+        }
+    }
+}
+
+@Composable
+private fun ProjectRow(st: AppState, p: ProjectMeta, open: Boolean, setMenu: (Boolean) -> Unit) {
+    val f = LocalFl.current
+    Row(Modifier.fillMaxWidth().background(f.card, R8).border(1.dp, f.stroke, R8).clickable { st.openProject(p.id) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(p.name, style = Ty.bodyStrong, color = f.text, maxLines = 1)
+            Dim("${p.clipCount} clip(s) · ${fmt(p.durationMs)} · ${ago(p.updatedAt)} · ${statusLabel(p.status)}")
+        }
+        FButton("Abrir", { st.openProject(p.id) }, compact = true)
+        Box {
+            FIconButton(Icons.Rounded.MoreHoriz, "Más opciones", { setMenu(true) })
+            androidx.compose.material3.DropdownMenu(open, { setMenu(false) }) {
+                listOf("Duplicar" to { st.duplicateProject(p.id) }, "Marcar: por revisar" to { st.setStatus(p.id, "review") }, "Marcar: listo" to { st.setStatus(p.id, "ready") }, "Quitar marca" to { st.setStatus(p.id, "") },
+                    "Eliminar" to { st.confirm = Confirm("Eliminar proyecto", "¿Eliminar «${p.name}»? Los videos originales no se borran.", "Eliminar") { st.deleteProject(p.id) } }).forEach { (t, a) ->
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(t, style = Ty.body) }, onClick = { setMenu(false); a() })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AiPage(st: AppState) {
+    val f = LocalFl.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Inteligencia artificial", style = Ty.title, color = f.text)
+        FCard(title = "Servicio", action = { FButton("Probar conexión", { st.testService() }, accent = true, compact = true) }) {
+            StatusRow("Conexión", when (st.serviceOk) { true -> "Conectado"; false -> st.serviceMessage ?: "Sin conexión"; null -> if (st.hasService) "Configurado, sin probar" else "Falta configurar en Ajustes" }, st.serviceOk == true)
+            Dim("Las claves de Gemini y Groq viven solo en el servidor (Render); esta app nunca las ve.")
+        }
+        st.usage?.let { u ->
+            FCard(title = "Uso de hoy") {
+                u.items.forEach { i -> Row { Text(i.label, style = Ty.body, color = f.text, modifier = Modifier.weight(1f)); Dim(if (i.limit == null) "${i.used} (sin límite)" else "${i.used} de ${i.limit}") }
+                    if (i.limit != null && i.limit > 0) Box(Modifier.fillMaxWidth().height(6.dp).background(f.field, R4)) { Box(Modifier.fillMaxWidth((i.used.toFloat() / i.limit).coerceIn(0f, 1f)).fillMaxHeight().background(if (com.primeraapp.vaistudio.ai.Usage.isNearLimit(i.used, i.limit)) f.warn else f.accent, R4)) } }
+                u.warnings().forEach { Text("⚠ $it", style = Ty.body, color = f.warn) }
+            }
+        }
+        FCard(title = "Funciones de IA") {
+            Dim("Subtítulos desde el audio, reels automáticos, asistente de edición, imágenes y voz: disponibles en la app de Android; en Windows llegan en la fase 2 (necesitan extraer el audio con FFmpeg).")
+        }
+    }
+}
+
+@Composable
+fun SettingsPage(st: AppState) {
+    val f = LocalFl.current
+    var url by remember { mutableStateOf(st.settings.serviceUrl) }
+    var token by remember { mutableStateOf(st.settings.token) }
+    var ff by remember { mutableStateOf(st.settings.ffmpegDir) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Ajustes", style = Ty.title, color = f.text)
+        FCard(title = "Apariencia") {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { FChip("Oscuro", st.settings.dark, { st.updateSettings(st.settings.copy(dark = true)) }); FChip("Claro", !st.settings.dark, { st.updateSettings(st.settings.copy(dark = false)) }) }
+        }
+        FCard(title = "Servicio de IA") {
+            Dim("Dirección del servicio"); FField(url, { url = it }, Modifier.fillMaxWidth(), "https://…")
+            Dim("Código de acceso (se guarda solo en este equipo y no se muestra)"); FField(token, { token = it }, Modifier.fillMaxWidth(), password = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FButton("Guardar", { st.updateSettings(st.settings.copy(serviceUrl = url.trim(), token = token.trim())); st.say("Ajustes guardados.", "ok") }, accent = true)
+                FButton("Guardar y probar", { st.updateSettings(st.settings.copy(serviceUrl = url.trim(), token = token.trim())); st.testService() })
+            }
+        }
+        FCard(title = "FFmpeg") {
+            StatusRow("Estado", if (st.ffmpeg != null) "Encontrado" else "No encontrado", st.ffmpeg != null)
+            Dim("Se busca en la carpeta de abajo, en %APPDATA%\\VideoAIStudio\\ffmpeg y en el PATH. Descárgalo tú de ffmpeg.org (la app no descarga nada).")
+            FField(ff, { ff = it }, Modifier.fillMaxWidth(), "Carpeta que contiene ffmpeg.exe y ffprobe.exe")
+            FButton("Guardar y buscar", { st.updateSettings(st.settings.copy(ffmpegDir = ff.trim())); st.say(if (st.ffmpeg != null) "FFmpeg encontrado." else "No encontré ffmpeg ahí.", if (st.ffmpeg != null) "ok" else "warn") })
+        }
+        FCard(title = "Datos") { Dim("Proyectos y ajustes: ${DesktopPaths.root.absolutePath}") }
+    }
+}

@@ -1,0 +1,233 @@
+package app
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import com.primeraapp.vaistudio.core.*
+
+@Composable
+fun EditorPage(st: AppState, wide: Boolean) {
+    val f = LocalFl.current
+    var tab by remember { mutableStateOf(0) }
+    val tabs = listOf("Clips", "Subtítulos", "Estilo", "Texto", "Info")
+    Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            FCard(Modifier.weight(1f).fillMaxWidth()) {
+                val vertical = st.tl.clips.firstOrNull()?.let { c -> val r = (c.rotation % 180 != 0); r } ?: false
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        PreviewFrame(st, vertical, if (maxWidth / maxHeight > (if (vertical) 9f / 16f else 16f / 9f)) Modifier.fillMaxHeight() else Modifier.fillMaxWidth())
+                    }
+                }
+                Transport(st)
+            }
+            TimelineStrip(st)
+        }
+        FCard(Modifier.width(if (wide) 380.dp else 320.dp).fillMaxHeight(), pad = 10.dp) {
+            FlowRowCompat { tabs.forEachIndexed { i, t -> FChip(t, tab == i, { tab = i }) } }
+            Box(Modifier.fillMaxSize()) {
+                when (tab) { 0 -> ClipsTab(st); 1 -> SubsTab(st); 2 -> StyleTab(st); 3 -> TextTab(st); else -> InfoTab(st) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Transport(st: AppState) {
+    val f = LocalFl.current
+    val total = st.tl.totalMs
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        FIconButton(Icons.Rounded.SkipPrevious, "Clip anterior", { val i = st.tl.locate(st.playheadMs)?.index ?: 0; st.seek(st.tl.startOf((i - 1).coerceAtLeast(0))) }, st.tl.clips.isNotEmpty())
+        FIconButton(Icons.Rounded.Replay5, "Atrás 5 s", { st.seek(st.playheadMs - 5000) }, total > 0)
+        FIconButton(Icons.Rounded.FastRewind, "Atrás 1 s", { st.seek(st.playheadMs - 1000) }, total > 0)
+        FIconButton(Icons.Rounded.FastForward, "Adelante 1 s", { st.seek(st.playheadMs + 1000) }, total > 0)
+        FIconButton(Icons.Rounded.Forward5, "Adelante 5 s", { st.seek(st.playheadMs + 5000) }, total > 0)
+        FIconButton(Icons.Rounded.SkipNext, "Clip siguiente", { val i = (st.tl.locate(st.playheadMs)?.index ?: 0) + 1; if (i < st.tl.clips.size) st.seek(st.tl.startOf(i)) }, st.tl.clips.isNotEmpty())
+        Slider(if (total > 0) st.playheadMs.toFloat() / total else 0f, { st.seek((it * total).toLong()) }, Modifier.weight(1f), enabled = total > 0,
+            colors = SliderDefaults.colors(thumbColor = f.accent, activeTrackColor = f.accent, inactiveTrackColor = f.field))
+        Text("${fmt(st.playheadMs)} / ${fmt(total)}", style = Ty.body, color = f.textDim)
+    }
+    Dim("La reproducción en vivo con audio llega en la fase 2; por ahora puedes revisar cuadro por cuadro.")
+}
+
+@Composable
+private fun TimelineStrip(st: AppState) {
+    val f = LocalFl.current
+    val total = st.tl.totalMs.coerceAtLeast(1)
+    FCard(Modifier.fillMaxWidth().height(128.dp), title = "Línea de tiempo", pad = 10.dp) {
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).pointerInput(total) { detectTapGestures { o -> st.seek((o.x / size.width * total).toLong()) } }) {
+            val w = maxWidth
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (st.tl.clips.isEmpty()) Box(Modifier.fillMaxSize().background(f.field, R4), contentAlignment = Alignment.Center) { Dim("Sin clips: usa «Agregar videos».") }
+                    st.tl.clips.forEachIndexed { i, c ->
+                        val sel = c.id == st.selectedClipId
+                        Box(Modifier.weight(c.durationMs.toFloat().coerceAtLeast(1f)).fillMaxHeight().background(if (sel) f.accent.copy(alpha = 0.55f) else f.field, R4).border(1.dp, if (sel) f.accent else f.stroke, R4).padding(4.dp)) {
+                            Text("${i + 1}. ${c.name}", style = Ty.caption, color = f.text, maxLines = 1)
+                        }
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(22.dp).background(f.field.copy(alpha = 0.5f), R4)) {
+                    st.tl.subtitles.forEach { c -> Box(Modifier.offset(x = w * (c.startMs.toFloat() / total)).width((w * ((c.endMs - c.startMs).toFloat() / total)).coerceAtLeast(2.dp)).fillMaxHeight().background(if (c.id == st.selectedCueId) f.accent else f.ok.copy(alpha = 0.6f), R4)) }
+                }
+                Dim("Clips arriba · subtítulos abajo (${st.tl.subtitles.size})")
+            }
+            Box(Modifier.offset(x = w * (st.playheadMs.toFloat() / total)).width(2.dp).fillMaxHeight().background(f.danger))
+        }
+    }
+}
+
+@Composable
+private fun ClipsTab(st: AppState) {
+    val f = LocalFl.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FButton("Agregar videos", { st.addVideos() }, icon = Icons.Rounded.Add, accent = true)
+            FButton("Dividir aquí", { st.splitAtPlayhead() }, icon = Icons.Rounded.ContentCut, enabled = st.tl.clips.isNotEmpty(), tooltip = "Corta el clip en la posición actual")
+        }
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(st.tl.clips, key = { it.id }) { c ->
+                val sel = c.id == st.selectedClipId
+                val missing = st.clipFile(c) == null
+                Column(Modifier.fillMaxWidth().background(if (sel) f.accent.copy(alpha = 0.18f) else f.field, R8).border(1.dp, if (sel) f.accent else f.stroke, R8)
+                    .clickable { st.selectedClipId = c.id; st.seek(st.tl.startOf(st.tl.clips.indexOf(c))) }.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${st.tl.clips.indexOf(c) + 1}. ${c.name}", style = Ty.bodyStrong, color = f.text, maxLines = 1)
+                            Dim("${fmt(c.durationMs)} · x${"%.2f".format(c.speed)}${if (c.muted) " · sin audio" else ""}")
+                        }
+                        FIconButton(Icons.Rounded.KeyboardArrowUp, "Subir", { st.moveClip(c.id, -1) }, st.tl.clips.first() != c, size = 28.dp)
+                        FIconButton(Icons.Rounded.KeyboardArrowDown, "Bajar", { st.moveClip(c.id, 1) }, st.tl.clips.last() != c, size = 28.dp)
+                        FIconButton(Icons.Rounded.ContentCopy, "Duplicar", { st.duplicateClip(c.id) }, size = 28.dp)
+                        FIconButton(Icons.Rounded.Delete, "Eliminar", { st.confirm = Confirm("Eliminar clip", "¿Quitar «${c.name}» de la línea de tiempo? Puedes deshacerlo con Ctrl+Z.", "Eliminar") { st.removeClip(c.id) } }, size = 28.dp)
+                    }
+                    if (missing) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Archivo no encontrado en este equipo", style = Ty.caption, color = f.warn, modifier = Modifier.weight(1f))
+                        FButton("Ubicar video", { st.relink(c) }, compact = true)
+                    }
+                    if (sel) {
+                        Row(verticalAlignment = Alignment.CenterVertically) { Dim("Velocidad", Modifier.width(70.dp)); Slider(c.speed, { v -> st.edit("Velocidad") { TimelineOps.setSpeed(it, c.id, (Math.round(v * 20) / 20f)) } }, Modifier.weight(1f), valueRange = 0.5f..2f) }
+                        Row(verticalAlignment = Alignment.CenterVertically) { Dim("Volumen", Modifier.width(70.dp)); Slider(c.volume, { v -> st.edit("Volumen") { TimelineOps.setVolume(it, c.id, v) } }, Modifier.weight(1f), valueRange = 0f..2f)
+                            FChip(if (c.muted) "Silenciado" else "Sonido", c.muted, { st.edit("Silenciar") { TimelineOps.setMuted(it, c.id, !c.muted) } }) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubsTab(st: AppState) {
+    val f = LocalFl.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FButton("Agregar aquí", { st.addCueAtPlayhead() }, icon = Icons.Rounded.Add, accent = true)
+            FButton("Importar SRT", { st.importSrt() })
+            FButton("Exportar SRT", { st.exportSrt() })
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            FChip(if (st.tl.subtitlesHidden) "Subtítulos ocultos" else "Subtítulos visibles", st.tl.subtitlesHidden, { st.edit("Ocultar subtítulos") { TimelineOps.setSubtitlesHidden(it, !it.subtitlesHidden) } })
+            FButton("−0,5 s", { st.shiftSubtitles(-500) }, compact = true, enabled = st.tl.subtitles.isNotEmpty())
+            FButton("+0,5 s", { st.shiftSubtitles(500) }, compact = true, enabled = st.tl.subtitles.isNotEmpty())
+        }
+        Dim("Generar subtítulos con IA desde el audio: fase 2 (en Android ya funciona).")
+        if (st.tl.subtitles.isEmpty()) Dim("Aún no hay subtítulos. Importa un .srt o agrégalos a mano.")
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(st.tl.subtitles, key = { it.id }) { c ->
+                val sel = c.id == st.selectedCueId
+                Column(Modifier.fillMaxWidth().background(if (sel) f.accent.copy(alpha = 0.18f) else f.field, R8).border(1.dp, if (sel) f.accent else f.stroke, R8).clickable { st.selectedCueId = c.id; st.seek(c.startMs) }.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.width(78.dp)) { CommitField(fmt(c.startMs), { v -> parseTime(v)?.let { s -> st.edit("Tiempo inicial") { TimelineOps.updateSubtitle(it, c.copy(startMs = s, endMs = maxOf(c.endMs, s + 200))) } } }) }
+                        Box(Modifier.width(78.dp)) { CommitField(fmt(c.endMs), { v -> parseTime(v)?.let { e -> st.edit("Tiempo final") { TimelineOps.updateSubtitle(it, c.copy(endMs = maxOf(e, c.startMs + 200))) } } }) }
+                        Spacer(Modifier.weight(1f))
+                        FIconButton(Icons.Rounded.Delete, "Eliminar subtítulo", { st.edit("Eliminar subtítulo") { TimelineOps.setSubtitles(it, it.subtitles.filterNot { s -> s.id == c.id }) } }, size = 28.dp)
+                    }
+                    CommitField(c.text, { v -> st.edit("Editar subtítulo") { TimelineOps.updateSubtitle(it, c.copy(text = v)) } }, singleLine = false)
+                }
+            }
+        }
+    }
+}
+
+private val palette = listOf(0xFFFFFFFFL, 0xFF000000L, 0xFFFFD400L, 0xFFE53935L, 0xFF43A047L, 0xFF1E88E5L, 0xFF8B6CFFL)
+
+@Composable
+private fun StyleTab(st: AppState) {
+    val s = st.tl.subtitleStyle
+    fun set(label: String, n: SubtitleStyle) = st.edit(label) { it.copy(subtitleStyle = n) }
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        var t by remember { mutableStateOf(0L) }
+        LaunchedEffect(s.anim) { while (true) { kotlinx.coroutines.delay(33); t = (t + 33) % 3200 } }
+        Box(Modifier.fillMaxWidth().height(120.dp).background(Color(0xFF111111), R8), contentAlignment = Alignment.Center) {
+            SubSample("Así se ve tu subtítulo importante", s, 300f, frame = if (s.anim == SubtitleAnim.NONE) null else SubtitleAnimator.frame(s.anim, "Así se ve tu subtítulo importante", t, 0, 3200), heightDp = 120f)
+        }
+        Dim("Tamaño: ${s.sizePx}")
+        Slider(s.sizePx.toFloat(), { set("Tamaño", s.copy(sizePx = it.toInt())) }, valueRange = SubtitleStyle.MIN_SIZE.toFloat()..SubtitleStyle.MAX_SIZE.toFloat())
+        Dim("Posición vertical")
+        Slider(s.yFraction, { set("Posición", s.copy(yFraction = it)) }, valueRange = 0.1f..0.9f)
+        Dim("Tipografía"); Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { SubtitleFonts.all.forEach { FChip(it.label.substringBefore(" ("), s.font == it.id, { set("Tipografía", s.copy(font = it.id)) }) } }
+        Dim("Fondo"); Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { SubtitleShape.entries.forEach { sh -> FChip(sh.label.substringBefore(" ("), s.shape == sh, { set("Forma", s.copy(shape = sh)) }) } }
+        Dim("Animación"); FlowRowCompat { SubtitleAnim.entries.forEach { a -> FChip(a.label, s.anim == a, { set("Animación", s.copy(anim = a)) }) } }
+        Dim("Color del texto"); Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { palette.forEach { c -> Dot(Color(c.toInt()), s.textColor == c) { set("Color de texto", s.copy(textColor = c)) } } }
+        Dim("Color del fondo"); Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { palette.forEach { c -> val v = (c and 0xFFFFFFL) or 0xB3000000L; Dot(Color(v.toInt()), s.bgColor == v) { set("Color de fondo", s.copy(bgColor = v)) } } }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FChip("Palabras clave", s.keywords, { set("Palabras clave", s.copy(keywords = !s.keywords)) })
+            FChip("Resaltar palabra", s.highlight, { set("Resaltar", s.copy(highlight = !s.highlight)) })
+        }
+        if (s.keywords) { Dim("Color de palabras clave"); Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { palette.forEach { c -> Dot(Color(c.toInt()), s.keywordColor == c) { set("Color clave", s.copy(keywordColor = c)) } } } }
+        Dim("El resaltado palabra por palabra se ve en la exportación (fase 2).")
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FlowRowCompat(content: @Composable () -> Unit) = androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { content() }
+
+@Composable
+private fun TextTab(st: AppState) {
+    val f = LocalFl.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FButton("Agregar texto aquí", { val s = st.playheadMs; st.edit("Agregar texto") { it.copy(texts = it.texts + TextOverlay(text = "Texto nuevo", startMs = s, endMs = s + 3000)) } }, icon = Icons.Rounded.Add, accent = true)
+        if (st.tl.texts.isEmpty()) Dim("Los textos grandes (ganchos, precio, llamado) aparecen sobre el video.")
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(st.tl.texts, key = { it.id }) { o ->
+                Column(Modifier.fillMaxWidth().background(f.field, R8).border(1.dp, f.stroke, R8).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    CommitField(o.text, { v -> st.edit("Editar texto") { it.copy(texts = it.texts.map { x -> if (x.id == o.id) x.copy(text = v) else x }) } })
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.width(78.dp)) { CommitField(fmt(o.startMs), { v -> parseTime(v)?.let { s -> st.edit("Inicio del texto") { it.copy(texts = it.texts.map { x -> if (x.id == o.id) x.copy(startMs = s, endMs = maxOf(x.endMs, s + 200)) else x }) } } }) }
+                        Box(Modifier.width(78.dp)) { CommitField(fmt(o.endMs), { v -> parseTime(v)?.let { e -> st.edit("Fin del texto") { it.copy(texts = it.texts.map { x -> if (x.id == o.id) x.copy(endMs = maxOf(e, x.startMs + 200)) else x }) } } }) }
+                        Spacer(Modifier.weight(1f))
+                        FIconButton(Icons.Rounded.Delete, "Eliminar texto", { st.edit("Eliminar texto") { it.copy(texts = it.texts.filterNot { x -> x.id == o.id }) } }, size = 28.dp)
+                    }
+                    Dim("Posición vertical"); Slider(o.yFraction, { v -> st.edit("Posición del texto") { it.copy(texts = it.texts.map { x -> if (x.id == o.id) x.copy(yFraction = v) else x }) } }, valueRange = 0.05f..0.95f)
+                    Dim("Animación"); FlowRowCompat { TextAnim.entries.forEach { a -> FChip(a.label, o.anim == a, { st.edit("Animación del texto") { it.copy(texts = it.texts.map { x -> if (x.id == o.id) x.copy(anim = a) else x }) } }) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoTab(st: AppState) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Proyecto: ${st.projectName}", style = Ty.bodyStrong, color = LocalFl.current.text)
+        Dim("Clips: ${st.tl.clips.size} · duración ${fmt(st.tl.totalMs)}")
+        Dim("Subtítulos: ${st.tl.subtitles.size} · textos: ${st.tl.texts.size} · imágenes: ${st.tl.images.size} · pistas de audio: ${st.tl.tracks.size}")
+        Dim("Los cambios se pueden deshacer (Ctrl+Z) y rehacer (Ctrl+Y). Última acción: ${st.history.presentLabel.ifBlank { "—" }}")
+        Spacer(Modifier.height(6.dp))
+        Dim("Este proyecto es el mismo formato que la app de Android: lo que no se edita aquí (música, efectos, color, imágenes IA) se conserva intacto al guardar.")
+    }
+}

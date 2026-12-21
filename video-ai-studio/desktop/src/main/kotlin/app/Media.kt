@@ -1,0 +1,52 @@
+package app
+
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/** FFmpeg/ffprobe (fase 1: leer la duración de un video y sacar un cuadro para la vista previa). Se busca en la carpeta elegida y en el PATH de Windows. */
+class Ffmpeg private constructor(private val ffmpeg: String, private val ffprobe: String) {
+    data class Info(val durationMs: Long, val width: Int, val height: Int, val rotation: Int)
+
+    fun probe(file: File): Info? = runCatching {
+        val out = run(listOf(ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:stream_side_data=rotation:format=duration", "-of", "default=nw=1", file.absolutePath), 15)
+        val m = out.lines().mapNotNull { l -> l.split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() } }.toMap()
+        val dur = ((m["duration"]?.toDoubleOrNull() ?: return null) * 1000).toLong()
+        val rot = (m["rotation"]?.toDoubleOrNull()?.toInt() ?: 0).let { ((it % 360) + 360) % 360 }
+        Info(dur, m["width"]?.toIntOrNull() ?: 0, m["height"]?.toIntOrNull() ?: 0, rot)
+    }.getOrNull()
+
+    /** Un cuadro del video en [ms] (origen), de a lo sumo [maxW] px de ancho. */
+    fun frame(file: File, ms: Long, maxW: Int = 960): ImageBitmap? = runCatching {
+        val p = ProcessBuilder(ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", "%.3f".format(ms / 1000.0), "-i", file.absolutePath, "-frames:v", "1",
+            "-vf", "scale='min($maxW,iw)':-2", "-f", "image2pipe", "-vcodec", "png", "-").redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        val bytes = p.inputStream.readBytes()
+        if (!p.waitFor(15, TimeUnit.SECONDS)) p.destroyForcibly()
+        if (bytes.isEmpty()) null else org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap()
+    }.getOrNull()
+
+    private fun run(cmd: List<String>, timeoutS: Long): String {
+        val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        if (!p.waitFor(timeoutS, TimeUnit.SECONDS)) p.destroyForcibly()
+        return out
+    }
+
+    companion object {
+        private val exe = if (System.getProperty("os.name").lowercase().contains("win")) ".exe" else ""
+
+        /** [dir] (opcional) = carpeta con ffmpeg y ffprobe; si no, el PATH del sistema. Null si no están. */
+        fun find(dir: String): Ffmpeg? {
+            val candidates = buildList {
+                if (dir.isNotBlank()) add(File(dir)); add(File(DesktopPaths.root, "ffmpeg")); add(File(DesktopPaths.root, "ffmpeg/bin"))
+                System.getenv("PATH")?.split(File.pathSeparator)?.forEach { add(File(it)) }
+            }
+            for (d in candidates) {
+                val f = File(d, "ffmpeg$exe"); val p = File(d, "ffprobe$exe")
+                if (f.isFile && p.isFile) return Ffmpeg(f.absolutePath, p.absolutePath)
+            }
+            return null
+        }
+    }
+}

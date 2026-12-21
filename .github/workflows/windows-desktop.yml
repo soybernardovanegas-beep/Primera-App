@@ -1,0 +1,22 @@
+name: Windows desktop (MSI/EXE)
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "claude/sweet-galileo-o29dg8" ]
+    paths: [ "video-ai-studio/desktop/**", "video-ai-studio/core/**", "video-ai-studio/projects/**", "video-ai-studio/ai-engine/**" ]
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults: { run: { working-directory: video-ai-studio/desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Pruebas
+        run: ./gradlew test --no-daemon
+      - name: Instalador (.msi y .exe)
+        run: ./gradlew packageMsi packageExe --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VideoAIStudio-Windows
+          path: video-ai-studio/desktop/build/compose/binaries/main/**/*

@@ -1,0 +1,213 @@
+package app
+
+import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import com.primeraapp.vaistudio.ai.TranscriptionClient
+import com.primeraapp.vaistudio.ai.Usage
+import com.primeraapp.vaistudio.core.*
+import com.primeraapp.vaistudio.projects.ProjectMeta
+import com.primeraapp.vaistudio.projects.ProjectStore
+import com.primeraapp.vaistudio.projects.TimelineJson
+import kotlinx.coroutines.*
+import org.json.JSONObject
+import java.awt.FileDialog
+import java.io.File
+import java.util.UUID
+
+enum class Page(val label: String, val icon: ImageVector) {
+    HOME("Inicio", Icons.Rounded.Home), PROJECTS("Proyectos", Icons.Rounded.FolderOpen), EDITOR("Editor", Icons.Rounded.ContentCut),
+    AI("Inteligencia artificial", Icons.Rounded.AutoAwesome), SETTINGS("Ajustes", Icons.Rounded.Settings),
+}
+
+class Confirm(val title: String, val text: String, val action: String, val run: () -> Unit)
+
+/** Todo el estado de la aplicación. La línea de tiempo es la misma (inmutable, con deshacer/rehacer) que usa la app de Android. */
+class AppState(private val scope: CoroutineScope) {
+    var settings by mutableStateOf(Settings.load())
+    private val store = ProjectStore(DesktopPaths.projects)
+
+    var page by mutableStateOf(Page.HOME)
+    var history by mutableStateOf(History(Timeline()))
+    val tl: Timeline get() = history.present
+    var projectId by mutableStateOf<String?>(null)
+    var projectName by mutableStateOf("Proyecto sin título")
+    private var presetKey: String? = null
+    var savedTimeline by mutableStateOf(Timeline())
+    var savedAt by mutableStateOf(0L)
+    val dirty get() = tl != savedTimeline
+
+    var selectedClipId by mutableStateOf<String?>(null)
+    var selectedCueId by mutableStateOf<String?>(null)
+    var playheadMs by mutableStateOf(0L)
+
+    var projects by mutableStateOf(listOf<ProjectMeta>())
+    var toast by mutableStateOf<Pair<String, String>?>(null)
+    var confirm by mutableStateOf<Confirm?>(null)
+    var busy by mutableStateOf<String?>(null)
+
+    var ffmpeg by mutableStateOf(Ffmpeg.find(settings.ffmpegDir))
+    var serviceOk by mutableStateOf<Boolean?>(null)
+    var usage by mutableStateOf<Usage?>(null)
+    var serviceMessage by mutableStateOf<String?>(null)
+
+    val hasService get() = settings.serviceUrl.isNotBlank() && settings.token.isNotBlank()
+
+    init { refreshProjects() }
+
+    // ---------- avisos ----------
+    fun say(text: String, kind: String = "info") { toast = text to kind }
+
+    // ---------- ajustes ----------
+    fun updateSettings(s: Settings) { settings = s; runCatching { s.save() }; ffmpeg = Ffmpeg.find(s.ffmpegDir) }
+
+    // ---------- proyectos ----------
+    fun refreshProjects() { scope.launch { projects = withContext(Dispatchers.IO) { runCatching { store.list() }.getOrDefault(emptyList()) } } }
+
+    fun newProject(name: String = "Proyecto " + java.text.SimpleDateFormat("d MMM HH:mm").format(java.util.Date())) {
+        val id = store.create(name)
+        open(id, Timeline(), name, null); page = Page.EDITOR; refreshProjects()
+    }
+
+    fun openProject(id: String) {
+        val p = store.load(id) ?: run { say("No pude abrir ese proyecto.", "error"); return }
+        open(id, p.timeline, p.meta.name, p.presetKey)
+        savedAt = p.meta.updatedAt
+        if (p.fromBackup) say("El archivo estaba dañado: abrí la copia de seguridad.", "warn")
+        page = Page.EDITOR
+    }
+
+    private fun open(id: String, t: Timeline, name: String, preset: String?) {
+        projectId = id; projectName = name; presetKey = preset; history = History(t); savedTimeline = t; savedAt = System.currentTimeMillis()
+        selectedClipId = t.clips.firstOrNull()?.id; selectedCueId = null; playheadMs = 0
+    }
+
+    fun save(quiet: Boolean = false) {
+        if (projectId == null) { projectId = store.create(projectName) }
+        runCatching { store.save(projectId!!, projectName, tl, presetKey) }
+            .onSuccess { savedTimeline = tl; savedAt = System.currentTimeMillis(); refreshProjects(); if (!quiet) say("Proyecto guardado.", "ok") }
+            .onFailure { say("No pude guardar: ${it.message}", "error") }
+    }
+
+    fun rename(name: String) { if (name.isNotBlank()) { projectName = name.trim(); projectId?.let { runCatching { store.save(it, projectName, savedTimeline, presetKey) }; refreshProjects() } } }
+    fun deleteProject(id: String) { store.delete(id); if (id == projectId) { projectId = null; history = History(Timeline()); savedTimeline = Timeline() }; refreshProjects() }
+    fun duplicateProject(id: String) { store.duplicate(id); refreshProjects(); say("Proyecto duplicado.", "ok") }
+    fun setStatus(id: String, status: String) { store.setStatus(id, status); refreshProjects() }
+
+    /** Abre un proyecto compartido desde la app de Android («Compartir proyecto»: solo las ediciones, sin los videos). */
+    fun importProjectJson() {
+        val f = pickFile("Abrir proyecto de Video AI Studio (.json)", true, listOf("json")) ?: return
+        runCatching {
+            val o = JSONObject(f.readText())
+            val tlJson = o.optJSONObject("timeline") ?: o
+            val t = TimelineJson.fromJson(tlJson)
+            val name = o.optString("name").ifBlank { f.nameWithoutExtension }
+            val id = store.create(name); store.save(id, name, t, o.optString("presetKey").ifBlank { null }); refreshProjects()
+            open(id, t, name, null); page = Page.EDITOR
+            say("Proyecto «$name» abierto: ${t.clips.size} clips, ${t.subtitles.size} subtítulos. Los videos no viajan con el archivo: usa «Ubicar video» para enlazarlos.", "ok")
+        }.onFailure { say("Ese archivo no es un proyecto válido.", "error") }
+    }
+
+    fun exportProjectJson() {
+        val f = pickFile("Guardar proyecto como…", false, listOf("json"), "$projectName.json") ?: return
+        runCatching { f.writeText(TimelineJson.toJson(tl).toString(2)); say("Proyecto guardado en ${f.name}.", "ok") }.onFailure { say("No pude escribir el archivo.", "error") }
+    }
+
+    // ---------- edición ----------
+    fun edit(label: String, f: (Timeline) -> Timeline) { history = history.push(f(tl), label) }
+    fun undo() { history = history.undo(); fixSelection() }
+    fun redo() { history = history.redo(); fixSelection() }
+    private fun fixSelection() { if (tl.clips.none { it.id == selectedClipId }) selectedClipId = tl.clips.firstOrNull()?.id; playheadMs = playheadMs.coerceAtMost(tl.totalMs) }
+
+    val selectedClip get() = tl.clips.firstOrNull { it.id == selectedClipId }
+    fun seek(ms: Long) { playheadMs = ms.coerceIn(0, tl.totalMs); tl.locate(playheadMs)?.let { selectedClipId = it.clip.id } }
+
+    fun moveClip(id: String, delta: Int) {
+        val i = tl.clips.indexOfFirst { it.id == id }; if (i < 0) return
+        edit("Mover clip") { TimelineOps.move(it, id, i + delta) }; selectedClipId = id
+    }
+    fun removeClip(id: String) {
+        val i = tl.clips.indexOfFirst { it.id == id }
+        edit("Eliminar clip") { TimelineOps.remove(it, id) }
+        selectedClipId = tl.clips.getOrNull(i.coerceAtMost(tl.clips.lastIndex))?.id; playheadMs = playheadMs.coerceAtMost(tl.totalMs)
+    }
+    fun duplicateClip(id: String) = edit("Duplicar clip") { TimelineOps.duplicate(it, id) }
+    fun splitAtPlayhead() { if (tl.clips.isEmpty()) return; edit("Dividir") { TimelineOps.splitAt(it, playheadMs) } }
+
+    // ---------- videos ----------
+    fun addVideos() {
+        val ff = ffmpeg ?: run { say("Para leer videos hace falta FFmpeg. Ve a Ajustes → FFmpeg.", "warn"); return }
+        val files = pickFiles("Agregar videos", listOf("mp4", "mov", "mkv", "avi", "webm", "m4v"))
+        if (files.isEmpty()) return
+        scope.launch {
+            busy = "Leyendo ${files.size} video(s)…"
+            val clips = withContext(Dispatchers.IO) { files.mapNotNull { f -> ff.probe(f)?.let { i -> f to i } } }
+            clips.forEach { (f, i) ->
+                edit("Agregar ${f.name}") { t -> TimelineOps.add(t, TimelineClip(assetId = UUID.randomUUID().toString(), uri = f.toURI().toString(), name = f.name, sourceDurationMs = i.durationMs, rotation = i.rotation)) }
+            }
+            if (selectedClipId == null) selectedClipId = tl.clips.firstOrNull()?.id
+            busy = null
+            say(if (clips.size == files.size) "${clips.size} video(s) agregado(s)." else "Agregué ${clips.size} de ${files.size}: los demás no se pudieron leer.", if (clips.isNotEmpty()) "ok" else "error")
+        }
+    }
+
+    fun clipFile(c: TimelineClip): File? = runCatching {
+        if (c.uri.startsWith("file:")) File(java.net.URI(c.uri)) else File(c.uri)
+    }.getOrNull()?.takeIf { it.isFile }
+
+    /** Enlaza el video de un clip con un archivo de este equipo (útil con proyectos que vienen del teléfono). Cambia todos los clips del mismo origen. */
+    fun relink(c: TimelineClip) {
+        val f = pickFile("Ubicar «${c.name}»", true, listOf("mp4", "mov", "mkv", "avi", "webm", "m4v")) ?: return
+        edit("Ubicar video") { t -> t.copy(clips = t.clips.map { if (it.uri == c.uri) it.copy(uri = f.toURI().toString()) else it }) }
+        say("Video enlazado: ${f.name}.", "ok")
+    }
+
+    // ---------- subtítulos ----------
+    fun importSrt() {
+        val f = pickFile("Importar subtítulos (.srt)", true, listOf("srt")) ?: return
+        val cues = runCatching { Srt.parse(f.readText()) }.getOrDefault(emptyList())
+        if (cues.isEmpty()) say("No encontré subtítulos válidos en ese archivo.", "error") else { edit("Importar subtítulos") { TimelineOps.setSubtitles(it, cues) }; say("${cues.size} subtítulos importados.", "ok") }
+    }
+    fun exportSrt() {
+        if (tl.subtitles.isEmpty()) { say("No hay subtítulos para exportar.", "warn"); return }
+        val f = pickFile("Exportar subtítulos", false, listOf("srt"), "$projectName.srt") ?: return
+        runCatching { f.writeText(Srt.format(tl.subtitles)); say("Subtítulos exportados.", "ok") }.onFailure { say("No pude escribir el archivo.", "error") }
+    }
+    fun addCueAtPlayhead() {
+        val s = playheadMs; val e = (s + 2_500).coerceAtMost(maxOf(tl.totalMs, s + 1_000))
+        val cue = SubtitleCue(startMs = s, endMs = e, text = "Nuevo subtítulo")
+        edit("Agregar subtítulo") { TimelineOps.setSubtitles(it, it.subtitles + cue) }; selectedCueId = cue.id
+    }
+    fun shiftSubtitles(deltaMs: Long) { if (tl.subtitles.isNotEmpty()) edit("Mover subtítulos") { SubtitleSync.shift(it, deltaMs) } }
+
+    // ---------- servicio de IA ----------
+    private fun client() = TranscriptionClient(settings.serviceUrl.trim(), settings.token.trim())
+
+    fun testService() {
+        if (!hasService) { say("Primero escribe la dirección y el código del servicio en Ajustes.", "warn"); return }
+        scope.launch {
+            busy = "Conectando con el servicio…"
+            val r = withContext(Dispatchers.IO) { runCatching { client().usage() } }
+            busy = null
+            r.onSuccess { usage = it; serviceOk = true; serviceMessage = null; say("Servicio conectado.", "ok") }
+                .onFailure { usage = null; serviceOk = false; serviceMessage = it.message ?: "No pude conectar."; say(serviceMessage!!, "error") }
+        }
+    }
+
+    // ---------- archivos ----------
+    fun pickFile(title: String, load: Boolean, ext: List<String>, suggested: String? = null): File? {
+        val d = FileDialog(null as java.awt.Frame?, title, if (load) FileDialog.LOAD else FileDialog.SAVE)
+        if (suggested != null) d.file = suggested
+        d.setFilenameFilter { _, n -> ext.any { n.lowercase().endsWith(".$it") } }
+        d.isVisible = true
+        val n = d.file ?: return null
+        return File(d.directory, n)
+    }
+    fun pickFiles(title: String, ext: List<String>): List<File> {
+        val d = FileDialog(null as java.awt.Frame?, title, FileDialog.LOAD); d.isMultipleMode = true
+        d.setFilenameFilter { _, n -> ext.any { n.lowercase().endsWith(".$it") } }
+        d.isVisible = true
+        return d.files.toList()
+    }
+}
