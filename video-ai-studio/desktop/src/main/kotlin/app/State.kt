@@ -195,6 +195,28 @@ class AppState(private val scope: CoroutineScope) {
         }
     }
 
+    // ---------- exportación ----------
+    var exportOpen by mutableStateOf(false)
+    var exportFormat by mutableStateOf(ExportFormat.VERTICAL)
+    var exportProgress by mutableStateOf<Float?>(null)
+    private var exportCancel = false
+    fun cancelExport() { exportCancel = true }
+    fun startExport() {
+        val ff = ffmpeg ?: run { say("Para exportar hace falta FFmpeg (Ajustes).", "warn"); return }
+        if (tl.clips.isEmpty()) { say("Agrega al menos un video para exportar.", "warn"); return }
+        val missing = tl.clips.firstOrNull { clipFile(it) == null }
+        if (missing != null) { say("No encuentro «${missing.name}». Usa «Ubicar video» en el panel de clips.", "error"); return }
+        val out = pickFile("Guardar video", false, listOf("mp4"), "$projectName.mp4") ?: return
+        val target = if (out.name.lowercase().endsWith(".mp4")) out else File(out.parentFile, out.name + ".mp4")
+        val req = ExportRequest(tl, exportFormat, target, { clipFile(it) }, { ff.hasAudio(it) })
+        exportCancel = false; exportProgress = 0f
+        scope.launch {
+            val err = withContext(Dispatchers.IO) { Exporter.run(ff, req, { exportProgress = it }, { exportCancel }) }
+            exportProgress = null
+            if (err == null) { say("Video exportado: ${target.name}", "ok"); exportOpen = false } else say(err.lines().take(6).joinToString("\n"), "error")
+        }
+    }
+
     // ---------- archivos ----------
     fun pickFile(title: String, load: Boolean, ext: List<String>, suggested: String? = null): File? {
         val d = FileDialog(null as java.awt.Frame?, title, if (load) FileDialog.LOAD else FileDialog.SAVE)

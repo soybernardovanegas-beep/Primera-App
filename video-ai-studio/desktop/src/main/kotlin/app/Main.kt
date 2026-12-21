@@ -67,7 +67,26 @@ fun Shell(st: AppState) {
         }
         Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) { Toast(st.toast?.first, st.toast?.second ?: "info", { st.toast = null }) }
         st.busy?.let { b -> Box(Modifier.fillMaxSize().background(f.scrim), contentAlignment = Alignment.Center) { FCard { Text(b, style = Ty.body, color = f.text) } } }
+        if (st.exportOpen) ExportDialog(st)
         st.confirm?.let { c -> ConfirmDialog(c.title, c.text, c.action, { val r = c.run; st.confirm = null; r() }, { st.confirm = null }) }
+    }
+}
+
+@Composable
+private fun ExportDialog(st: AppState) {
+    val f = LocalFl.current
+    Box(Modifier.fillMaxSize().background(f.scrim), contentAlignment = Alignment.Center) {
+        FCard(Modifier.width(480.dp), title = "Exportar video") {
+            val p = st.exportProgress
+            Dim("Duración: ${fmt(st.tl.totalMs)} · ${st.tl.clips.size} clip(s) · ${st.tl.subtitles.size} subtítulos · ${st.tl.texts.size} textos · ${st.tl.tracks.size} pista(s) de audio")
+            ExportFormat.entries.forEach { e -> FChip(e.label, st.exportFormat == e, { st.exportFormat = e }, enabled = p == null) }
+            Dim("MP4 (H.264 + AAC). Incluye velocidad, volumen, recorte, fundidos, subtítulos animados, textos y música. Aún no incluye: efectos de color, zoom/encuadre, imágenes IA ni bajar la música cuando hay voz (se exportan solo desde Android).")
+            if (p != null) { Box(Modifier.fillMaxWidth().height(8.dp).background(f.field, R4)) { Box(Modifier.fillMaxWidth(p).fillMaxHeight().background(f.accent, R4)) }; Dim("Exportando… ${(p * 100).toInt()} %") }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                if (p == null) { FButton("Cerrar", { st.exportOpen = false }); FButton("Elegir archivo y exportar", { st.startExport() }, accent = true) }
+                else FButton("Cancelar", { st.cancelExport() })
+            }
+        }
     }
 }
 
@@ -98,7 +117,7 @@ private fun TopBar(st: AppState) {
         FIconButton(Icons.Rounded.Redo, "Rehacer (Ctrl+Y)", { st.redo() }, st.history.canRedo)
         FIconButton(Icons.Rounded.Save, "Guardar (Ctrl+S)", { st.save() }, st.dirty || st.projectId == null)
         FIconButton(if (st.settings.dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode, "Cambiar tema", { st.updateSettings(st.settings.copy(dark = !st.settings.dark)) })
-        FButton("Exportar", { st.say("Exportar el video final con FFmpeg llega en la fase 2. Por ahora exporta desde la app de Android.", "warn") }, icon = Icons.Rounded.IosShare, tooltip = "Fase 2", compact = true)
+        FButton("Exportar", { st.exportOpen = true }, icon = Icons.Rounded.IosShare, accent = true, enabled = st.tl.clips.isNotEmpty(), compact = true)
     }
 }
 

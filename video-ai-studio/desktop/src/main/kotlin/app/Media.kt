@@ -7,6 +7,8 @@ import java.util.concurrent.TimeUnit
 
 /** FFmpeg/ffprobe (fase 1: leer la duración de un video y sacar un cuadro para la vista previa). Se busca en la carpeta elegida y en el PATH de Windows. */
 class Ffmpeg private constructor(private val ffmpeg: String, private val ffprobe: String) {
+    val ffmpegPath get() = ffmpeg
+    fun hasAudio(file: File): Boolean = runCatching { run(listOf(ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_type", "-of", "csv=p=0", file.absolutePath), 15).contains("audio") }.getOrDefault(false)
     data class Info(val durationMs: Long, val width: Int, val height: Int, val rotation: Int)
 
     fun probe(file: File): Info? = runCatching {

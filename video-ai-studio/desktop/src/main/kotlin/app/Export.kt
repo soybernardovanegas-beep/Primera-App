@@ -1,0 +1,140 @@
+package app
+
+import com.primeraapp.vaistudio.core.*
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+enum class ExportFormat(val label: String, val w: Int, val h: Int) {
+    VERTICAL("Vertical 1080×1920 (Reels, TikTok)", 1080, 1920), HORIZONTAL("Horizontal 1920×1080", 1920, 1080), SQUARE("Cuadrado 1080×1080", 1080, 1080)
+}
+
+/** Subtítulos y textos como archivo ASS (libass lo dibuja dentro de FFmpeg): forma, colores, palabras clave y animaciones. */
+object AssWriter {
+    private fun t(ms: Long): String { val c = ms.coerceAtLeast(0) / 10; return "%d:%02d:%02d.%02d".format(c / 360000, (c / 6000) % 60, (c / 100) % 60, c % 100) }
+    private fun col(argb: Long): String = "&H00%02X%02X%02X".format((argb and 0xFF).toInt(), ((argb shr 8) and 0xFF).toInt(), ((argb shr 16) and 0xFF).toInt())
+    private fun colA(argb: Long): String = "&H%02X%02X%02X%02X".format(255 - ((argb shr 24) and 0xFF).toInt(), (argb and 0xFF).toInt(), ((argb shr 8) and 0xFF).toInt(), ((argb shr 16) and 0xFF).toInt())
+    private fun alpha(argb: Long): String = "&H%02X&".format(255 - ((argb shr 24) and 0xFF).toInt())
+    private fun esc(s: String) = s.replace("\\", "").replace("{", "(").replace("}", ")").replace("\r", "").replace("\n", "\\N")
+    private fun font(id: String) = when (id) { "podcast" -> "Segoe UI Black" to 0; "condensada" -> "Arial Narrow" to 1; "elegante" -> "Georgia" to 1; else -> "Segoe UI Semibold" to 0 }
+
+    fun build(tl: Timeline, w: Int, h: Int): String {
+        val st = tl.subtitleStyle
+        val sb = StringBuilder()
+        sb.append("[Script Info]\nScriptType: v4.00+\nPlayResX: $w\nPlayResY: $h\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\n")
+        sb.append("Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding\n")
+        val (fn, bold) = font(st.font)
+        val size = st.sizePx * w / 1080
+        val box = st.shape != SubtitleShape.NONE
+        sb.append("Style: Sub,$fn,$size,${col(st.textColor)},${col(st.textColor)},${if (box) colA(st.bgColor) else "&H00000000"},&H80000000,$bold,0,0,0,100,100,0,0,${if (box) 3 else 1},${if (box) size / 4 else 3},${if (box) 0 else 2},5,${w / 20},${w / 20},0,1\n")
+        sb.append("Style: Txt,Segoe UI Semibold,1,&H00000000,&H00000000,&H00000000,&H00000000,1,0,0,0,100,100,0,0,3,10,0,5,${w / 20},${w / 20},0,1\n\n")
+        sb.append("[Events]\nFormat: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text\n")
+        if (!tl.subtitlesHidden) tl.subtitles.forEach { c ->
+            val y = (st.yFraction * h).toInt(); val x = w / 2
+            val dur = c.endMs - c.startMs
+            val words = c.text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            val keys = if (st.keywords) KeyWords.pick(c.text) else emptySet()
+            var pos = "\\pos($x,$y)"
+            var anim = ""
+            when (st.anim) {
+                SubtitleAnim.FADE -> anim = "\\fad(250,200)"
+                SubtitleAnim.POP -> anim = "\\fad(80,120)\\fscx70\\fscy70\\t(0,180,\\fscx100\\fscy100)"
+                SubtitleAnim.RISE -> { pos = "\\move($x,${y + h / 25},$x,$y,0,300)"; anim = "\\fad(250,150)" }
+                SubtitleAnim.ZOOM -> anim = "\\fad(150,150)\\fscx115\\fscy115\\t(0,${dur.coerceAtLeast(200)},\\fscx100\\fscy100)"
+                SubtitleAnim.BOUNCE -> anim = "\\fad(60,100)\\fscx60\\fscy60\\t(0,140,\\fscx118\\fscy118)\\t(140,260,\\fscx100\\fscy100)"
+                else -> {}
+            }
+            val body = buildString {
+                var acc = 0
+                val total = words.sumOf { it.length + 1 }.coerceAtLeast(1)
+                words.forEachIndexed { i, wd ->
+                    if (i > 0) append(' ')
+                    val tags = StringBuilder()
+                    if (st.anim == SubtitleAnim.WORDS) { val at = (dur * 0.7 * acc / total).toLong(); tags.append("\\alpha&HFF&\\t($at,$at,\\alpha${alpha(0xFF000000)})") }
+                    if (i in keys) tags.append("\\c${col(st.keywordColor)}")
+                    if (tags.isNotEmpty()) append("{$tags}")
+                    append(esc(wd))
+                    if (i in keys) append("{\\c${col(st.textColor)}}")
+                    acc += wd.length + 1
+                }
+            }
+            sb.append("Dialogue: 1,${t(c.startMs)},${t(c.endMs)},Sub,,0,0,0,,{\\an5$pos$anim}$body\n")
+        }
+        tl.texts.forEach { o ->
+            val y = (o.yFraction * h).toInt()
+            val fade = when (o.anim) { TextAnim.FADE -> "\\fad(300,250)"; TextAnim.POP -> "\\fad(60,100)\\fscx70\\fscy70\\t(0,200,\\fscx100\\fscy100)"; TextAnim.SLIDE -> "\\move(${w / 2},${y + h / 25},${w / 2},$y,0,300)\\fad(250,150)"; else -> "" }
+            val pos = if (o.anim == TextAnim.SLIDE) "" else "\\pos(${w / 2},$y)"
+            sb.append("Dialogue: 2,${t(o.startMs)},${t(o.endMs)},Txt,,0,0,0,,{\\an5$pos$fade\\fs${o.sizePx * w / 1080}\\c${col(o.textColor)}\\3c${col(o.bgColor)}\\bord${o.sizePx * w / 1080 / 4}}${esc(o.text)}\n")
+        }
+        return sb.toString()
+    }
+}
+
+class ExportRequest(val tl: Timeline, val format: ExportFormat, val out: File, val resolve: (TimelineClip) -> File?, val hasAudio: (File) -> Boolean)
+
+object Exporter {
+    private fun f(x: Double) = String.format(Locale.US, "%.3f", x)
+
+    /** Arma la orden de FFmpeg. Devuelve (argumentos, nombre del .ass escrito en [workDir]). Lanza si falta algún video. */
+    fun command(ff: String, r: ExportRequest, workDir: File): List<String> {
+        val tl = r.tl; val w = r.format.w; val h = r.format.h
+        require(tl.clips.isNotEmpty()) { "No hay clips para exportar." }
+        File(workDir, "subs.ass").writeText(AssWriter.build(tl, w, h), Charsets.UTF_8)
+        val args = mutableListOf(ff, "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-nostats")
+        val fg = StringBuilder()
+        tl.clips.forEachIndexed { i, c ->
+            val file = r.resolve(c) ?: throw IllegalStateException("No encuentro el video «${c.name}». Usa «Ubicar video» en el panel de clips.")
+            args += listOf("-ss", f(c.startMs / 1000.0), "-t", f((c.endMs - c.startMs) / 1000.0), "-i", file.absolutePath)
+            val sp = c.speed.toDouble()
+            val dur = c.durationMs / 1000.0
+            val fit = c.fitAmount >= 0.5f
+            val scale = if (fit) "scale=$w:$h:force_original_aspect_ratio=decrease,pad=$w:$h:(ow-iw)/2:(oh-ih)/2:black" else "scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h"
+            val flip = if (c.flipH) ",hflip" else ""
+            val fx = StringBuilder()
+            if (c.fx.fadeInMs > 0) fx.append(",fade=t=in:st=0:d=${f(c.fx.fadeInMs / 1000.0)}")
+            if (c.fx.fadeOutMs > 0) fx.append(",fade=t=out:st=${f((dur - c.fx.fadeOutMs / 1000.0).coerceAtLeast(0.0))}:d=${f(c.fx.fadeOutMs / 1000.0)}")
+            fg.append("[$i:v]setpts=(PTS-STARTPTS)/${f(sp)},$scale,setsar=1,fps=30$flip$fx[v$i];")
+            val file2 = file
+            if (!c.muted && r.hasAudio(file2)) fg.append("[$i:a]atempo=${f(sp)},volume=${f(c.volume.toDouble())},aresample=48000,aformat=channel_layouts=stereo,atrim=0:${f(dur)},asetpts=PTS-STARTPTS[a$i];")
+            else fg.append("anullsrc=r=48000:cl=stereo,atrim=0:${f(dur)},asetpts=PTS-STARTPTS[a$i];")
+        }
+        val n = tl.clips.size
+        fg.append(tl.clips.indices.joinToString("") { "[v$it][a$it]" }).append("concat=n=$n:v=1:a=1[vc][ac];")
+        fg.append("[vc]ass=subs.ass[vout];")
+        // Música y voces extra
+        val extra = mutableListOf<String>()
+        tl.tracks.forEachIndexed { k, tr ->
+            val file = runCatching { if (tr.uri.startsWith("file:")) File(java.net.URI(tr.uri)) else File(tr.uri) }.getOrNull()?.takeIf { it.isFile } ?: return@forEachIndexed
+            args += listOf("-ss", f(tr.trimStartMs / 1000.0), "-t", f(tr.durationMs / 1000.0), "-i", file.absolutePath)
+            val idx = n + extra.size
+            val fi = if (tr.kind == TrackKind.MUSIC && tr.fadeInMs > 0) ",afade=t=in:st=0:d=${f(tr.fadeInMs / 1000.0)}" else ""
+            val fo = if (tr.kind == TrackKind.MUSIC && tr.fadeOutMs > 0) ",afade=t=out:st=${f((tr.durationMs - tr.fadeOutMs) / 1000.0)}:d=${f(tr.fadeOutMs / 1000.0)}" else ""
+            fg.append("[$idx:a]aresample=48000,aformat=channel_layouts=stereo,volume=${f(tr.volume.toDouble())}$fi$fo,adelay=${tr.startMs}|${tr.startMs}[t$k];")
+            extra += "[t$k]"
+        }
+        if (extra.isEmpty()) fg.append("[ac]anull[aout]")
+        else fg.append("[ac]${extra.joinToString("")}amix=inputs=${extra.size + 1}:duration=first:normalize=0:dropout_transition=0[aout]")
+        args += listOf("-filter_complex", fg.toString(), "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", r.out.absolutePath)
+        return args
+    }
+
+    /** Exporta y avisa del avance (0..1). Devuelve null si salió bien o el mensaje de error. Si [cancelled] devuelve true, detiene FFmpeg. */
+    fun run(ff: Ffmpeg, r: ExportRequest, onProgress: (Float) -> Unit, cancelled: () -> Boolean): String? {
+        val work = java.nio.file.Files.createTempDirectory("vais_export").toFile()
+        try {
+            val cmd = try { command(ff.ffmpegPath, r, work) } catch (e: IllegalStateException) { return e.message } catch (e: IllegalArgumentException) { return e.message }
+            val total = r.tl.totalMs.coerceAtLeast(1)
+            val p = ProcessBuilder(cmd).directory(work).redirectErrorStream(false).start()
+            val err = StringBuilder()
+            val t = Thread { p.errorStream.bufferedReader().forEachLine { if (err.length < 4000) err.appendLine(it) } }.apply { isDaemon = true; start() }
+            p.inputStream.bufferedReader().forEachLine { l ->
+                if (cancelled()) { p.destroyForcibly(); return@forEachLine }
+                if (l.startsWith("out_time_us=")) l.substringAfter('=').toLongOrNull()?.let { onProgress((it / 1000f / total).coerceIn(0f, 1f)) }
+            }
+            p.waitFor(30, TimeUnit.SECONDS); t.join(2000)
+            if (cancelled()) { r.out.delete(); return "Exportación cancelada." }
+            return if (p.exitValue() == 0 && r.out.length() > 0) null else (err.toString().trim().ifBlank { "FFmpeg terminó con error ${p.exitValue()}." })
+        } finally { work.deleteRecursively() }
+    }
+}

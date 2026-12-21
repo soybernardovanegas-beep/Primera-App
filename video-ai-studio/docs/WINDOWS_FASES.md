@@ -9,6 +9,9 @@ Proyecto: `video-ai-studio/desktop/` (Kotlin + Compose Desktop). Comparte sin co
 ## Fase 1 (hecha)
 Interfaz Fluent (barra superior, menú lateral contraíble, tarjetas, panel derecho, tema oscuro/claro, tooltips, atajos Ctrl+S/Z/Y/N/O/B, adaptable 900 px+). Inicio, Proyectos (buscar, duplicar, marcar, eliminar, importar JSON de Android), Editor (cuadro por cuadro vía FFmpeg, línea de tiempo, clips: orden/duplicar/dividir/velocidad/volumen/ubicar video, subtítulos: editar/tiempos/SRT/desfase/ocultar, estilo con animaciones, textos), IA (estado y uso del servicio), Ajustes. Autoguardado cada 60 s.
 
-## Fase 2 (pendiente)
-Reproducción con audio · exportar con FFmpeg (efectos, subtítulos animados, partes) · subtítulos con IA (extraer audio) · reels · asistente · música/voz · estabilización/color/FX · imágenes IA.
+## Fase 2a (hecha): exportar con FFmpeg
+Botón «Exportar» → MP4 vertical/horizontal/cuadrado con recorte, velocidad, volumen, silencio, fundidos, ajuste (barras), subtítulos animados (forma, colores, palabras clave, animaciones) y textos vía ASS, y pistas de música/voz con volumen, inicio y fundidos. Con avance y cancelar. Probado con videos reales de prueba en Linux (duración, resolución, imagen revisada); no en Windows. Fuentes: usa Segoe UI/Arial/Georgia de Windows. Faltan: color/FX, zoom y encuadre, imágenes IA, bajar música con voz, exportar en partes para videos muy largos.
+
+## Fase 2b (pendiente)
+Reproducción con audio · subtítulos con IA (extraer audio) · reels · asistente · música/voz · estabilización/color/FX · imágenes IA.
 Mientras tanto, exporta desde Android: los proyectos son compatibles.
