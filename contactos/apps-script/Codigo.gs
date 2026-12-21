@@ -9,7 +9,8 @@ var HOJAS = {
   Contactos: ['ID', 'Nombre', 'Teléfono', 'Correo', 'Empresa / Producto', 'Origen', 'Notas',
     'Estado', 'Próxima acción', 'Fecha próxima acción', '¿Llamado?', 'Veces llamado',
     'Última llamada', '¿WhatsApp?', 'Veces WhatsApp', 'Último WhatsApp',
-    'Intentos sin respuesta', 'Creado'],
+    'Intentos sin respuesta', 'Creado',
+    'Veces no contestó', 'Fechas no contestó', 'Veces contestó', 'Fechas contestó', 'No es el número'],
   Agenda: ['Fecha', 'Bloque', 'Hora', 'ID', 'Nombre', 'Teléfono', 'Tarea', 'Estado',
     'Resultado', 'Pendiente desde'],
   Historial: ['Fecha', 'Hora', 'ID', 'Nombre', 'Canal', 'Resultado', 'Nota',
@@ -81,6 +82,14 @@ function instalar() {
   var actual = leerConfig_();
   Object.keys(CONFIG_INICIAL).forEach(function (k) {
     if (actual[k] === undefined) config.appendRow([k, CONFIG_INICIAL[k]]);
+  });
+
+  // Completa las columnas de llamadas con lo que ya esté en el historial.
+  var llamadas = llamadasPorContacto_(leer_('Historial'));
+  contactos_().forEach(function (c) {
+    if (!llamadas[c.ID]) return;
+    anotarLlamadas_(c, llamadas[c.ID]);
+    escribir_('Contactos', c);
   });
 
   ScriptApp.getProjectTriggers().forEach(function (t) {
@@ -346,6 +355,30 @@ function filaAgenda_(c, hoy, bloque, horas, estado, resultado) {
   };
 }
 
+// ---------- Historial de llamadas por contacto ----------
+
+/** Por cada contacto: cuándo contestó, cuándo no y si el número no era. */
+function llamadasPorContacto_(historial) {
+  var porId = {};
+  historial.forEach(function (h) {
+    var texto = String(h.Resultado);
+    var cuando = (fecha_(h.Fecha) + ' ' + h.Hora).trim();
+    var r = porId[h.ID] = porId[h.ID] || { no: [], si: [], errado: '' };
+    if (texto === RESULTADOS.no_contesto.texto) r.no.push(cuando);
+    else if (texto.indexOf('Contestó') === 0) r.si.push(cuando);
+    else if (texto === RESULTADOS.errado.texto) r.errado = cuando;
+  });
+  return porId;
+}
+
+function anotarLlamadas_(c, r) {
+  c['Veces no contestó'] = String(r.no.length);
+  c['Fechas no contestó'] = r.no.join('\n');
+  c['Veces contestó'] = String(r.si.length);
+  c['Fechas contestó'] = r.si.join('\n');
+  c['No es el número'] = r.errado ? 'Sí (' + r.errado + ')' : '';
+}
+
 // ---------- Reglas de seguimiento ----------
 
 /** Decide estado, siguiente acción y fecha según lo que pasó. No toca la hoja. */
@@ -430,12 +463,13 @@ function registrar_(datos) {
   c['Próxima acción'] = paso.accion;
   c['Fecha próxima acción'] = paso.fecha;
   c['Intentos sin respuesta'] = String(paso.intentos);
-  escribir_('Contactos', c);
 
   agregarFilas_('Historial', [{
     Fecha: hoy, Hora: horaActual_(), ID: c.ID, Nombre: c.Nombre, Canal: canal,
     Resultado: def.texto, Nota: nota, 'Próxima acción': paso.accion, 'Fecha próxima': paso.fecha
   }]);
+  anotarLlamadas_(c, llamadasPorContacto_(leer_('Historial'))[c.ID]);
+  escribir_('Contactos', c);
 
   planificar_();
   return paso;
@@ -625,8 +659,12 @@ function apiSugerir(id) { exigirDueno_(); return OPERACIONES_.apiSugerir(id); }
 function datos_() {
   var hoy = hoy_();
   var config = config_();
+  var historial = leer_('Historial');
+  var porContacto = llamadasPorContacto_(historial);
   var contactos = contactos_().map(function (c) {
+    var r = porContacto[c.ID] || { no: [], si: [], errado: '' };
     return {
+      noContesto: r.no, contesto: r.si, errado: r.errado,
       id: c.ID, nombre: String(c.Nombre), telefono: String(c['Teléfono']).replace(/^'/, ''),
       correo: String(c.Correo), empresa: String(c['Empresa / Producto']), origen: String(c.Origen),
       notas: String(c.Notas), estado: String(c.Estado), accion: String(c['Próxima acción']),
@@ -653,7 +691,7 @@ function datos_() {
   }).sort(function (a, b) { return b.fecha.localeCompare(a.fecha); }).slice(0, 30);
 
   var dias = {};
-  leer_('Historial').forEach(function (h) {
+  historial.forEach(function (h) {
     if (h.Canal === 'Nota') return;
     var f = fecha_(h.Fecha);
     dias[f] = dias[f] || { fecha: f, llamadas: 0, whatsapps: 0 };

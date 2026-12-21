@@ -46,6 +46,7 @@ compilado en otro equipo hay que desinstalar el anterior (los datos siguen en la
 
 - **Hoy:** tus bloques. Llama o escribe y pulsa **Registrar** con lo que pasó.
   Puedes anotar *buzón de voz, ocupado, apagado, colgó* o tu propio texto, con o sin cambiar el siguiente paso.
+  Cada tarjeta muestra cuántas veces contestó y no contestó, con fechas, y si no era el número.
 - **Contactos:** buscar y filtrar.
 - **+ Nuevo:** crea el contacto en la hoja.
 - **Registro:** días gestionados y resumen (se genera solo cada noche).

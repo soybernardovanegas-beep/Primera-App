@@ -81,6 +81,20 @@ assert.strictEqual(de('Fabio').fecha, antes.fecha);
 assert.strictEqual(de('Fabio').llamadas, 0);
 assert.throws(() => ctx.apiAnotar({ id: id('Fabio'), nota: ' ' }), /anotación/);
 
+// Fechas en que contestó, no contestó o no era el número.
+assert.strictEqual(de('Ana').noContesto.length, 5);
+assert.match(de('Ana').noContesto[0], /^2026-12-21 \d\d:\d\d$/);
+assert.strictEqual(de('Carla').contesto.length, 1);
+d = ctx.apiRegistrar({ id: id('Fabio'), resultado: 'errado' });
+assert.match(de('Fabio').errado, /^2026-12-22/);
+const fila = () => hojas.Contactos.datos.find((f) => f[1] === 'Ana');
+assert.strictEqual(fila()[18], '5');
+// Reinstalar completa las columnas a partir del historial.
+fila()[18] = '';
+ctx.instalar();
+assert.strictEqual(fila()[18], '5');
+assert.strictEqual(hojas.Contactos.datos[0][22], 'No es el número');
+
 // Domingo: no se arman bloques.
 fecha('2026-12-27');
 d = ctx.apiDatos();

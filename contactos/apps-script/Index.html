@@ -126,7 +126,7 @@ var OPCIONES = {
   'Confirmar respuesta': [['respondio_interesado', 'Respondió: interesado'], ['respondio_despues', 'Respondió: más adelante'],
     ['no_respondio', 'No respondió → llamar'], ['respondio_no', 'No le interesa']]
 };
-var SIEMPRE = [['cliente', 'Ya es cliente'], ['errado', 'Número errado']];
+var SIEMPRE = [['cliente', 'Ya es cliente'], ['errado', 'No es el número']];
 
 function panelRegistro(c) {
   var nota = el('textarea', { rows: '2', placeholder: 'Nota (opcional)' });
@@ -191,6 +191,25 @@ function panelRegistro(c) {
     fecha, el('div', { class: 'botones' }, botones), salida]);
 }
 
+function momento(m) {
+  var p = m.split(' ');
+  var f = p[0].split('-');
+  return f[2] + '/' + f[1] + (p[1] ? ' ' + p[1] : '');
+}
+
+function llamadas(c) {
+  var errado = c.errado || c.estado === 'Número errado';
+  var total = c.noContesto.length + c.contesto.length;
+  return el('div', {}, [
+    errado ? el('span', { class: 'chip alerta' }, '🚫 No es el número' + (c.errado ? ' · ' + momento(c.errado) : '')) : null,
+    total ? el('details', {}, [
+      el('summary', { class: 'meta' }, '✅ Contestó ' + c.contesto.length + ' · ❌ No contestó ' + c.noContesto.length + ' (ver fechas)'),
+      el('div', { class: 'meta' }, '✅ ' + (c.contesto.map(momento).join(', ') || 'nunca')),
+      el('div', { class: 'meta' }, '❌ ' + (c.noContesto.map(momento).join(', ') || 'nunca'))
+    ]) : null
+  ]);
+}
+
 function tarjeta(c, tarea) {
   var hecho = tarea && tarea.estado === 'Hecho';
   var cerrado = !c.accion;
@@ -212,6 +231,7 @@ function tarjeta(c, tarea) {
       el('span', { class: 'chip' }, c.estado)
     ]),
     el('div', { class: 'meta' }, marcas),
+    llamadas(c),
     el('div', { class: 'meta' }, siguiente),
     tarea && tarea.desde && !hecho ? el('span', { class: 'chip alerta' }, 'Pendiente desde ' + fechaCorta(tarea.desde)) : null,
     c.notas ? el('div', { class: 'meta' }, c.notas.split('\n').slice(-2).join('\n')) : null,
