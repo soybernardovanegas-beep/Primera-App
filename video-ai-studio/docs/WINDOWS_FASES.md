@@ -22,6 +22,18 @@ Pestaña «Reels»: la IA propone tramos a partir del TEXTO de los subtítulos (
 ## Fase 2d (hecha): color, encuadre y movimiento
 Pestaña «Color»: brillo, contraste, saturación, temperatura, filtros (B/N, cálido, frío), zoom fijo con desplazamiento, posición de la persona para reels, ver todo el cuadro (barras), zoom lento, entradas/salidas suaves, girar y espejo; por clip o a todos. Se aplican en «Ver con audio» y al exportar (FFmpeg `eq`, `colorbalance`, `crop`, `zoompan`, `fade`). Probado que FFmpeg exporta un clip con todos esos efectos a la vez; la fidelidad visual contra Android no se comparó, y el cuadro de la ventana todavía no muestra el color.
 
-## Fase 2e (pendiente)
+## Fase 2e (hecha): audio, imágenes IA, asistente
+- Pestaña «Audio»: agregar música o voz (archivos tuyos; no se descarga nada), volumen, inicio, fundidos y «bajar la música cuando hay voz» (FFmpeg `sidechaincompress`).
+- Pestaña «Imágenes»: genera con IA (1:1, 16:9, 21:9), las coloca en la posición actual, tiempos/tamaño/altura editables; se ven en la ventana y en la exportación (sin esquinas redondeadas al exportar).
+- Pestaña «Asistente»: plan en lenguaje natural (velocidad, volumen, silenciar, duración, formato, estilo de subtítulos, textos, subtítulos, quitar silencios con `silencedetect`). Muestra el plan y pide aplicar; se deshace paso a paso.
+- Probado con FFmpeg real: exportación con imagen + música con ducking + todos los efectos, y detección de silencios. Las llamadas a IA (imagen, asistente) no se probaron con el servicio real.
+
+## Pendiente / decisiones
+- Reproducción dentro de la ventana: no hecha (se usa «Ver con audio» con tu reproductor).
+- Estabilización: no hecha (depende de vidstab, que no viene en todas las builds de FFmpeg).
+- Voz con IA (texto a voz): no hecha (el servicio no la ofrece hoy).
+- Exportar en partes: no hace falta en Windows (sin el límite de tiempos del muxer de Android); no se probó con videos de más de 15 min.
+- Quitar silencios no vuelve a calcular los subtítulos ya hechos.
+
 Reproducción dentro de la ventana · asistente · música/voz · estabilización/color/FX · imágenes IA.
 Mientras tanto, exporta desde Android: los proyectos son compatibles.

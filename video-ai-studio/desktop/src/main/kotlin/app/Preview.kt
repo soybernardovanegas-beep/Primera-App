@@ -12,6 +12,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -83,6 +84,10 @@ fun PreviewFrame(st: AppState, vertical: Boolean, modifier: Modifier = Modifier)
             else -> Msg("Cargando cuadro…")
         }
         val ms = st.playheadMs
+        st.tl.images.filter { ms in it.startMs..it.endMs }.forEach { im ->
+            val bmp by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, im.uri) { value = runCatching { java.io.File(java.net.URI(im.uri)).readBytes().let { org.jetbrains.skia.Image.makeFromEncoded(it).toComposeImageBitmap() } }.getOrNull() }
+            bmp?.let { b -> Image(b, null, Modifier.align(Alignment.TopCenter).offset(y = h * im.yFraction - (w * im.widthFraction / im.aspect) / 2).width(w * im.widthFraction).aspectRatio(im.aspect).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop) }
+        }
         val sub = st.tl.subtitles.takeIf { !st.tl.subtitlesHidden }?.firstOrNull { ms >= it.startMs && ms < it.endMs }
         st.tl.texts.filter { ms in it.startMs..it.endMs }.forEach { o ->
             val sizeSp = (o.sizePx * w.value / 1080f).coerceAtLeast(8f)

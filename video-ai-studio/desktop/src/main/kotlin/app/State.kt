@@ -6,6 +6,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import com.primeraapp.vaistudio.ai.TranscriptionClient
 import com.primeraapp.vaistudio.ai.Usage
+import com.primeraapp.vaistudio.ai.AssistantAction as A
 import com.primeraapp.vaistudio.core.*
 import com.primeraapp.vaistudio.projects.ProjectMeta
 import com.primeraapp.vaistudio.projects.ProjectStore
@@ -216,6 +217,113 @@ class AppState(private val scope: CoroutineScope) {
             r.onSuccess { cues -> edit("Subtítulos con IA") { TimelineOps.setSubtitles(it, cues) }; say("${cues.size} subtítulos generados. Revísalos y corrige lo que haga falta.", "ok") }
                 .onFailure { say(it.message ?: "No pude generar los subtítulos.", "error") }
         }
+    }
+
+    // ---------- audio (música / voz) ----------
+    fun addTrack(kind: TrackKind) {
+        val ff = ffmpeg ?: run { say("Hace falta FFmpeg (Ajustes).", "warn"); return }
+        val f = pickFile(if (kind == TrackKind.MUSIC) "Elegir música (tuya o de uso comercial)" else "Elegir grabación de voz", true, listOf("mp3", "m4a", "wav", "aac", "ogg", "flac", "mp4")) ?: return
+        val d = ff.probeAudioMs(f) ?: run { say("No pude leer ese audio.", "error"); return }
+        edit("Agregar ${if (kind == TrackKind.MUSIC) "música" else "voz"}") { TimelineOps.addTrack(it, AudioTrack(kind = kind, uri = f.toURI().toString(), name = f.name, durationMs = d, volume = if (kind == TrackKind.MUSIC) 0.25f else 1f, startMs = playheadMs.takeIf { kind == TrackKind.VOICE } ?: 0L)) }
+        say("Agregado: ${f.name}. Usa música que puedas usar comercialmente.", "ok")
+    }
+
+    // ---------- imágenes IA ----------
+    var imgBusy by mutableStateOf(false)
+    fun generateImage(prompt: String, aspect: String) {
+        if (!hasService) { say("Configura el servicio en Ajustes.", "warn"); return }
+        if (prompt.isBlank()) { say("Describe la imagen.", "warn"); return }
+        val cl = client(); val start = playheadMs
+        imgBusy = true
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching {
+                val bytes = cl.image(prompt.trim().take(400), aspect)
+                val dir = File(DesktopPaths.root, "imagenes").also { it.mkdirs() }
+                File(dir, "img_${System.currentTimeMillis()}.png").also { it.writeBytes(bytes) }
+            } }
+            imgBusy = false
+            r.onSuccess { f ->
+                val ratio = when (aspect) { "16:9" -> 16f / 9f; "21:9" -> 21f / 9f; else -> 1f }
+                edit("Imagen IA") { it.copy(images = it.images + ImageOverlay(uri = f.toURI().toString(), startMs = start, endMs = minOf(start + 4000, maxOf(it.totalMs, start + 1000)), widthFraction = 0.72f, yFraction = 0.74f, prompt = prompt.trim(), aspect = ratio)) }
+                say("Imagen agregada en la posición actual. Puedes moverla y cambiar sus tiempos.", "ok")
+            }.onFailure { say(it.message ?: "No pude generar la imagen.", "error") }
+        }
+    }
+
+    // ---------- asistente ----------
+    var plan by mutableStateOf<com.primeraapp.vaistudio.ai.AssistantPlan?>(null)
+    var assistBusy by mutableStateOf(false)
+    fun askAssistant(text: String) {
+        if (!hasService) { say("Configura el servicio en Ajustes.", "warn"); return }
+        if (text.isBlank() || tl.clips.isEmpty()) { say("Escribe qué quieres y agrega un video.", "warn"); return }
+        val cl = client(); val t = tl
+        assistBusy = true
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { cl.assistant(text.take(600), t.totalMs, t.clips.size, t.subtitles.isNotEmpty()) } }
+            assistBusy = false
+            r.onSuccess { plan = it }.onFailure { say(it.message ?: "No pude consultar al asistente.", "error") }
+        }
+    }
+    fun applyPlan() {
+        val p = plan ?: return; plan = null
+        scope.launch {
+            val done = mutableListOf<String>(); val failed = mutableListOf<String>()
+            for (a in p.actions) {
+                busy = a.describe().take(60) + "…"
+                try { done += withContext(Dispatchers.IO) { runAction(a) } } catch (e: Exception) { failed += "${a.describe()}: ${e.message ?: "falló"}" }
+            }
+            busy = null; playheadMs = playheadMs.coerceAtMost(tl.totalMs)
+            say(buildString { append("Hecho ${done.size} de ${p.actions.size}. Puedes deshacer paso a paso."); failed.forEach { append("\n✗ ").append(it) } }, if (failed.isEmpty()) "ok" else "warn")
+        }
+    }
+    private suspend fun runAction(a: com.primeraapp.vaistudio.ai.AssistantAction): String {
+        return when (a) {
+            is A.RemoveSilences -> removeSilences(a.sensitivity, a.minSilenceMs)
+            is A.TrimToDuration -> { edit("Asistente: duración") { TimelineOps.trimToDuration(it, a.seconds * 1000L) }; "Duración limitada a ${a.seconds} s" }
+            is A.SetSpeed -> { edit("Asistente: velocidad") { t -> t.clips.fold(t) { acc, c -> TimelineOps.setSpeed(acc, c.id, a.speed) } }; "Velocidad ${a.speed}x" }
+            is A.SetVolume -> { edit("Asistente: volumen") { t -> t.clips.fold(t) { acc, c -> TimelineOps.setVolume(acc, c.id, a.volume) } }; "Volumen ${(a.volume * 100).toInt()} %" }
+            A.MuteOriginal -> { edit("Asistente: silenciar") { t -> t.clips.fold(t) { acc, c -> TimelineOps.setMuted(acc, c.id, true) } }; "Audio original silenciado" }
+            is A.SetFormat -> { exportFormat = if (a.format == "horizontal_1080") ExportFormat.HORIZONTAL else ExportFormat.VERTICAL; a.describe() }
+            A.AddSubtitles -> { generateSubtitles(); "Subtítulos: se generan en segundo plano (revisa la pestaña Subtítulos)" }
+            is A.SubtitleStyleChange -> {
+                edit("Asistente: estilo de subtítulos") { t ->
+                    val st = t.subtitleStyle
+                    val (fg, bg) = when (a.style) { "rojo" -> 0xFFFFFFFFL to 0xFFE53935L; "negro" -> 0xFFFFFFFFL to 0xFF000000L; "blanco" -> 0xFF000000L to 0xFFFFFFFFL; "amarillo" -> 0xFF000000L to 0xFFFFD400L; else -> st.textColor to st.bgColor }
+                    val px = when (a.size) { "pequeño" -> 48; "medio" -> 60; "grande" -> 76; else -> st.sizePx }
+                    t.copy(subtitleStyle = st.copy(textColor = fg, bgColor = bg, sizePx = px))
+                }; a.describe()
+            }
+            is A.AddText -> {
+                val total = tl.totalMs; val start = (a.startSec * 1000).toLong()
+                if (start >= total) error("el video dura ${"%.1f".format(total / 1000.0)} s; el texto empieza después")
+                val y = when (a.position) { "top" -> 0.16f; "bottom" -> 0.62f; else -> 0.4f }
+                edit("Asistente: texto") { it.copy(texts = it.texts + TextOverlay(text = a.text, startMs = start, endMs = minOf((a.endSec * 1000).toLong(), total), yFraction = y)) }
+                "Texto \"${a.text}\""
+            }
+        }
+    }
+
+    /** Quita las pausas: FFmpeg detecta silencios en cada clip y el clip se parte en los tramos con voz. */
+    fun removeSilences(sensitivity: Float, minMs: Long): String {
+        val ff = ffmpeg ?: error("hace falta FFmpeg")
+        val noise = (-45 + 20 * sensitivity).toInt()
+        var removed = 0L
+        val out = mutableListOf<TimelineClip>()
+        tl.clips.forEach { c ->
+            val file = clipFile(c) ?: error("no encuentro «${c.name}»")
+            val sil = ff.silences(file, c.startMs, c.endMs, noise, minMs)
+            var cur = c.startMs
+            val keeps = mutableListOf<LongRange>()
+            sil.sortedBy { it.first }.forEach { s -> val a = maxOf(s.first, c.startMs); val b = minOf(s.last, c.endMs); if (a - cur >= 300) keeps += cur until a; cur = maxOf(cur, b) }
+            if (c.endMs - cur >= 300) keeps += cur until c.endMs
+            if (keeps.isEmpty() || sil.isEmpty()) { out += c; return@forEach }
+            keeps.forEach { k -> out += c.copy(id = UUID.randomUUID().toString(), startMs = k.first, endMs = k.last + 1) }
+            removed += ((c.endMs - c.startMs) - keeps.sumOf { it.last + 1 - it.first }) / 1
+        }
+        if (removed <= 0) return "Silencios: no encontré pausas que cortar"
+        edit("Quitar silencios") { it.copy(clips = out) }
+        selectedClipId = tl.clips.firstOrNull()?.id
+        return "Quité ${"%.1f".format(removed / 1000.0)} s de pausas (los subtítulos ya hechos pueden quedar desfasados: genéralos después)"
     }
 
     // ---------- reels ----------

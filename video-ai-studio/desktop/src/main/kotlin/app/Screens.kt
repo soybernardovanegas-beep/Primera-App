@@ -37,7 +37,7 @@ fun HomePage(st: AppState) {
             }
         }
         FCard(title = "Qué falta (fase 2)") {
-            Dim("Reproducción dentro de la ventana · música y voz · asistente de edición · estabilización, color y efectos.")
+            Dim("Reproducción dentro de la ventana · estabilización · voz con IA (texto a voz).")
             Dim("Ya puedes exportar a MP4 desde el botón «Exportar» (sin imágenes IA ni estabilización: esos salen desde Android). Los proyectos son compatibles en ambos sentidos.")
         }
     }
@@ -109,7 +109,7 @@ fun AiPage(st: AppState) {
             }
         }
         FCard(title = "Funciones de IA") {
-            Dim("Asistente de edición, imágenes y voz: disponibles en la app de Android; en Windows llegan en la fase 2 (necesitan extraer el audio con FFmpeg).")
+            Dim("En el editor: Subtítulos («Generar con IA»), Imágenes, Asistente y Reels. Todas usan este servicio y solo envían lo mínimo (audio para subtítulos, texto para lo demás).")
         }
     }
 }

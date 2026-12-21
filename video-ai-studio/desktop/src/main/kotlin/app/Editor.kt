@@ -22,7 +22,7 @@ import com.primeraapp.vaistudio.core.*
 fun EditorPage(st: AppState, wide: Boolean) {
     val f = LocalFl.current
     var tab by remember { mutableStateOf(0) }
-    val tabs = listOf("Clips", "Subtítulos", "Estilo", "Texto", "Color", "Reels", "Info")
+    val tabs = listOf("Clips", "Subtítulos", "Estilo", "Texto", "Color", "Audio", "Imágenes", "Asistente", "Reels", "Info")
     Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FCard(Modifier.weight(1f).fillMaxWidth()) {
@@ -39,7 +39,7 @@ fun EditorPage(st: AppState, wide: Boolean) {
         FCard(Modifier.width(if (wide) 380.dp else 320.dp).fillMaxHeight(), pad = 10.dp) {
             FlowRowCompat { tabs.forEachIndexed { i, t -> FChip(t, tab == i, { tab = i }) } }
             Box(Modifier.fillMaxSize()) {
-                when (tab) { 0 -> ClipsTab(st); 1 -> SubsTab(st); 2 -> StyleTab(st); 3 -> TextTab(st); 4 -> ColorTab(st); 5 -> ReelsTab(st); else -> InfoTab(st) }
+                when (tab) { 0 -> ClipsTab(st); 1 -> SubsTab(st); 2 -> StyleTab(st); 3 -> TextTab(st); 4 -> ColorTab(st); 5 -> AudioTab(st); 6 -> ImagesTab(st); 7 -> AssistTab(st); 8 -> ReelsTab(st); else -> InfoTab(st) }
             }
         }
     }
@@ -291,6 +291,81 @@ private fun ColorTab(st: AppState) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FButton("Girar 90°", { upd("Girar") { x -> x.copy(rotation = (x.rotation + 90) % 360) } }, compact = true)
             FChip("Espejo", c.flipH, { upd("Espejo") { it.copy(flipH = !it.flipH) } })
+        }
+    }
+}
+
+@Composable
+private fun AudioTab(st: AppState) {
+    val f = LocalFl.current
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FButton("Agregar música", { st.addTrack(TrackKind.MUSIC) }, icon = Icons.Rounded.MusicNote, accent = true)
+            FButton("Agregar voz", { st.addTrack(TrackKind.VOICE) }, icon = Icons.Rounded.Mic)
+        }
+        Dim("La app no descarga música: usa tus archivos y asegúrate de que puedas usarlos comercialmente.")
+        FChip("Bajar la música cuando hay voz", st.tl.duckMusic, { st.edit("Bajar música") { TimelineOps.setDuckMusic(it, !it.duckMusic) } })
+        if (st.tl.tracks.isEmpty()) Dim("Sin pistas de audio.")
+        st.tl.tracks.forEach { t ->
+            fun upd(label: String, g: (AudioTrack) -> AudioTrack) = st.edit(label) { x -> x.copy(tracks = x.tracks.map { if (it.id == t.id) g(it) else it }) }
+            Column(Modifier.fillMaxWidth().background(f.field, R8).border(1.dp, f.stroke, R8).padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${if (t.kind == TrackKind.MUSIC) "♪" else "🎤"} ${t.name}", style = Ty.bodyStrong, color = f.text, maxLines = 1, modifier = Modifier.weight(1f))
+                    FIconButton(Icons.Rounded.Delete, "Quitar pista", { st.edit("Quitar pista") { TimelineOps.removeTrack(it, t.id) } }, size = 28.dp)
+                }
+                Dim("Dura ${fmt(t.durationMs)} · empieza en ${fmt(t.startMs)}")
+                Dim("Volumen: ${(t.volume * 100).toInt()} %"); Slider(t.volume, { v -> upd("Volumen de pista") { it.copy(volume = v) } }, valueRange = 0f..2f)
+                Dim("Empieza en (s)"); Slider(t.startMs / 1000f, { v -> upd("Inicio de pista") { it.copy(startMs = (v * 1000).toLong()) } }, valueRange = 0f..maxOf(st.tl.totalMs / 1000f, 1f))
+                if (t.kind == TrackKind.MUSIC) FChip("Bajar con voz", t.duck, { upd("Bajar con voz") { it.copy(duck = !it.duck) } })
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImagesTab(st: AppState) {
+    val f = LocalFl.current
+    var prompt by remember { mutableStateOf("") }
+    var aspect by remember { mutableStateOf("16:9") }
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Dim("Describe una imagen de apoyo; la IA la genera y se coloca en la posición actual (4 s). Solo viaja el texto que escribes.")
+        FField(prompt, { prompt = it }, Modifier.fillMaxWidth(), "Ej.: taladro cortando una teja de zinc, foto realista", singleLine = false)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { listOf("1:1", "16:9", "21:9").forEach { FChip(it, aspect == it, { aspect = it }) } }
+        FButton(if (st.imgBusy) "Generando…" else "Generar imagen con IA", { st.generateImage(prompt, aspect) }, icon = Icons.Rounded.AutoAwesome, accent = true, enabled = !st.imgBusy)
+        st.tl.images.forEach { im ->
+            fun upd(label: String, g: (ImageOverlay) -> ImageOverlay) = st.edit(label) { x -> x.copy(images = x.images.map { if (it.id == im.id) g(it) else it }) }
+            Column(Modifier.fillMaxWidth().background(f.field, R8).border(1.dp, f.stroke, R8).padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(im.prompt.ifBlank { "Imagen" }, style = Ty.bodyStrong, color = f.text, maxLines = 1, modifier = Modifier.weight(1f))
+                    FIconButton(Icons.Rounded.Delete, "Quitar imagen", { st.edit("Quitar imagen") { x -> x.copy(images = x.images.filterNot { it.id == im.id }) } }, size = 28.dp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.width(78.dp)) { CommitField(fmt(im.startMs), { v -> parseTime(v)?.let { s -> upd("Inicio de imagen") { it.copy(startMs = s, endMs = maxOf(it.endMs, s + 500)) } } }) }
+                    Box(Modifier.width(78.dp)) { CommitField(fmt(im.endMs), { v -> parseTime(v)?.let { e -> upd("Fin de imagen") { it.copy(endMs = maxOf(e, it.startMs + 500)) } } }) }
+                }
+                Dim("Altura en pantalla"); Slider(im.yFraction, { v -> upd("Mover imagen") { it.copy(yFraction = v) } }, valueRange = 0.1f..0.9f)
+                Dim("Tamaño"); Slider(im.widthFraction, { v -> upd("Tamaño de imagen") { it.copy(widthFraction = v) } }, valueRange = 0.2f..1f)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AssistTab(st: AppState) {
+    val f = LocalFl.current
+    var text by remember { mutableStateOf("") }
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Dim("Escribe qué quieres en tus palabras (ej.: «quita los silencios, déjalo en 30 s y subtítulos amarillos»). Solo viaja el texto y la duración, no el video.")
+        FField(text, { text = it }, Modifier.fillMaxWidth(), "Qué quieres hacer…", singleLine = false)
+        FButton(if (st.assistBusy) "Pensando…" else "Proponer plan", { st.askAssistant(text) }, icon = Icons.Rounded.AutoAwesome, accent = true, enabled = !st.assistBusy)
+        st.plan?.let { p ->
+            FCard(title = "Plan propuesto") {
+                if (p.actions.isEmpty()) Dim("No hay acciones que pueda hacer con eso.")
+                p.actions.forEach { Text("• ${it.describe()}", style = Ty.body, color = f.text) }
+                p.unsupported.forEach { Text("✗ $it", style = Ty.caption, color = f.warn) }
+                if (p.sendsAudio) Dim("Incluye generar subtítulos: el audio se envía a tu servicio.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { FButton("Aplicar", { st.applyPlan() }, accent = true, enabled = p.actions.isNotEmpty()); FButton("Descartar", { st.plan = null }) }
+            }
         }
     }
 }

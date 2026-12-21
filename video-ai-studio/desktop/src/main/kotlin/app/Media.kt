@@ -19,6 +19,22 @@ class Ffmpeg private constructor(private val ffmpeg: String, private val ffprobe
         Info(dur, m["width"]?.toIntOrNull() ?: 0, m["height"]?.toIntOrNull() ?: 0, rot)
     }.getOrNull()
 
+    /** Duración de un archivo de audio (o null si no se puede leer). */
+    fun probeAudioMs(file: File): Long? = runCatching { (run(listOf(ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file.absolutePath), 15).trim().toDouble() * 1000).toLong() }.getOrNull()
+
+    /** Silencios (inicio, fin en ms de ORIGEN) del tramo [fromMs, toMs] de un archivo. */
+    fun silences(file: File, fromMs: Long, toMs: Long, noiseDb: Int, minMs: Long): List<LongRange> = runCatching {
+        val out = run(listOf(ffmpeg, "-hide_banner", "-nostats", "-ss", "%.3f".format(java.util.Locale.US, fromMs / 1000.0), "-t", "%.3f".format(java.util.Locale.US, (toMs - fromMs) / 1000.0), "-i", file.absolutePath,
+            "-vn", "-af", "silencedetect=n=${noiseDb}dB:d=${"%.3f".format(java.util.Locale.US, minMs / 1000.0)}", "-f", "null", "-"), 600)
+        val res = mutableListOf<LongRange>(); var start: Long? = null
+        out.lines().forEach { l ->
+            Regex("silence_start: (-?[\\d.]+)").find(l)?.let { start = fromMs + (it.groupValues[1].toDouble() * 1000).toLong().coerceAtLeast(0) }
+            Regex("silence_end: (-?[\\d.]+)").find(l)?.let { e -> start?.let { s0 -> res += s0 until (fromMs + (e.groupValues[1].toDouble() * 1000).toLong()); start = null } }
+        }
+        start?.let { res += it until toMs }
+        res
+    }.getOrDefault(emptyList())
+
     /** Un cuadro del video en [ms] (origen), de a lo sumo [maxW] px de ancho. */
     fun frame(file: File, ms: Long, maxW: Int = 960): ImageBitmap? = runCatching {
         val p = ProcessBuilder(ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", "%.3f".format(ms / 1000.0), "-i", file.absolutePath, "-frames:v", "1",

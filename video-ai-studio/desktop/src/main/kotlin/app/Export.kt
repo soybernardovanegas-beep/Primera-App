@@ -78,6 +78,8 @@ class ExportRequest(val tl: Timeline, val format: ExportFormat, val out: File, v
 object Exporter {
     private fun f(x: Double) = String.format(Locale.US, "%.3f", x)
 
+    private fun imgInputs(tl: Timeline, r: ExportRequest): Int = tl.images.count { im -> runCatching { if (im.uri.startsWith("file:")) File(java.net.URI(im.uri)) else File(im.uri) }.getOrNull()?.isFile == true }
+
     /** Filtros de color (brillo, contraste, saturación, temperatura y filtro) o null si es neutro. */
     fun colorFilters(c: ColorAdjust): String? {
         if (c.isNeutral) return null
@@ -121,21 +123,39 @@ object Exporter {
         }
         val n = tl.clips.size
         fg.append(tl.clips.indices.joinToString("") { "[v$it][a$it]" }).append("concat=n=$n:v=1:a=1[vc][ac];")
-        fg.append("[vc]ass=subs.ass[vout];")
+        var vlast = "vc"
+        var ii = 0
+        tl.images.forEach { im ->
+            val file = runCatching { if (im.uri.startsWith("file:")) File(java.net.URI(im.uri)) else File(im.uri) }.getOrNull()?.takeIf { it.isFile } ?: return@forEach
+            args += listOf("-loop", "1", "-framerate", "30", "-t", f((tl.totalMs / 1000.0) + 1), "-i", file.absolutePath)
+            val idx = n + ii
+            val iw = (w * im.widthFraction).toInt() / 2 * 2
+            val ih = (iw / im.aspect).toInt() / 2 * 2
+            fg.append("[$idx:v]scale=$iw:$ih:force_original_aspect_ratio=increase,crop=$iw:$ih,format=yuva420p[im$ii];")
+            fg.append("[$vlast][im$ii]overlay=x=${(w * im.xFraction).toInt() - iw / 2}:y=${(h * im.yFraction).toInt() - ih / 2}:enable='between(t,${f(im.startMs / 1000.0)},${f(im.endMs / 1000.0)})'[vi$ii];")
+            vlast = "vi$ii"; ii++
+        }
+        fg.append("[$vlast]ass=subs.ass[vout];")
         // Música y voces extra
         val extra = mutableListOf<String>()
+        var duckUsed = false
+        val ducked = tl.tracks.any { it.kind == TrackKind.MUSIC && it.duck } && tl.duckMusic
+        if (ducked) fg.append("[ac]asplit=2[acm][acs];") else fg.append("[ac]anull[acm];")
         tl.tracks.forEachIndexed { k, tr ->
             val file = runCatching { if (tr.uri.startsWith("file:")) File(java.net.URI(tr.uri)) else File(tr.uri) }.getOrNull()?.takeIf { it.isFile } ?: return@forEachIndexed
             args += listOf("-ss", f(tr.trimStartMs / 1000.0), "-t", f(tr.durationMs / 1000.0), "-i", file.absolutePath)
-            val idx = n + extra.size
+            val idx = n + imgInputs(tl, r) + extra.size
             val fi = if (tr.kind == TrackKind.MUSIC && tr.fadeInMs > 0) ",afade=t=in:st=0:d=${f(tr.fadeInMs / 1000.0)}" else ""
             val fo = if (tr.kind == TrackKind.MUSIC && tr.fadeOutMs > 0) ",afade=t=out:st=${f((tr.durationMs - tr.fadeOutMs) / 1000.0)}:d=${f(tr.fadeOutMs / 1000.0)}" else ""
-            fg.append("[$idx:a]aresample=48000,aformat=channel_layouts=stereo,volume=${f(tr.volume.toDouble())}$fi$fo,adelay=${tr.startMs}|${tr.startMs}[t$k];")
+            val duck = ducked && tr.kind == TrackKind.MUSIC && tr.duck
+            if (duck) duckUsed = true
+            fg.append("[$idx:a]aresample=48000,aformat=channel_layouts=stereo,volume=${f(tr.volume.toDouble())}$fi$fo,adelay=${tr.startMs}|${tr.startMs}${if (duck) "[m$k];[m$k][acs]sidechaincompress=threshold=0.04:ratio=8:attack=30:release=500:makeup=1[t$k];" else "[t$k];"}")
             extra += "[t$k]"
         }
-        if (extra.isEmpty()) fg.append("[ac]anull[aout]")
-        else fg.append("[ac]${extra.joinToString("")}amix=inputs=${extra.size + 1}:duration=first:normalize=0:dropout_transition=0[aout]")
-        args += listOf("-filter_complex", fg.toString(), "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264", "-preset", if (r.draft) "ultrafast" else "veryfast", "-crf", if (r.draft) "30" else "20", "-pix_fmt", "yuv420p",
+        if (ducked && !duckUsed) fg.append("[acs]anullsink;")
+        if (extra.isEmpty()) fg.append("[acm]anull[aout]")
+        else fg.append("[acm]${extra.joinToString("")}amix=inputs=${extra.size + 1}:duration=first:normalize=0:dropout_transition=0[aout]")
+        args += listOf("-filter_complex", fg.toString(), "-map", "[vout]", "-map", "[aout]", "-t", f(tl.totalMs / 1000.0), "-c:v", "libx264", "-preset", if (r.draft) "ultrafast" else "veryfast", "-crf", if (r.draft) "30" else "20", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", r.out.absolutePath)
         return args
     }
