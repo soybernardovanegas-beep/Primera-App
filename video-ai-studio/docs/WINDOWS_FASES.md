@@ -71,3 +71,18 @@ Probado con FFmpeg real: ondas, estadísticas, recorte de silencios, exportació
 
 **Qué se probó:** compilación, pruebas automáticas (exportación real con FFmpeg de capa, quitar fondo y logo, JSON, resumen, denoise) y capturas. **Qué NO:** Windows real, micrófono, audio, arrastre con mouse, atajos con teclado físico.
 **Compatibilidad:** Android ignora capas y quitar fondo, y las pierde si vuelve a guardar un proyecto de escritorio.
+
+## Fase 5 (10 mejoras más)
+
+1. **Vista previa liviana:** por cada video se crea en segundo plano una copia de 360 p sin audio (carpeta `proxy`); la ventana saca los cuadros de ahí. La exportación usa siempre el original. Se puede apagar en Ajustes.
+2. **Efectos visibles en el cuadro:** color, espejo, zoom, quitar fondo y fundidos (oscurece el cuadro). Opción «Ver efectos en el cuadro». No muestra giro/ajuste de barras ni las capas de video (siguen como recuadro).
+3. **Selección múltiple** en Clips: velocidad, silenciar, mover al inicio/final y eliminar en grupo.
+4. **Marcadores** (tecla M): saltar a ellos, cortar el video en cada uno; se ven en la línea de tiempo.
+5. **Armar anuncio** (pestaña Anuncio): gancho, precios, combos, cierre. El ahorro se calcula; si un combo no es más barato no se afirma ahorro; lo vacío no se muestra.
+6. **Variantes A/B:** un gancho por línea (y orden de escenas rotado, el primer clip se queda); salen a la cola como `AD1-angulo-gancho.mp4`.
+7. **Revisión a fondo** en el diálogo de exportar: archivos perdidos, clips muy cortos, subtítulos rápidos/largos/superpuestos, textos largos o fuera de zona segura, sin sonido, volumen muy bajo o que satura.
+8. **Hoja de contacto** (página Exportaciones): un cuadro de cada video terminado, en un PNG.
+9. **Copiar y pegar estilo** (Color): color, encuadre, zoom y efectos a los clips elegidos o a todos.
+10. **Rampa de velocidad** (Clips): lento→rápido o rápido→lento dividiendo el clip en 6 tramos (cambios por escalones, no continuos).
+
+**Probado:** pruebas automáticas (lógica, JSON, copia liviana, cuadro con quitar fondo, volumen y hoja con FFmpeg real). **No probado:** Windows real, mouse/teclado físico, rendimiento con videos largos. **Android:** ignora los marcadores y los pierde si guarda un proyecto de escritorio.

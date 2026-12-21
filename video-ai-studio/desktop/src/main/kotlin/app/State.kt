@@ -502,6 +502,90 @@ class AppState(private val scope: CoroutineScope) {
         edit("Plantilla de anuncio") { AdTemplate.apply(it, hook, offer, cta) }; say("Textos colocados en las zonas seguras.", "ok")
     }
 
+    // ---------- Fase 5 ----------
+    // selección múltiple
+    var multi by mutableStateOf(false)
+    var selectedIds by mutableStateOf(setOf<String>())
+    fun toggleSel(id: String) { selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id }
+    fun groupIds(): Set<String> = if (multi && selectedIds.isNotEmpty()) selectedIds else setOfNotNull(selectedClipId)
+    fun groupDelete() { val ids = groupIds(); if (ids.isEmpty()) return; confirm = Confirm("Eliminar clips", "¿Quitar ${ids.size} clip(s) de la línea de tiempo? Puedes deshacerlo con Ctrl+Z.", "Eliminar") { edit("Eliminar clips") { GroupOps.delete(it, ids) }; selectedIds = emptySet() } }
+    fun groupSpeed(v: Float) = edit("Velocidad de grupo") { GroupOps.speed(it, groupIds(), v) }
+    fun groupVolume(v: Float) = edit("Volumen de grupo") { GroupOps.volume(it, groupIds(), v) }
+    fun groupMute(m: Boolean) = edit("Silenciar grupo") { GroupOps.muted(it, groupIds(), m) }
+    fun groupMove(toStart: Boolean) = edit("Mover grupo") { GroupOps.moveToEdge(it, groupIds(), toStart) }
+
+    // marcadores
+    fun addMarker(name: String = "") { if (tl.clips.isEmpty()) return; edit("Marcador") { MarkerOps.add(it, playheadMs, name) } }
+    fun removeMarker(id: String) = edit("Quitar marcador") { MarkerOps.remove(it, id) }
+    fun splitAtMarkers() { if (tl.markers.isEmpty()) return; edit("Cortar en marcadores") { MarkerOps.splitAtMarkers(it) }; say("Cortado en ${tl.markers.size} marcador(es).", "ok") }
+
+    // copiar / pegar estilo, rampa de velocidad
+    var styleClip by mutableStateOf<ClipStyle?>(null)
+    fun copyStyle(c: TimelineClip) { styleClip = StyleOps.copy(c); say("Estilo copiado de «${c.name}».", "ok") }
+    fun pasteStyle(all: Boolean) { val s = styleClip ?: return; val ids = if (all) tl.clips.map { it.id }.toSet() else groupIds(); edit("Pegar estilo") { StyleOps.paste(it, s, ids) }; say("Estilo pegado en ${ids.size} clip(s).", "ok") }
+    fun rampSpeed(c: TimelineClip, from: Float, to: Float) {
+        val before = tl.clips.size; edit("Rampa de velocidad") { RampOps.ramp(it, c.id, from, to) }
+        if (tl.clips.size == before) say("El clip es muy corto para una rampa.", "warn") else { selectedClipId = tl.clips.firstOrNull { x -> x.uri == c.uri }?.id; say("Rampa aplicada: el clip quedó en ${tl.clips.size - before + 1} tramos.", "ok") }
+    }
+
+    // anuncio completo
+    var adWarnings by mutableStateOf(listOf<String>())
+    fun buildAd(spec: AdSpec) { val r = AdBuilder.build(tl, spec); adWarnings = r.warnings; if (r.timeline !== tl) { edit("Armar anuncio") { r.timeline }; say("Anuncio armado con tus datos. Revisa los textos en la pestaña Texto.", "ok") } else say(r.warnings.firstOrNull() ?: "Nada que armar.", "warn") }
+
+    // variantes A/B
+    fun exportVariants(angle: String, hooks: List<String>, reorder: Boolean) {
+        if (ffmpeg == null) { say("Hace falta FFmpeg (Ajustes).", "warn"); return }
+        val vs = Variants.make(tl, angle, hooks, reorder)
+        if (vs.isEmpty()) { say("Escribe al menos un gancho (uno por línea).", "warn"); return }
+        val dir = pickFolder("Carpeta donde guardar las variantes") ?: return
+        vs.forEach { enqueue(it.name, it.timeline, exportFormat, File(dir, it.name + ".mp4")) }
+        say("${vs.size} variantes en la cola de exportación (página «Exportaciones»).", "ok")
+    }
+
+    // revisión a fondo
+    var reviewing by mutableStateOf(false)
+    var review by mutableStateOf<List<Review.Finding>?>(null)
+    fun runReview() {
+        val ff = ffmpeg; val t = tl
+        reviewing = true; review = null
+        scope.launch {
+            val mean = mutableMapOf<String, Double>(); val peak = mutableMapOf<String, Double>()
+            withContext(Dispatchers.IO) { if (ff != null) t.clips.forEach { c -> if (!c.muted) clipFile(c)?.let { f -> ff.loudness(f, c.startMs, c.endMs)?.let { (m, p) -> mean[c.id] = m; peak[c.id] = p } } } }
+            review = Review.check(t, { clipFile(it) == null }, mean, peak); reviewing = false
+        }
+    }
+
+    // vista previa: copias livianas y efectos
+    var fxPreview by mutableStateOf(true)
+    val proxies = mutableStateMapOf<String, File>()
+    private val proxyTried = mutableSetOf<String>()
+    private val proxyQueue = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "proxy").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
+    fun proxyFile(src: File) = File(DesktopPaths.root, "proxy/" + java.security.MessageDigest.getInstance("SHA-1").digest("${src.absolutePath}|${src.length()}|${src.lastModified()}".toByteArray()).joinToString("") { "%02x".format(it) }.take(20) + ".mp4")
+    /** Archivo que se usa para el cuadro de la ventana: la copia liviana si existe; si no, el original (y se crea la copia en segundo plano). */
+    fun previewSource(src: File): File {
+        if (!settings.proxyOn) return src
+        proxies[src.absolutePath]?.let { return it }
+        val p = proxyFile(src)
+        if (p.isFile) { proxies[src.absolutePath] = p; return p }
+        val ff = ffmpeg ?: return src
+        if (proxyTried.add(src.absolutePath)) proxyQueue.execute { if (ff.proxy(src, p)) scope.launch { proxies[src.absolutePath] = p } }
+        return src
+    }
+
+    // hoja de contacto de lo exportado
+    fun contactSheet() {
+        val ff = ffmpeg ?: return
+        val done = queue.filter { it.status == "Listo" && it.req.out.isFile }
+        if (done.isEmpty()) { say("No hay exportaciones terminadas.", "warn"); return }
+        val out = File(done.first().req.out.parentFile, "hoja-de-contacto.png")
+        scope.launch {
+            busy = "Armando la hoja de contacto…"
+            val ok = withContext(Dispatchers.IO) { ff.contactSheet(done.map { it.req.out }, out) }
+            busy = null
+            if (ok) { say("Hoja de contacto guardada: ${out.name}", "ok"); runCatching { java.awt.Desktop.getDesktop().open(out) } } else say("No pude armar la hoja de contacto.", "error")
+        }
+    }
+
     // ---------- miniaturas y ondas ----------
     val thumbs = mutableStateMapOf<String, androidx.compose.ui.graphics.ImageBitmap?>()
     val waves = mutableStateMapOf<String, FloatArray>()

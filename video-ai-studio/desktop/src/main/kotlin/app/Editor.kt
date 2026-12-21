@@ -35,6 +35,7 @@ fun EditorPage(st: AppState, wide: Boolean) {
                         PreviewFrame(st, vertical, if (maxWidth / maxHeight > (if (vertical) 9f / 16f else 16f / 9f)) Modifier.fillMaxHeight() else Modifier.fillMaxWidth())
                     }
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { FChip("Ver efectos en el cuadro", st.fxPreview, { st.fxPreview = !st.fxPreview }); Dim(if (st.fxPreview) "Color, espejo, zoom, quitar fondo y fundidos" else "Cuadro original") }
                 Transport(st)
             }
             TimelineStrip(st)
@@ -151,6 +152,7 @@ private fun TimelineStrip(st: AppState) {
                 }
                 Dim("Clips · onda de audio · subtítulos (${st.tl.subtitles.size})")
             }
+            st.tl.markers.forEach { m -> Box(Modifier.offset(x = xOf(m.ms)).width(2.dp).fillMaxHeight().background(f.warn)) }
             Box(Modifier.offset(x = xOf(st.playheadMs)).width(2.dp).fillMaxHeight().background(f.danger))
         }
     }
@@ -164,6 +166,29 @@ private fun ClipsTab(st: AppState) {
             FButton("Agregar videos", { st.addVideos() }, icon = Icons.Rounded.Add, accent = true)
             FButton("Dividir aquí", { st.splitAtPlayhead() }, icon = Icons.Rounded.ContentCut, enabled = st.tl.clips.isNotEmpty(), tooltip = "Corta el clip en la posición actual")
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            FChip("Selección múltiple", st.multi, { st.multi = !st.multi; st.selectedIds = emptySet() })
+            FButton("Marcador aquí (M)", { st.addMarker() }, compact = true, enabled = st.tl.clips.isNotEmpty())
+        }
+        if (st.tl.markers.isNotEmpty()) {
+            FlowRowCompat { st.tl.markers.forEach { m -> FChip("${m.name} · ${fmt(m.ms)}", false, { st.seek(m.ms) }) } }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FButton("Cortar en los marcadores", { st.splitAtMarkers() }, compact = true)
+                FButton("Borrar marcadores", { st.tl.markers.toList().forEach { st.removeMarker(it.id) } }, compact = true)
+            }
+        }
+        if (st.multi) {
+            Dim("${st.selectedIds.size} clip(s) elegidos. Marca las casillas de la lista.")
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FButton("Todos", { st.selectedIds = st.tl.clips.map { it.id }.toSet() }, compact = true)
+                FButton("x0.75", { st.groupSpeed(0.75f) }, compact = true, enabled = st.selectedIds.isNotEmpty()); FButton("x1", { st.groupSpeed(1f) }, compact = true, enabled = st.selectedIds.isNotEmpty()); FButton("x1.25", { st.groupSpeed(1.25f) }, compact = true, enabled = st.selectedIds.isNotEmpty()); FButton("x1.5", { st.groupSpeed(1.5f) }, compact = true, enabled = st.selectedIds.isNotEmpty())
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FButton("Silenciar", { st.groupMute(true) }, compact = true, enabled = st.selectedIds.isNotEmpty()); FButton("Con sonido", { st.groupMute(false) }, compact = true, enabled = st.selectedIds.isNotEmpty())
+                FButton("Al inicio", { st.groupMove(true) }, compact = true, enabled = st.selectedIds.isNotEmpty()); FButton("Al final", { st.groupMove(false) }, compact = true, enabled = st.selectedIds.isNotEmpty())
+                FButton("Eliminar", { st.groupDelete() }, compact = true, enabled = st.selectedIds.isNotEmpty())
+            }
+        }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(st.tl.clips, key = { it.id }) { c ->
                 val sel = c.id == st.selectedClipId
@@ -171,6 +196,7 @@ private fun ClipsTab(st: AppState) {
                 Column(Modifier.fillMaxWidth().background(if (sel) f.accent.copy(alpha = 0.18f) else f.field, R8).border(1.dp, if (sel) f.accent else f.stroke, R8)
                     .clickable { st.selectedClipId = c.id; st.seek(st.tl.startOf(st.tl.clips.indexOf(c))) }.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (st.multi) FChip(if (c.id in st.selectedIds) "☑" else "☐", c.id in st.selectedIds, { st.toggleSel(c.id) })
                         Column(Modifier.weight(1f)) {
                             Text("${st.tl.clips.indexOf(c) + 1}. ${c.name}", style = Ty.bodyStrong, color = f.text, maxLines = 1)
                             Dim("${fmt(c.durationMs)} · x${"%.2f".format(c.speed)}${if (c.muted) " · sin audio" else ""}")
@@ -189,6 +215,11 @@ private fun ClipsTab(st: AppState) {
                         Row(verticalAlignment = Alignment.CenterVertically) { Dim("Velocidad", Modifier.width(70.dp)); Slider(c.speed, { v -> st.edit("Velocidad") { TimelineOps.setSpeed(it, c.id, (Math.round(v * 20) / 20f)) } }, Modifier.weight(1f), valueRange = 0.5f..2f) }
                         Row(verticalAlignment = Alignment.CenterVertically) { Dim("Volumen", Modifier.width(70.dp)); Slider(c.volume, { v -> st.edit("Volumen") { TimelineOps.setVolume(it, c.id, v) } }, Modifier.weight(1f), valueRange = 0f..2f)
                             FChip(if (c.muted) "Silenciado" else "Sonido", c.muted, { st.edit("Silenciar") { TimelineOps.setMuted(it, c.id, !c.muted) } }) }
+                        Dim("Rampa de velocidad (divide el clip en tramos)")
+                        FlowRowCompat {
+                            FButton("Lento → rápido", { st.rampSpeed(c, 0.5f, 2f) }, compact = true)
+                            FButton("Rápido → lento", { st.rampSpeed(c, 2f, 0.5f) }, compact = true)
+                        }
                         if (st.tl.clips.last() != c) {
                             Dim("Transición hacia el siguiente clip")
                             FlowRowCompat {
@@ -364,6 +395,11 @@ private fun ColorTab(st: AppState) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(c.name, style = Ty.bodyStrong, color = LocalFl.current.text, maxLines = 1)
         FChip(if (all) "Aplicar a todos los clips" else "Solo este clip", all, { all = !all })
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            FButton("Copiar estilo", { st.copyStyle(c) }, compact = true, tooltip = "Copia color, encuadre, zoom y efectos de este clip")
+            FButton("Pegar en elegidos", { st.pasteStyle(false) }, compact = true, enabled = st.styleClip != null, tooltip = "Pega en los clips elegidos (activa «Selección múltiple» en Clips) o en el clip actual")
+            FButton("Pegar en todos", { st.pasteStyle(true) }, compact = true, enabled = st.styleClip != null)
+        }
         FButton("Mejorar iluminación automáticamente", { st.autoEnhance(all) }, icon = Icons.Rounded.AutoFixHigh, accent = true, tooltip = "Mide el brillo y el contraste del video y los corrige")
         Dim("Se ve en «Ver con audio» y al exportar; el cuadro de esta ventana aún no lo refleja.")
         slider("Brillo", c.color.brightness, -0.4f..0.4f) { col("Brillo", c.color.copy(brightness = it)) }
@@ -511,15 +547,30 @@ private fun CueWave(st: AppState, c: SubtitleCue) {
 
 @Composable
 private fun AdTab(st: AppState) {
-    var hook by remember { mutableStateOf("") }; var offer by remember { mutableStateOf("") }; var cta by remember { mutableStateOf("") }
+    var hook by remember { mutableStateOf("") }
+    var p1 by remember { mutableStateOf("") }; var p2 by remember { mutableStateOf("") }; var p3 by remember { mutableStateOf("") }
+    var ship by remember { mutableStateOf(false) }; var cod by remember { mutableStateOf(false) }; var guar by remember { mutableStateOf("") }; var cta by remember { mutableStateOf("") }
+    var angle by remember { mutableStateOf("") }; var hooks by remember { mutableStateOf("") }; var reorder by remember { mutableStateOf(true) }
+    fun num(s: String) = s.filter { it.isDigit() }.toLongOrNull()
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Dim("Estructura de anuncio para Meta: gancho (0–3 s) · oferta (últimos 5 s) · llamado (últimos 3 s), dentro de las zonas seguras de Reels y Stories. Tú escribes los textos; usa solo precios y datos reales.")
+        Dim("Arma el anuncio con tus datos REALES: gancho (0–3 s), precios y combos (últimos 6 s) y cierre (últimos 3 s), dentro de las zonas seguras. El ahorro se calcula solo, y lo que dejes vacío no aparece. No se inventan precios «antes», testimonios ni urgencia.")
         FChip("Mostrar zonas seguras en la vista previa", st.safeZones, { st.safeZones = !st.safeZones })
         Dim("Gancho"); FField(hook, { hook = it }, Modifier.fillMaxWidth(), "Ej.: ¿Sigues cortando lámina con tijera?")
-        Dim("Oferta (precio, combo, envío…)"); FField(offer, { offer = it }, Modifier.fillMaxWidth(), "Escribe tu oferta real")
-        Dim("Llamado"); FField(cta, { cta = it }, Modifier.fillMaxWidth(), "Ej.: Escríbenos por WhatsApp")
-        FButton("Colocar en el video", { st.applyAd(hook, offer, cta) }, icon = Icons.Rounded.Campaign, accent = true, enabled = st.tl.totalMs >= 3000)
-        Dim("Se agregan como textos (pestaña Texto) y los puedes editar. La oferta y el llamado necesitan un video de al menos 8 s.")
+        Dim("Precio de 1 unidad (solo números)"); FField(p1, { p1 = it }, Modifier.fillMaxWidth(), "Ej.: 94900")
+        Dim("Precio total del combo de 2 (opcional)"); FField(p2, { p2 = it }, Modifier.fillMaxWidth(), "Ej.: 149900")
+        Dim("Precio total del combo de 3 (opcional)"); FField(p3, { p3 = it }, Modifier.fillMaxWidth(), "Ej.: 199900")
+        FlowRowCompat { FChip("Envío gratis", ship, { ship = !ship }); FChip("Pagas al recibir", cod, { cod = !cod }) }
+        Dim("Días de garantía (vacío = no mostrar)"); FField(guar, { guar = it }, Modifier.fillMaxWidth(), "Ej.: 10")
+        Dim("Llamado final"); FField(cta, { cta = it }, Modifier.fillMaxWidth(), "Ej.: Escríbenos por WhatsApp")
+        FButton("Armar anuncio", { st.buildAd(AdSpec(hook, num(p1), num(p2), num(p3), ship, cod, num(guar)?.toInt() ?: 0, cta)) }, icon = Icons.Rounded.Campaign, accent = true, enabled = st.tl.totalMs >= 8000)
+        st.adWarnings.forEach { Text("⚠ $it", style = Ty.caption, color = LocalFl.current.warn) }
+        Dim("Necesita un video de al menos 8 s. Si lo repites, reemplaza los textos del anuncio anterior. Verifica la cuenta en pantalla antes de pautar.")
+        Spacer(Modifier.height(8.dp)); Text("Variantes para probar (A/B)", style = Ty.bodyStrong, color = LocalFl.current.text)
+        Dim("Un gancho por línea. Se crea una variante por gancho y se pone en la cola de exportación con nombre AD1-ángulo-gancho."); 
+        Dim("Ángulo (ej.: comparación, dolor, ahorro)"); FField(angle, { angle = it }, Modifier.fillMaxWidth(), "comparación")
+        Dim("Ganchos"); FField(hooks, { hooks = it }, Modifier.fillMaxWidth().heightIn(min = 80.dp), "¿Sigues con la pulidora?\nTu taladro ya lo hace", singleLine = false)
+        FChip("Cambiar también el orden de las escenas (el primer clip se queda)", reorder, { reorder = !reorder })
+        FButton("Exportar variantes", { st.exportVariants(angle.ifBlank { "variante" }, hooks.lines(), reorder) }, icon = Icons.Rounded.IosShare, enabled = st.tl.clips.isNotEmpty())
     }
 }
 

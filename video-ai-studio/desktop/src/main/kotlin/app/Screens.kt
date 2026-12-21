@@ -140,6 +140,10 @@ fun SettingsPage(st: AppState) {
             FField(ff, { ff = it }, Modifier.fillMaxWidth(), "Carpeta que contiene ffmpeg.exe y ffprobe.exe")
             FButton("Guardar y buscar", { st.updateSettings(st.settings.copy(ffmpegDir = ff.trim())); st.say(if (st.ffmpeg != null) "FFmpeg encontrado." else "No encontré ffmpeg ahí.", if (st.ffmpeg != null) "ok" else "warn") })
         }
+        FCard(title = "Vista previa") {
+            FChip("Usar copias livianas para que la vista previa responda rápido", st.settings.proxyOn, { st.updateSettings(st.settings.copy(proxyOn = !st.settings.proxyOn)) })
+            Dim("Se crean en segundo plano, una por video (360 p, sin audio), dentro de ${DesktopPaths.root.absolutePath}\\proxy. La exportación siempre usa el video original.")
+        }
         FCard(title = "Exportación") {
             FChip("Fondo difuminado en lugar de barras negras (videos horizontales en reels)", st.settings.blurFit, { st.updateSettings(st.settings.copy(blurFit = !st.settings.blurFit)) })
         }
@@ -183,6 +187,7 @@ fun QueuePage(st: AppState) {
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Exportaciones", style = Ty.title, color = f.text, modifier = Modifier.weight(1f))
+            FButton("Hoja de contacto", { st.contactSheet() }, enabled = st.queue.any { it.status == "Listo" }); Spacer(Modifier.width(6.dp))
             FButton("Quitar terminadas", { st.clearFinishedJobs() }, enabled = st.queue.any { it.status in setOf("Listo", "Error", "Cancelado") })
         }
         Dim("Se exportan de a uno, en segundo plano. Puedes seguir editando; los videos largos se hacen por partes y retoman si algo falla.")

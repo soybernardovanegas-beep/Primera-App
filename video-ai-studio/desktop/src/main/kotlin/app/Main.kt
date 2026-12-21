@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.primeraapp.vaistudio.core.Review
 import kotlinx.coroutines.delay
 
 fun main() = application {
@@ -58,6 +59,7 @@ private fun editorKeys(st: AppState, e: KeyEvent): Boolean {
         Key.Home -> { st.seek(0); true }
         Key.MoveEnd -> { st.seek(st.tl.totalMs); true }
         Key.S -> { st.splitAtPlayhead(); true }
+        Key.M -> { st.addMarker(); true }
         Key.I -> { st.trimSelectedAtPlayhead(true); true }
         Key.O -> { st.trimSelectedAtPlayhead(false); true }
         Key.Delete -> { st.selectedClip?.let { c -> st.confirm = Confirm("Eliminar clip", "¿Quitar «${c.name}» de la línea de tiempo? Puedes deshacerlo con Ctrl+Z.", "Eliminar") { st.removeClip(c.id) } }; true }
@@ -111,6 +113,11 @@ private fun ExportDialog(st: AppState) {
                     if (st.settings.copyDir.isNotBlank()) Dim("• También se copiará a: ${st.settings.copyDir}")
                     Dim("Los límites de duración son orientativos: confírmalos en cada plataforma.")
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FButton(if (st.reviewing) "Revisando…" else "Revisión a fondo", { st.runReview() }, compact = true, enabled = !st.reviewing && p == null)
+                    Dim("Archivos, subtítulos, textos, zonas seguras y volumen")
+                }
+                st.review?.let { rv -> FCard(pad = 10.dp) { rv.forEach { fd -> Text((when (fd.sev) { Review.Sev.ERROR -> "✖ "; Review.Sev.WARN -> "⚠ "; Review.Sev.INFO -> "• " }) + fd.text, style = Ty.body, color = when (fd.sev) { Review.Sev.ERROR -> f.danger; Review.Sev.WARN -> f.warn; else -> f.text }) } } }
                 FChip("Fondo difuminado en lugar de barras negras", st.settings.blurFit, { st.updateSettings(st.settings.copy(blurFit = !st.settings.blurFit)) }, enabled = p == null)
                 if (com.primeraapp.vaistudio.core.ExportParts.split(st.tl).size > 1) Dim("Video largo: se exporta por partes (cortes entre clips) y se unen al final; si algo falla, al volver a exportar continúa donde quedó.")
                 Dim("MP4 (H.264 + AAC) con recorte, velocidad, volumen, color, encuadre, fundidos, quitar fondo, subtítulos animados, textos, imágenes, video superpuesto, música y logo. No incluye bajar la música cuando hay voz en videos superpuestos.")

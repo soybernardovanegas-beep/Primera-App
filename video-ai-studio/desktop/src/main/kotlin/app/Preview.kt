@@ -69,10 +69,13 @@ fun PreviewFrame(st: AppState, vertical: Boolean, modifier: Modifier = Modifier,
     val srcMs = if (clip != null && loc != null) clip.startMs + (loc.offsetMs * clip.speed).toLong() else 0L
     var img by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     val ff = st.ffmpeg
-    LaunchedEffect(file, srcMs / 200, ff) {
+    val useFx = st.fxPreview && clip != null && (!clip.color.isNeutral || clip.flipH || clip.zoom > 1.001f || clip.fx.keyColor != 0L)
+    val fxKey = if (useFx && clip != null) listOf(clip.color, clip.flipH, clip.zoom, clip.panX, clip.panY, clip.fx.keyColor, clip.fx.keySim, clip.fx.keyBg) else null
+    LaunchedEffect(file, srcMs / 200, ff, fxKey, st.settings.proxyOn) {
         if (file == null || ff == null) { img = null; return@LaunchedEffect }
         kotlinx.coroutines.delay(120)
-        img = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ff.frame(file, srcMs) } ?: img
+        val src = st.previewSource(file)
+        img = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { (if (useFx && clip != null) ff.frameFx(src, srcMs, clip) else ff.frame(src, srcMs)) } ?: img
     }
     BoxWithConstraints(modifier.aspectRatio(if (vertical) 9f / 16f else 16f / 9f).clip(RoundedCornerShape(8.dp)).background(Color.Black).clipToBounds(), contentAlignment = Alignment.Center) {
         val w = maxWidth; val h = maxHeight
@@ -83,6 +86,11 @@ fun PreviewFrame(st: AppState, vertical: Boolean, modifier: Modifier = Modifier,
             file == null -> Msg("No encuentro el video «${clip.name}» en este equipo.\nUsa «Ubicar video» en el panel de clips.")
             ff == null -> Msg("Instala FFmpeg para ver los cuadros (Ajustes → FFmpeg).")
             else -> Msg("Cargando cuadro…")
+        }
+        if (clip != null && loc != null && (clip.fx.fadeInMs > 0 || clip.fx.fadeOutMs > 0)) {
+            val a = maxOf(if (clip.fx.fadeInMs > 0 && loc.offsetMs < clip.fx.fadeInMs) 1f - loc.offsetMs.toFloat() / clip.fx.fadeInMs else 0f,
+                if (clip.fx.fadeOutMs > 0 && clip.durationMs - loc.offsetMs < clip.fx.fadeOutMs) 1f - (clip.durationMs - loc.offsetMs).toFloat() / clip.fx.fadeOutMs else 0f)
+            if (a > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = a.coerceIn(0f, 1f))))
         }
         if (st.safeZones && vertical) {
             Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(h * AdTemplate.SAFE_TOP).background(Color(0x55E53935)))

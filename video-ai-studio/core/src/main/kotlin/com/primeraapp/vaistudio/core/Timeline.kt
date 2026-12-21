@@ -240,6 +240,7 @@ data class Timeline(
     val images: List<ImageOverlay> = emptyList(),
     val subtitlesHidden: Boolean = false, // ocultar los subtítulos (vista previa y exportación) sin borrarlos
     val pips: List<PipClip> = emptyList(), // videos superpuestos (solo escritorio; Android los conserva al abrir pero no los dibuja)
+    val markers: List<Marker> = emptyList(), // marcadores con nombre (solo escritorio)
 ) {
     val totalMs: Long get() = clips.sumOf { it.durationMs }
 

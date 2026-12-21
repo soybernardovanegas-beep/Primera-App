@@ -206,3 +206,11 @@ class ProjectStatusTest {
         assertEquals("", s.list().single().status)
     }
 }
+
+class MarkersJsonTest {
+    @Test fun markersRoundTrip() {
+        val t = com.primeraapp.vaistudio.core.Timeline(markers = listOf(com.primeraapp.vaistudio.core.Marker("m1", 1500, "gancho")))
+        assertEquals(t.markers, TimelineJson.fromJson(TimelineJson.toJson(t)).markers)
+        assertTrue(TimelineJson.fromJson(org.json.JSONObject("{}")).markers.isEmpty())
+    }
+}

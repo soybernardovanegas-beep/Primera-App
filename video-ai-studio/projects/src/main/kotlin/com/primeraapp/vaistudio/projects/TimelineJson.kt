@@ -11,6 +11,7 @@ import com.primeraapp.vaistudio.core.SubtitleFonts
 import com.primeraapp.vaistudio.core.SubtitleStyle
 import com.primeraapp.vaistudio.core.TextOverlay
 import com.primeraapp.vaistudio.core.ImageOverlay
+import com.primeraapp.vaistudio.core.Marker
 import com.primeraapp.vaistudio.core.PipClip
 import com.primeraapp.vaistudio.core.Timeline
 import com.primeraapp.vaistudio.core.TimelineClip
@@ -34,6 +35,7 @@ object TimelineJson {
         put("subtitles", JSONArray().also { a -> t.subtitles.forEach { a.put(JSONObject().put("id", it.id).put("startMs", it.startMs).put("endMs", it.endMs).put("text", it.text)) } })
         if (t.duckMusic) put("duckMusic", true)
         if (t.subtitlesHidden) put("subtitlesHidden", true)
+        if (t.markers.isNotEmpty()) put("markers", JSONArray(t.markers.map { m -> JSONObject().put("id", m.id).put("ms", m.ms).put("name", m.name) }))
         if (t.pips.isNotEmpty()) put("pips", JSONArray(t.pips.map { p -> JSONObject().put("id", p.id).put("uri", p.uri).put("name", p.name).put("src", p.sourceDurationMs).put("startMs", p.startMs).put("endMs", p.endMs).put("atMs", p.atMs).put("x", p.xFraction.toDouble()).put("y", p.yFraction.toDouble()).put("w", p.widthFraction.toDouble()).put("vol", p.volume.toDouble()).put("round", p.rounded) }))
         if (t.images.isNotEmpty()) put("images", JSONArray(t.images.map { i -> JSONObject().put("id", i.id).put("uri", i.uri).put("startMs", i.startMs).put("endMs", i.endMs).put("x", i.xFraction.toDouble()).put("y", i.yFraction.toDouble()).put("w", i.widthFraction.toDouble()).put("anim", i.anim.name).put("prompt", i.prompt).also { o -> if (i.aspect != 1f) o.put("aspect", i.aspect.toDouble()) } }))
         put("subtitleStyle", t.subtitleStyle.let { JSONObject().put("sizePx", it.sizePx).put("yFraction", it.yFraction.toDouble()).put("textColor", it.textColor).put("bgColor", it.bgColor).put("highlight", it.highlight).put("highlightColor", it.highlightColor).put("font", it.font).put("shape", it.shape.name).apply { if (it.keywords) put("keywords", true).put("keywordColor", it.keywordColor); if (it.anim != com.primeraapp.vaistudio.core.SubtitleAnim.NONE) put("anim", it.anim.name) } })
@@ -82,6 +84,7 @@ object TimelineJson {
         },
         duckMusic = o.optBoolean("duckMusic", false),
         subtitlesHidden = o.optBoolean("subtitlesHidden", false),
+        markers = o.optJSONArray("markers").objects().map { Marker(it.getString("id"), it.getLong("ms"), it.optString("name", "")) },
         pips = o.optJSONArray("pips").objects().map { PipClip(it.getString("id"), it.getString("uri"), it.optString("name", "video"), it.getLong("src"), it.getLong("startMs"), it.getLong("endMs"), it.getLong("atMs"), it.optDouble("x", 0.78).toFloat(), it.optDouble("y", 0.22).toFloat(), it.optDouble("w", 0.34).toFloat(), it.optDouble("vol", 0.0).toFloat(), it.optBoolean("round", true)) },
         images = o.optJSONArray("images").objects().map {
             ImageOverlay(it.getString("id"), it.getString("uri"), it.getLong("startMs"), it.getLong("endMs"), it.optDouble("x", 0.5).toFloat(), it.optDouble("y", 0.6).toFloat(), it.optDouble("w", 0.4).toFloat(),

@@ -2,6 +2,7 @@ package app
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import com.primeraapp.vaistudio.core.TimelineClip
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -73,6 +74,61 @@ class Ffmpeg private constructor(private val ffmpeg: String, private val ffprobe
         if (!p.waitFor(15, TimeUnit.SECONDS)) p.destroyForcibly()
         if (bytes.isEmpty()) null else org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap()
     }.getOrNull()
+
+    /** Copia liviana (360 p, sin audio, un cuadro clave cada 5) para que la vista previa responda rápido. Mismos tiempos que el original. */
+    fun proxy(input: File, out: File): Boolean = runCatching {
+        out.parentFile.mkdirs(); val tmp = File(out.path + ".tmp.mp4")
+        run(listOf(ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", input.absolutePath, "-an", "-vf", "scale=-2:360", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-g", "5", "-pix_fmt", "yuv420p", tmp.absolutePath), 3600)
+        (tmp.length() > 0 && tmp.renameTo(out)).also { if (!it) tmp.delete() }
+    }.getOrDefault(false)
+
+    /** Cuadro en [ms] con color, espejo, zoom y quitar fondo aplicados (lo mismo que hará la exportación). */
+    fun frameFx(file: File, ms: Long, c: TimelineClip, maxW: Int = 960): ImageBitmap? = runCatching {
+        val chain = mutableListOf<String>()
+        if (c.flipH) chain += "hflip"
+        if (c.zoom > 1.001f) { val z = c.zoom.toDouble(); chain += "crop=iw/$z:ih/$z:(iw-iw/$z)*${(1 + c.panX) / 2.0}:(ih-ih/$z)*${(1 + c.panY) / 2.0}" }
+        Exporter.colorFilters(c.color)?.let { chain += it }
+        chain += "scale='min($maxW,iw)':-2"
+        val key = c.fx.keyColor != 0L
+        val args = mutableListOf(ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", "%.3f".format(java.util.Locale.US, ms / 1000.0), "-i", file.absolutePath)
+        if (key) {
+            args += listOf("-f", "lavfi", "-i", "color=c=0x%06X:s=64x64".format(c.fx.keyBg and 0xFFFFFF), "-filter_complex",
+                "[1][0]scale2ref[bg][v];[v]colorkey=0x%06X:${"%.3f".format(java.util.Locale.US, c.fx.keySim)}:0.1[k];[bg][k]overlay=shortest=1,${chain.joinToString(",")}".format(c.fx.keyColor and 0xFFFFFF))
+        } else args += listOf("-vf", chain.joinToString(","))
+        args += listOf("-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-")
+        val p = ProcessBuilder(args).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        val bytes = p.inputStream.readBytes()
+        if (!p.waitFor(20, TimeUnit.SECONDS)) p.destroyForcibly()
+        if (bytes.isEmpty()) null else org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap()
+    }.getOrNull()
+
+    /** Volumen medio y máximo (dB) del tramo, con volumedetect. */
+    fun loudness(file: File, fromMs: Long, toMs: Long): Pair<Double, Double>? = runCatching {
+        val out = run(listOf(ffmpeg, "-hide_banner", "-nostats", "-ss", "%.3f".format(java.util.Locale.US, fromMs / 1000.0), "-t", "%.3f".format(java.util.Locale.US, minOf(toMs - fromMs, 30_000L) / 1000.0), "-i", file.absolutePath, "-vn", "-af", "volumedetect", "-f", "null", "-"), 90)
+        val mean = Regex("mean_volume: (-?[0-9.]+) dB").find(out)?.groupValues?.get(1)?.toDouble() ?: return null
+        val max = Regex("max_volume: (-?[0-9.]+) dB").find(out)?.groupValues?.get(1)?.toDouble() ?: return null
+        mean to max
+    }.getOrNull()
+
+    /** Hoja de contacto: un cuadro de cada video, en una cuadrícula de [cols] columnas (PNG). */
+    fun contactSheet(videos: List<File>, out: File, cols: Int = 4, cellW: Int = 270, cellH: Int = 480): Boolean = runCatching {
+        val dir = java.nio.file.Files.createTempDirectory("hoja").toFile()
+        try {
+            var n = 0
+            videos.forEach { v ->
+                val png = File(dir, "%03d.png".format(++n))
+                run(listOf(ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-ss", "1", "-i", v.absolutePath, "-frames:v", "1", "-vf", "scale=$cellW:$cellH:force_original_aspect_ratio=decrease,pad=$cellW:$cellH:(ow-iw)/2:(oh-ih)/2:black", png.absolutePath), 60)
+                if (!png.isFile) { // video más corto que 1 s
+                    run(listOf(ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", v.absolutePath, "-frames:v", "1", "-vf", "scale=$cellW:$cellH:force_original_aspect_ratio=decrease,pad=$cellW:$cellH:(ow-iw)/2:(oh-ih)/2:black", png.absolutePath), 60)
+                }
+            }
+            val got = dir.listFiles { f -> f.name.endsWith(".png") }?.size ?: 0
+            if (got == 0) return@runCatching false
+            val c = minOf(cols, got); val rows = (got + c - 1) / c
+            run(listOf(ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-framerate", "1", "-i", File(dir, "%03d.png").absolutePath, "-vf", "tile=${c}x$rows:padding=6:color=0x202020", "-frames:v", "1", out.absolutePath), 120)
+            out.length() > 0
+        } finally { dir.deleteRecursively() }
+    }.getOrDefault(false)
 
     private fun run(cmd: List<String>, timeoutS: Long): String {
         val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
