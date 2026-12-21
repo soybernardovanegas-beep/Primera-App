@@ -45,3 +45,6 @@ Pega la función `redes_` (y `const REDES_SHEET`) y la línea `if (p.rd) return 
 2. Ejecuta **una vez** la función `autorizarDrive` (▶) y acepta los permisos de Drive.
 3. Implementar → Gestionar implementaciones → editar → **Nueva versión**.
 4. En la app: Ajustes → ☁️ Copia en Google Drive → "Respaldar ahora". Se guarda en la carpeta "Cuaderno respaldo" (últimos 14 días).
+
+## Historial de análisis (v1.10.0)
+Pega la versión nueva de `ciclo-exito.gs` (funciones `sv_`, `anl_`, `per_` y 3 líneas nuevas en `doGet`: `sv`, `anl`, `per`) y publica una **nueva versión**. La app crea sola la pestaña **"Análisis"** (una fila por análisis: Tipo, Periodo, Desde, Hasta, Generado, Análisis, Recomendaciones, Meta). Los análisis mensuales, trimestrales, semestrales y anuales se arman con los semanales guardados + tus cifras.
