@@ -1,0 +1,81 @@
+// node contactos/test/prueba.js
+const assert = require('assert');
+const { crearEntorno } = require('./simulador');
+
+const { ctx, hojas, fecha } = crearEntorno();
+ctx.instalar();
+hojas.Config.datos.forEach((f) => {
+  if (f[0] === 'Prospectos por día') f[1] = '3';
+  if (f[0] === 'Prospectos por bloque') f[1] = '2';
+});
+
+const nombres = ['Ana', 'Beto', 'Carla', 'Dario', 'Elena'];
+nombres.forEach((n, i) => ctx.apiAgregar({ nombre: n, telefono: `300111000${i}` }));
+let d = ctx.apiDatos();
+const id = (n) => d.contactos.find((c) => c.nombre === n).id;
+const de = (n) => d.contactos.find((c) => c.nombre === n);
+const pendientes = () => d.agenda.filter((a) => a.estado === 'Pendiente')
+  .map((a) => d.contactos.find((c) => c.id === a.id).nombre);
+
+assert.deepStrictEqual(pendientes(), ['Ana', 'Beto', 'Carla']);
+assert.deepStrictEqual(d.agenda.map((a) => a.bloque), ['1', '1', '2']);
+assert.strictEqual(d.enCola, 2);
+assert.throws(() => ctx.apiAgregar({ nombre: 'Otra', telefono: '+57 300 111 0000' }), /ya está guardado/);
+
+// Ana no contesta: hoy mismo queda escribirle, en su mismo bloque y sin gastar cupo.
+d = ctx.apiRegistrar({ id: id('Ana'), resultado: 'no_contesto' });
+assert.strictEqual(de('Ana').accion, 'Escribir WhatsApp');
+assert.strictEqual(d.agenda.find((a) => a.id === id('Ana') && a.estado === 'Pendiente').bloque, '1');
+d = ctx.apiRegistrar({ id: id('Ana'), resultado: 'escribi' });
+assert.strictEqual(de('Ana').accion, 'Confirmar respuesta');
+assert.strictEqual(de('Ana').fecha, '2026-12-22');
+assert.strictEqual(de('Ana').llamadas, 1);
+assert.strictEqual(de('Ana').whatsapps, 1);
+assert.strictEqual(d.enCola, 2);
+ctx.resumenNocturno();
+
+// Día siguiente: Ana va primero; Beto y Carla, no llamados, pasan antes que los nuevos.
+fecha('2026-12-22');
+d = ctx.apiDatos();
+assert.deepStrictEqual(pendientes(), ['Ana', 'Beto', 'Carla']);
+assert.strictEqual(d.agenda.find((a) => a.id === id('Beto')).desde, '2026-12-21');
+assert.strictEqual(hojas.Agenda.datos.filter((f) => f[7] === 'Pasó al siguiente día').length, 2);
+
+// No respondió el WhatsApp: se llama el mismo día.
+d = ctx.apiRegistrar({ id: id('Ana'), resultado: 'no_respondio' });
+assert.strictEqual(de('Ana').accion, 'Llamar');
+assert.strictEqual(de('Ana').fecha, '2026-12-22');
+assert.strictEqual(de('Ana').whatsapps, 1);
+assert.strictEqual(de('Ana').llamadas, 1);
+
+// Cerrar un contacto y programar otro en una fecha elegida.
+d = ctx.apiRegistrar({ id: id('Beto'), resultado: 'contesto_no' });
+assert.strictEqual(de('Beto').estado, 'No interesado');
+assert.strictEqual(de('Beto').accion, '');
+d = ctx.apiRegistrar({ id: id('Carla'), resultado: 'contesto_despues', fecha: '2026-12-29', nota: '=1+1' });
+assert.strictEqual(de('Carla').fecha, '2026-12-29');
+assert.throws(() => ctx.apiRegistrar({ id: id('Ana'), resultado: 'contesto_despues', fecha: '2026-01-01' }), /anterior/);
+
+// Tras el máximo de intentos queda en pausa.
+for (let i = 0; i < 4; i++) d = ctx.apiRegistrar({ id: id('Ana'), resultado: 'no_contesto' });
+assert.strictEqual(de('Ana').estado, 'En pausa');
+assert.strictEqual(de('Ana').fecha, '2027-01-21');
+
+// Contacto escrito a mano en la hoja.
+hojas.Contactos.datos.push(['', 'Fabio', '+573009998877']);
+d = ctx.apiDatos();
+assert.ok(de('Fabio').id);
+assert.strictEqual(de('Fabio').accion, 'Llamar');
+
+// Registro diario sin clave de IA.
+d = ctx.apiResumen();
+assert.strictEqual(d.registro.length, 2);
+assert.match(d.registro[0].resumen, /llamadas/);
+
+// Domingo: no se arman bloques.
+fecha('2026-12-27');
+d = ctx.apiDatos();
+assert.strictEqual(d.laborable, false);
+assert.strictEqual(d.agenda.length, 0);
+
+console.log('Todas las pruebas pasaron');

@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --p:#0f766e; --fondo:#f1f5f4; --tarjeta:#fff; --texto:#16231f; --gris:#64748b; --linea:#dbe3e1; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,sans-serif; background:var(--fondo); color:var(--texto); }
+  header { background:var(--p); color:#fff; padding:12px 16px; }
+  header h1 { margin:0; font-size:18px; }
+  header small { opacity:.85; }
+  nav { display:flex; background:var(--tarjeta); border-bottom:1px solid var(--linea); position:sticky; top:0; z-index:2; }
+  nav button { flex:1; border:0; background:none; padding:12px 4px; font-size:14px; color:var(--gris); border-bottom:3px solid transparent; }
+  nav button.activo { color:var(--p); border-color:var(--p); font-weight:600; }
+  main { max-width:640px; margin:0 auto; padding:12px; }
+  h2 { font-size:15px; margin:18px 0 8px; }
+  .tarjeta { background:var(--tarjeta); border:1px solid var(--linea); border-radius:12px; padding:12px; margin-bottom:10px; }
+  .tarjeta.hecho { opacity:.6; }
+  .fila { display:flex; justify-content:space-between; gap:8px; align-items:flex-start; }
+  .nombre { font-weight:600; }
+  .meta { font-size:13px; color:var(--gris); margin-top:2px; white-space:pre-line; overflow-wrap:anywhere; }
+  .chip { font-size:12px; border-radius:99px; padding:2px 8px; background:#e2eeec; white-space:nowrap; }
+  .chip.alerta { background:#fef3c7; }
+  .botones { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  .btn { border:1px solid var(--linea); background:#fff; color:var(--texto); border-radius:8px; padding:9px 12px; font-size:14px; text-decoration:none; }
+  .btn.principal { background:var(--p); border-color:var(--p); color:#fff; }
+  button:disabled { opacity:.5; }
+  input, textarea, select { width:100%; padding:10px; border:1px solid var(--linea); border-radius:8px; font:inherit; margin-top:8px; background:#fff; }
+  .panel { border-top:1px dashed var(--linea); margin-top:10px; padding-top:4px; }
+  .vacio { text-align:center; color:var(--gris); padding:30px 10px; }
+  #aviso { position:fixed; left:12px; right:12px; bottom:12px; background:#16231f; color:#fff; padding:12px; border-radius:10px; display:none; z-index:3; max-width:616px; margin:0 auto; }
+</style>
+</head>
+<body>
+<header><h1>Mis Contactos</h1><small id="subtitulo">Cargando…</small></header>
+<nav>
+  <button data-v="hoy" class="activo">Hoy</button>
+  <button data-v="contactos">Contactos</button>
+  <button data-v="nuevo">+ Nuevo</button>
+  <button data-v="registro">Registro</button>
+</nav>
+<main>
+  <section id="hoy"></section>
+  <section id="contactos" hidden>
+    <input id="buscar" placeholder="Buscar nombre, teléfono o producto">
+    <select id="filtro">
+      <option value="">Todos</option>
+      <option>Nuevo</option><option>En seguimiento</option><option>Interesado</option>
+      <option>Cliente</option><option>En pausa</option><option>No interesado</option><option>Número errado</option>
+    </select>
+    <div id="lista" style="margin-top:12px"></div>
+  </section>
+  <section id="nuevo" hidden>
+    <form id="form" class="tarjeta">
+      <input name="nombre" placeholder="Nombre *" required>
+      <input name="telefono" type="tel" placeholder="Teléfono *" required>
+      <input name="correo" type="email" placeholder="Correo">
+      <input name="empresa" placeholder="Empresa o producto que le interesa">
+      <input name="origen" placeholder="¿De dónde llegó?">
+      <textarea name="notas" rows="3" placeholder="Notas"></textarea>
+      <div class="botones"><button class="btn principal">Guardar contacto</button></div>
+    </form>
+  </section>
+  <section id="registro" hidden></section>
+</main>
+<div id="aviso"></div>
+
+<script>
+var D = null;
+var abierto = null; // id de la tarjeta con el panel de registro abierto
+
+function $(s) { return document.querySelector(s); }
+
+function el(etiqueta, attrs, hijos) {
+  var n = document.createElement(etiqueta);
+  for (var k in attrs || {}) {
+    if (k === 'onclick') n.onclick = attrs[k]; else n.setAttribute(k, attrs[k]);
+  }
+  [].concat(hijos || []).forEach(function (h) {
+    if (h === null || h === undefined || h === false) return;
+    n.appendChild(typeof h === 'string' ? document.createTextNode(h) : h);
+  });
+  return n;
+}
+
+function avisar(texto) {
+  var a = $('#aviso');
+  a.textContent = texto;
+  a.style.display = 'block';
+  clearTimeout(a.t);
+  a.t = setTimeout(function () { a.style.display = 'none'; }, 4000);
+}
+
+function ocupado(si) {
+  document.querySelectorAll('main button').forEach(function (b) { b.disabled = si; });
+}
+
+function servidor(funcion, dato, alTerminar) {
+  ocupado(true);
+  google.script.run
+    .withSuccessHandler(function (r) { ocupado(false); alTerminar(r); })
+    .withFailureHandler(function (e) { ocupado(false); avisar(e.message || String(e)); })
+    [funcion](dato);
+}
+
+function actualizar(datos) { D = datos; pintar(); }
+
+function fechaCorta(f) {
+  if (!f) return '';
+  if (f === D.hoy) return 'hoy';
+  var p = f.split('-');
+  return p[2] + '/' + p[1];
+}
+
+function numeroWhatsapp(t) {
+  var d = t.replace(/\D/g, '');
+  if (t.trim().charAt(0) !== '+' && d.length <= 10) d = D.indicativo + d;
+  return d;
+}
+
+var OPCIONES = {
+  'Llamar': [['contesto_interesado', 'Contestó: interesado'], ['contesto_despues', 'Llamar después'],
+    ['no_contesto', 'No contestó'], ['contesto_no', 'No le interesa']],
+  'Escribir WhatsApp': [['escribi', 'Ya le escribí'], ['contesto_interesado', 'Hablamos: interesado'],
+    ['contesto_no', 'No le interesa']],
+  'Confirmar respuesta': [['respondio_interesado', 'Respondió: interesado'], ['respondio_despues', 'Respondió: más adelante'],
+    ['no_respondio', 'No respondió → llamar'], ['respondio_no', 'No le interesa']]
+};
+var SIEMPRE = [['cliente', 'Ya es cliente'], ['errado', 'Número errado']];
+
+function panelRegistro(c) {
+  var nota = el('textarea', { rows: '2', placeholder: 'Nota (opcional)' });
+  var fecha = el('input', { type: 'date', min: D.hoy, title: 'Fecha del siguiente paso (opcional)' });
+  var salida = el('div', { class: 'meta' });
+  var opciones = (OPCIONES[c.accion] || OPCIONES['Llamar']).concat(SIEMPRE);
+  // Se puede escribir por WhatsApp aunque la tarea fuera llamar, y al revés.
+  if (c.accion !== 'Escribir WhatsApp') opciones.splice(opciones.length - 2, 0, ['escribi', 'Le escribí por WhatsApp']);
+  if (c.accion !== 'Llamar') opciones.splice(opciones.length - 2, 0, ['no_contesto', 'Llamé: no contestó']);
+
+  var botones = opciones.map(function (o) {
+    return el('button', {
+      class: 'btn',
+      onclick: function () {
+        servidor('apiRegistrar', { id: c.id, resultado: o[0], nota: nota.value, fecha: fecha.value }, function (datos) {
+          abierto = null;
+          actualizar(datos);
+          var n = datos.contactos.filter(function (x) { return x.id === c.id; })[0];
+          avisar(n && n.accion ? 'Siguiente: ' + n.accion + ' (' + fechaCorta(n.fecha) + ')' : 'Guardado. Sin más tareas.');
+        });
+      }
+    }, o[1]);
+  });
+
+  if (D.ia) {
+    botones.push(el('button', {
+      class: 'btn',
+      onclick: function () {
+        salida.textContent = 'Pensando…';
+        servidor('apiSugerir', c.id, function (texto) {
+          salida.textContent = texto;
+          var m = texto.split(/Mensaje:/)[1];
+          if (m) salida.appendChild(el('div', { class: 'botones' }, el('a', {
+            class: 'btn', target: '_blank',
+            href: 'https://wa.me/' + numeroWhatsapp(c.telefono) + '?text=' + encodeURIComponent(m.trim())
+          }, 'Abrir WhatsApp con este mensaje')));
+        });
+      }
+    }, '✨ Sugerir con IA'));
+  }
+
+  return el('div', { class: 'panel' }, [nota, el('div', { class: 'meta' }, 'Fecha del siguiente paso (opcional):'),
+    fecha, el('div', { class: 'botones' }, botones), salida]);
+}
+
+function tarjeta(c, tarea) {
+  var hecho = tarea && tarea.estado === 'Hecho';
+  var cerrado = !c.accion;
+  var marcas = [
+    c.llamadas ? '📞 Llamado ×' + c.llamadas + ' (' + fechaCorta(c.ultimaLlamada) + ')' : '📞 Sin llamar',
+    c.whatsapps ? '💬 WhatsApp ×' + c.whatsapps + ' (' + fechaCorta(c.ultimoWhatsapp) + ')' : '💬 Sin escribir'
+  ].join('  ·  ');
+  var siguiente = hecho ? '✅ ' + tarea.resultado
+    : tarea && tarea.estado !== 'Pendiente' ? tarea.estado
+    : cerrado ? 'Sin tareas pendientes'
+    : '➡️ ' + c.accion + ' · ' + fechaCorta(c.fecha);
+
+  return el('div', { class: 'tarjeta' + (hecho ? ' hecho' : '') }, [
+    el('div', { class: 'fila' }, [
+      el('div', {}, [
+        el('div', { class: 'nombre' }, c.nombre || '(sin nombre)'),
+        el('div', { class: 'meta' }, c.telefono + (c.empresa ? ' · ' + c.empresa : ''))
+      ]),
+      el('span', { class: 'chip' }, c.estado)
+    ]),
+    el('div', { class: 'meta' }, marcas),
+    el('div', { class: 'meta' }, siguiente),
+    tarea && tarea.desde && !hecho ? el('span', { class: 'chip alerta' }, 'Pendiente desde ' + fechaCorta(tarea.desde)) : null,
+    c.notas ? el('div', { class: 'meta' }, c.notas.split('\n').slice(-2).join('\n')) : null,
+    el('div', { class: 'botones' }, [
+      el('a', { class: 'btn', href: 'tel:' + c.telefono.replace(/[^\d+]/g, ''), target: '_top' }, '📞 Llamar'),
+      el('a', { class: 'btn', href: 'https://wa.me/' + numeroWhatsapp(c.telefono), target: '_blank' }, '💬 WhatsApp'),
+      el('button', { class: 'btn principal', onclick: function () { abierto = abierto === c.id ? null : c.id; pintar(); } },
+        abierto === c.id ? 'Cerrar' : 'Registrar')
+    ]),
+    abierto === c.id ? panelRegistro(c) : null
+  ]);
+}
+
+function pintarHoy(porId) {
+  var caja = $('#hoy');
+  caja.textContent = '';
+  // Una tarjeta por contacto: la tarea pendiente manda sobre las ya hechas.
+  var porContacto = {};
+  D.agenda.forEach(function (a) {
+    if (!porContacto[a.id] || a.estado === 'Pendiente') {
+      var previo = porContacto[a.id];
+      porContacto[a.id] = a;
+      if (previo) a.bloque = previo.bloque, a.hora = previo.hora;
+    }
+  });
+  var bloques = {};
+  Object.keys(porContacto).forEach(function (id) {
+    var a = porContacto[id];
+    (bloques[a.bloque] = bloques[a.bloque] || []).push(a);
+  });
+
+  if (!D.laborable) caja.appendChild(el('div', { class: 'vacio' }, 'Hoy es día de descanso. Los pendientes pasan al próximo día de trabajo.'));
+  Object.keys(bloques).sort().forEach(function (b) {
+    var lista = bloques[b];
+    var hechos = lista.filter(function (a) { return a.estado === 'Hecho'; }).length;
+    var titulo = b === 'Extra' ? 'Fuera de bloque' : 'Bloque ' + b + (lista[0].hora ? ' · ' + lista[0].hora : '');
+    caja.appendChild(el('h2', {}, titulo + '  (' + hechos + '/' + lista.length + ')'));
+    lista.sort(function (x, y) { return (x.estado === 'Hecho') - (y.estado === 'Hecho'); });
+    lista.forEach(function (a) { if (porId[a.id]) caja.appendChild(tarjeta(porId[a.id], a)); });
+  });
+  if (D.laborable && !D.agenda.length) caja.appendChild(el('div', { class: 'vacio' }, 'No hay contactos para hoy.'));
+  if (D.enCola) caja.appendChild(el('div', { class: 'vacio' }, D.enCola + ' contactos más en cola para los próximos días.'));
+}
+
+function pintarLista() {
+  var q = $('#buscar').value.toLowerCase();
+  var estado = $('#filtro').value;
+  var lista = D.contactos.filter(function (c) {
+    return (!estado || c.estado === estado) &&
+      (c.nombre + ' ' + c.telefono + ' ' + c.empresa).toLowerCase().indexOf(q) > -1;
+  });
+  var caja = $('#lista');
+  caja.textContent = '';
+  caja.appendChild(el('div', { class: 'meta' }, lista.length + ' contactos' + (lista.length > 100 ? ' (se muestran 100)' : '')));
+  lista.slice(-100).reverse().forEach(function (c) { caja.appendChild(tarjeta(c)); });
+}
+
+function pintarRegistro() {
+  var caja = $('#registro');
+  caja.textContent = '';
+  caja.appendChild(el('div', { class: 'botones' }, el('button', {
+    class: 'btn principal',
+    onclick: function () { servidor('apiResumen', null, function (d) { actualizar(d); avisar('Resumen guardado en la hoja'); }); }
+  }, '✨ Generar resumen de hoy')));
+  if (!D.ia) caja.appendChild(el('div', { class: 'meta' }, 'Sin clave de IA: el resumen solo trae las cifras.'));
+
+  var resumenes = {};
+  D.registro.forEach(function (r) { resumenes[r.fecha] = r.resumen; });
+  var actividad = {};
+  D.dias.forEach(function (d) { actividad[d.fecha] = d; });
+  var fechas = Object.keys(Object.assign({}, resumenes, actividad)).sort().reverse();
+
+  caja.appendChild(el('h2', {}, 'Días gestionados'));
+  if (!fechas.length) caja.appendChild(el('div', { class: 'vacio' }, 'Todavía no hay gestiones.'));
+  fechas.forEach(function (f) {
+    var d = actividad[f] || { llamadas: 0, whatsapps: 0 };
+    caja.appendChild(el('div', { class: 'tarjeta' }, [
+      el('div', { class: 'nombre' }, f),
+      el('div', { class: 'meta' }, '📞 ' + d.llamadas + ' llamadas · 💬 ' + d.whatsapps + ' WhatsApp'),
+      resumenes[f] ? el('div', { class: 'meta' }, resumenes[f]) : null
+    ]));
+  });
+}
+
+function pintar() {
+  var porId = {};
+  D.contactos.forEach(function (c) { porId[c.id] = c; });
+  var pendientes = D.agenda.filter(function (a) { return a.estado === 'Pendiente'; }).length;
+  var hechas = D.agenda.filter(function (a) { return a.estado === 'Hecho'; }).length;
+  $('#subtitulo').textContent = D.hoy + ' · ' + pendientes + ' pendientes · ' + hechas + ' gestiones hechas';
+  // Solo la vista visible, para que el panel abierto exista una sola vez.
+  var vista = $('nav .activo').dataset.v;
+  $('#hoy').textContent = '';
+  $('#lista').textContent = '';
+  if (vista === 'hoy') pintarHoy(porId);
+  if (vista === 'contactos') pintarLista();
+  if (vista === 'registro') pintarRegistro();
+}
+
+document.querySelectorAll('nav button').forEach(function (b) {
+  b.onclick = function () {
+    document.querySelectorAll('nav button').forEach(function (x) { x.classList.toggle('activo', x === b); });
+    document.querySelectorAll('main section').forEach(function (s) { s.hidden = s.id !== b.dataset.v; });
+    abierto = null;
+    if (D) pintar();
+  };
+});
+$('#buscar').oninput = function () { if (D) pintarLista(); };
+$('#filtro').onchange = function () { if (D) pintarLista(); };
+$('#form').onsubmit = function (e) {
+  e.preventDefault();
+  var form = e.target;
+  var d = {};
+  new FormData(form).forEach(function (v, k) { d[k] = v; });
+  servidor('apiAgregar', d, function (datos) {
+    form.reset();
+    actualizar(datos);
+    avisar('Contacto guardado en la hoja');
+  });
+};
+
+// Al volver de la llamada o de WhatsApp se conservan el panel y la nota; recargar solo si cambió el día.
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden && D && !abierto && D.hoy !== new Date().toLocaleDateString('en-CA')) {
+    servidor('apiDatos', null, actualizar);
+  }
+});
+
+servidor('apiDatos', null, actualizar);
+</script>
+</body>
+</html>
