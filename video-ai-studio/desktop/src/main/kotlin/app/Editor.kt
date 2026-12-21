@@ -22,7 +22,7 @@ import com.primeraapp.vaistudio.core.*
 fun EditorPage(st: AppState, wide: Boolean) {
     val f = LocalFl.current
     var tab by remember { mutableStateOf(0) }
-    val tabs = listOf("Clips", "Subtítulos", "Estilo", "Texto", "Info")
+    val tabs = listOf("Clips", "Subtítulos", "Estilo", "Texto", "Reels", "Info")
     Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FCard(Modifier.weight(1f).fillMaxWidth()) {
@@ -39,7 +39,7 @@ fun EditorPage(st: AppState, wide: Boolean) {
         FCard(Modifier.width(if (wide) 380.dp else 320.dp).fillMaxHeight(), pad = 10.dp) {
             FlowRowCompat { tabs.forEachIndexed { i, t -> FChip(t, tab == i, { tab = i }) } }
             Box(Modifier.fillMaxSize()) {
-                when (tab) { 0 -> ClipsTab(st); 1 -> SubsTab(st); 2 -> StyleTab(st); 3 -> TextTab(st); else -> InfoTab(st) }
+                when (tab) { 0 -> ClipsTab(st); 1 -> SubsTab(st); 2 -> StyleTab(st); 3 -> TextTab(st); 4 -> ReelsTab(st); else -> InfoTab(st) }
             }
         }
     }
@@ -114,6 +114,7 @@ private fun ClipsTab(st: AppState) {
                         }
                         FIconButton(Icons.Rounded.KeyboardArrowUp, "Subir", { st.moveClip(c.id, -1) }, st.tl.clips.first() != c, size = 28.dp)
                         FIconButton(Icons.Rounded.KeyboardArrowDown, "Bajar", { st.moveClip(c.id, 1) }, st.tl.clips.last() != c, size = 28.dp)
+                        FIconButton(Icons.Rounded.Smartphone, "Crear reel con este clip (proyecto vertical)", { st.clipToReel(c) }, size = 28.dp)
                         FIconButton(Icons.Rounded.ContentCopy, "Duplicar", { st.duplicateClip(c.id) }, size = 28.dp)
                         FIconButton(Icons.Rounded.Delete, "Eliminar", { st.confirm = Confirm("Eliminar clip", "¿Quitar «${c.name}» de la línea de tiempo? Puedes deshacerlo con Ctrl+Z.", "Eliminar") { st.removeClip(c.id) } }, size = 28.dp)
                     }
@@ -237,5 +238,26 @@ private fun InfoTab(st: AppState) {
         Dim("Los cambios se pueden deshacer (Ctrl+Z) y rehacer (Ctrl+Y). Última acción: ${st.history.presentLabel.ifBlank { "—" }}")
         Spacer(Modifier.height(6.dp))
         Dim("Este proyecto es el mismo formato que la app de Android: lo que no se edita aquí (música, efectos, color, imágenes IA) se conserva intacto al guardar.")
+    }
+}
+
+@Composable
+private fun ReelsTab(st: AppState) {
+    val f = LocalFl.current
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Dim("La IA lee el texto de tus subtítulos (no el audio ni el video) y propone los mejores tramos. Cada reel se crea como proyecto vertical que puedes editar y exportar.")
+        Dim("Cantidad"); Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { listOf(3, 5, 8).forEach { FChip("$it", st.reelCount == it, { st.reelCount = it }) } }
+        Dim("Duración aproximada"); Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { listOf(30, 45, 60).forEach { FChip("$it s", st.reelSec == it, { st.reelSec = it }) } }
+        FChip("Título como gancho (primeros 3 s)", st.reelHook, { st.reelHook = !st.reelHook })
+        FButton(if (st.reelsBusy) "Buscando…" else "Buscar reels con IA", { st.findReels() }, icon = Icons.Rounded.AutoAwesome, accent = true, enabled = !st.reelsBusy)
+        st.reelPicks.forEachIndexed { i, r ->
+            val on = i in st.reelSelected
+            Column(Modifier.fillMaxWidth().background(if (on) f.accent.copy(alpha = 0.18f) else f.field, R8).border(1.dp, if (on) f.accent else f.stroke, R8).clickable { st.reelSelected = if (on) st.reelSelected - i else st.reelSelected + i }.padding(8.dp)) {
+                Text("${if (on) "☑" else "☐"} ${r.title}", style = Ty.bodyStrong, color = f.text)
+                Dim("${fmt(r.startMs)} → ${fmt(r.endMs)} (${(r.endMs - r.startMs) / 1000} s)")
+                if (r.reason.isNotBlank()) Dim(r.reason)
+            }
+        }
+        if (st.reelPicks.isNotEmpty()) FButton("Crear ${st.reelSelected.size} proyecto(s) de reel", { st.createReelProjects(st.reelSelected.sorted().map { st.reelPicks[it].let { r -> Triple(r.startMs, r.endMs, r.title) } }) }, enabled = st.reelSelected.isNotEmpty(), accent = true)
     }
 }

@@ -76,6 +76,7 @@ class AppState(private val scope: CoroutineScope) {
         savedAt = p.meta.updatedAt
         if (p.fromBackup) say("El archivo estaba dañado: abrí la copia de seguridad.", "warn")
         page = Page.EDITOR
+        if (p.meta.name.startsWith("Reel ")) exportFormat = ExportFormat.VERTICAL
     }
 
     private fun open(id: String, t: Timeline, name: String, preset: String?) {
@@ -215,6 +216,46 @@ class AppState(private val scope: CoroutineScope) {
             r.onSuccess { cues -> edit("Subtítulos con IA") { TimelineOps.setSubtitles(it, cues) }; say("${cues.size} subtítulos generados. Revísalos y corrige lo que haga falta.", "ok") }
                 .onFailure { say(it.message ?: "No pude generar los subtítulos.", "error") }
         }
+    }
+
+    // ---------- reels ----------
+    var reelPicks by mutableStateOf<List<com.primeraapp.vaistudio.ai.ReelPick>>(emptyList())
+    var reelSelected by mutableStateOf(setOf<Int>())
+    var reelCount by mutableStateOf(5)
+    var reelSec by mutableStateOf(45)
+    var reelHook by mutableStateOf(true)
+    var reelsBusy by mutableStateOf(false)
+
+    fun findReels() {
+        if (!hasService) { say("Primero configura el servicio en Ajustes.", "warn"); return }
+        if (tl.subtitles.isEmpty()) { say("Primero genera o importa los subtítulos: la IA elige los reels por lo que se dice.", "warn"); return }
+        val snap = tl; val cl = client()
+        reelsBusy = true
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { cl.reels(snap.subtitles, reelCount, reelSec, snap.totalMs, aiLang) } }
+            reelsBusy = false
+            r.onSuccess { reelPicks = it; reelSelected = it.indices.toSet(); say(if (it.isEmpty()) "La IA no encontró tramos buenos. Prueba con otra duración." else "${it.size} reels propuestos. Elige y crea los proyectos.", if (it.isEmpty()) "warn" else "ok") }
+                .onFailure { say(it.message ?: "No pude pedir los reels.", "error") }
+        }
+    }
+
+    /** Crea un proyecto vertical por tramo. Los tramos son de la línea de tiempo actual (con sus subtítulos y estilo). */
+    fun createReelProjects(windows: List<Triple<Long, Long, String>>) {
+        if (windows.isEmpty()) return
+        val base = projectName.ifBlank { "Video" }
+        val n0 = projects.count { it.name.startsWith("Reel ") }
+        windows.forEachIndexed { i, (from, to, title) ->
+            val name = "Reel ${n0 + i + 1} – " + title.ifBlank { base }
+            val id = store.create(name)
+            var t = TimelineOps.setFitAll(TimelineOps.reel(tl, from, to), 0f)
+            if (reelHook && title.isNotBlank() && t.totalMs > 1_500) t = TimelineOps.addText(t, TextOverlay(text = title.take(60), startMs = 0, endMs = minOf(3_000L, t.totalMs), yFraction = 0.2f))
+            store.save(id, name, t, "Vertical1080")
+        }
+        refreshProjects(); say("${windows.size} reel(s) creados en Proyectos (verticales).", "ok")
+    }
+    fun clipToReel(c: TimelineClip) {
+        val start = tl.startOf(tl.clips.indexOf(c))
+        createReelProjects(listOf(Triple(start, start + c.durationMs, c.name.substringBeforeLast('.'))))
     }
 
     // ---------- exportación ----------

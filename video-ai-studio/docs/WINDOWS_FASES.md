@@ -16,6 +16,9 @@ Botón «Exportar» → MP4 vertical/horizontal/cuadrado con recorte, velocidad,
 - «Generar con IA» (pestaña Subtítulos): FFmpeg saca el audio (mono, por partes de 2 min), solo el audio viaja al servicio, cada parte queda guardada y si falla continúa desde ahí; reintenta si el servicio está ocupado; divide frases largas. Probado con un servicio simulado y audio real (partes, reanudación, desfase de tiempos). **No probado con Gemini/Groq reales.** Diferencia con Android: no ajusta los tiempos a los silencios de la voz.
 - «Ver con audio»: genera un borrador a media resolución y lo abre en tu reproductor de Windows (con audio, subtítulos y música). No es reproducción dentro de la ventana.
 
-## Fase 2c (pendiente)
-Reproducción dentro de la ventana · reels · asistente · música/voz · estabilización/color/FX · imágenes IA.
+## Fase 2c (hecha): reels
+Pestaña «Reels»: la IA propone tramos a partir del TEXTO de los subtítulos (cantidad 3/5/8, 30/45/60 s); eliges y se crean proyectos verticales («Reel N – título») con subtítulos del tramo, encuadre lleno y título como gancho. Botón por clip «Crear reel con este clip». Probado el recorte del tramo (pruebas); la llamada a la IA no se probó con el servicio real. No centra a la persona (sin detección de caras) ni elige música.
+
+## Fase 2d (pendiente)
+Reproducción dentro de la ventana · asistente · música/voz · estabilización/color/FX · imágenes IA.
 Mientras tanto, exporta desde Android: los proyectos son compatibles.
