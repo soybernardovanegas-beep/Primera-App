@@ -78,6 +78,18 @@ class ExportRequest(val tl: Timeline, val format: ExportFormat, val out: File, v
 object Exporter {
     private fun f(x: Double) = String.format(Locale.US, "%.3f", x)
 
+    /** Filtros de color (brillo, contraste, saturación, temperatura y filtro) o null si es neutro. */
+    fun colorFilters(c: ColorAdjust): String? {
+        if (c.isNeutral) return null
+        val l = mutableListOf<String>()
+        if (c.brightness != 0f || c.contrast != 0f || c.saturation != 0f) l += "eq=brightness=${f(c.brightness.toDouble())}:contrast=${f(1.0 + c.contrast)}:saturation=${f(1.0 + c.saturation)}"
+        var t = c.temperature.toDouble()
+        if (c.filter == ColorFilter.WARM) t += 0.5 else if (c.filter == ColorFilter.COOL) t -= 0.5
+        if (t != 0.0) { val k = t.coerceIn(-1.0, 1.0) * 0.2; l += "colorbalance=rs=${f(k)}:gs=0:bs=${f(-k)}:rm=${f(k)}:bm=${f(-k)}" }
+        if (c.filter == ColorFilter.BW) l += "hue=s=0"
+        return l.joinToString(",").ifEmpty { null }
+    }
+
     /** Arma la orden de FFmpeg. Devuelve (argumentos, nombre del .ass escrito en [workDir]). Lanza si falta algún video. */
     fun command(ff: String, r: ExportRequest, workDir: File): List<String> {
         val tl = r.tl; val w = r.w; val h = r.h
@@ -91,12 +103,18 @@ object Exporter {
             val sp = c.speed.toDouble()
             val dur = c.durationMs / 1000.0
             val fit = c.fitAmount >= 0.5f
-            val scale = if (fit) "scale=$w:$h:force_original_aspect_ratio=decrease,pad=$w:$h:(ow-iw)/2:(oh-ih)/2:black" else "scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h"
+            val pre = StringBuilder()
+            when (((c.rotation % 360) + 360) % 360) { 90 -> pre.append("transpose=2,"); 180 -> pre.append("hflip,vflip,"); 270 -> pre.append("transpose=1,") }
+            if (c.zoom > 1.001f) pre.append("crop=iw/${f(c.zoom.toDouble())}:ih/${f(c.zoom.toDouble())}:(iw-iw/${f(c.zoom.toDouble())})*(1+${f(c.panX.toDouble())})/2:(ih-ih/${f(c.zoom.toDouble())})*(1+${f(c.panY.toDouble())})/2,")
+            val scale = if (fit) "scale=$w:$h:force_original_aspect_ratio=decrease,pad=$w:$h:(ow-iw)/2:(oh-ih)/2:black"
+                else "scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h:(iw-$w)*(1+${f(c.reframeX.toDouble())})/2:(ih-$h)/2"
             val flip = if (c.flipH) ",hflip" else ""
             val fx = StringBuilder()
+            colorFilters(c.color)?.let { fx.append(",").append(it) }
+            if (c.fx.zoomEnd > 1.001f) { val n = (dur * 30).toInt().coerceAtLeast(1); fx.append(",zoompan=z='1+(${f(c.fx.zoomEnd - 1.0)})*on/$n':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${w}x$h:fps=30") }
             if (c.fx.fadeInMs > 0) fx.append(",fade=t=in:st=0:d=${f(c.fx.fadeInMs / 1000.0)}")
             if (c.fx.fadeOutMs > 0) fx.append(",fade=t=out:st=${f((dur - c.fx.fadeOutMs / 1000.0).coerceAtLeast(0.0))}:d=${f(c.fx.fadeOutMs / 1000.0)}")
-            fg.append("[$i:v]setpts=(PTS-STARTPTS)/${f(sp)},$scale,setsar=1,fps=30$flip$fx[v$i];")
+            fg.append("[$i:v]setpts=(PTS-STARTPTS)/${f(sp)},${pre}$scale,setsar=1,fps=30$flip$fx[v$i];")
             val file2 = file
             if (!c.muted && r.hasAudio(file2)) fg.append("[$i:a]atempo=${f(sp)},volume=${f(c.volume.toDouble())},aresample=48000,aformat=channel_layouts=stereo,atrim=0:${f(dur)},asetpts=PTS-STARTPTS[a$i];")
             else fg.append("anullsrc=r=48000:cl=stereo,atrim=0:${f(dur)},asetpts=PTS-STARTPTS[a$i];")

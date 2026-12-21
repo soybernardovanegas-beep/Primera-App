@@ -19,6 +19,9 @@ Botón «Exportar» → MP4 vertical/horizontal/cuadrado con recorte, velocidad,
 ## Fase 2c (hecha): reels
 Pestaña «Reels»: la IA propone tramos a partir del TEXTO de los subtítulos (cantidad 3/5/8, 30/45/60 s); eliges y se crean proyectos verticales («Reel N – título») con subtítulos del tramo, encuadre lleno y título como gancho. Botón por clip «Crear reel con este clip». Probado el recorte del tramo (pruebas); la llamada a la IA no se probó con el servicio real. No centra a la persona (sin detección de caras) ni elige música.
 
-## Fase 2d (pendiente)
+## Fase 2d (hecha): color, encuadre y movimiento
+Pestaña «Color»: brillo, contraste, saturación, temperatura, filtros (B/N, cálido, frío), zoom fijo con desplazamiento, posición de la persona para reels, ver todo el cuadro (barras), zoom lento, entradas/salidas suaves, girar y espejo; por clip o a todos. Se aplican en «Ver con audio» y al exportar (FFmpeg `eq`, `colorbalance`, `crop`, `zoompan`, `fade`). Probado que FFmpeg exporta un clip con todos esos efectos a la vez; la fidelidad visual contra Android no se comparó, y el cuadro de la ventana todavía no muestra el color.
+
+## Fase 2e (pendiente)
 Reproducción dentro de la ventana · asistente · música/voz · estabilización/color/FX · imágenes IA.
 Mientras tanto, exporta desde Android: los proyectos son compatibles.

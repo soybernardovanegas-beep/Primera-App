@@ -80,7 +80,7 @@ private fun ExportDialog(st: AppState) {
             val p = st.exportProgress
             Dim("Duración: ${fmt(st.tl.totalMs)} · ${st.tl.clips.size} clip(s) · ${st.tl.subtitles.size} subtítulos · ${st.tl.texts.size} textos · ${st.tl.tracks.size} pista(s) de audio")
             ExportFormat.entries.forEach { e -> FChip(e.label, st.exportFormat == e, { st.exportFormat = e }, enabled = p == null) }
-            Dim("MP4 (H.264 + AAC). Incluye velocidad, volumen, recorte, fundidos, subtítulos animados, textos y música. Aún no incluye: efectos de color, zoom/encuadre, imágenes IA ni bajar la música cuando hay voz (se exportan solo desde Android).")
+            Dim("MP4 (H.264 + AAC). Incluye velocidad, volumen, recorte, fundidos, subtítulos animados, textos y música. Aún no incluye: imágenes IA, estabilización ni bajar la música cuando hay voz (solo desde Android).")
             if (p != null) { Box(Modifier.fillMaxWidth().height(8.dp).background(f.field, R4)) { Box(Modifier.fillMaxWidth(p).fillMaxHeight().background(f.accent, R4)) }; Dim("Exportando… ${(p * 100).toInt()} %") }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 if (p == null) { FButton("Cerrar", { st.exportOpen = false }); FButton("Elegir archivo y exportar", { st.startExport() }, accent = true) }

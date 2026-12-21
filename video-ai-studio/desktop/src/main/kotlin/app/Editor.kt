@@ -22,7 +22,7 @@ import com.primeraapp.vaistudio.core.*
 fun EditorPage(st: AppState, wide: Boolean) {
     val f = LocalFl.current
     var tab by remember { mutableStateOf(0) }
-    val tabs = listOf("Clips", "Subtítulos", "Estilo", "Texto", "Reels", "Info")
+    val tabs = listOf("Clips", "Subtítulos", "Estilo", "Texto", "Color", "Reels", "Info")
     Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FCard(Modifier.weight(1f).fillMaxWidth()) {
@@ -39,7 +39,7 @@ fun EditorPage(st: AppState, wide: Boolean) {
         FCard(Modifier.width(if (wide) 380.dp else 320.dp).fillMaxHeight(), pad = 10.dp) {
             FlowRowCompat { tabs.forEachIndexed { i, t -> FChip(t, tab == i, { tab = i }) } }
             Box(Modifier.fillMaxSize()) {
-                when (tab) { 0 -> ClipsTab(st); 1 -> SubsTab(st); 2 -> StyleTab(st); 3 -> TextTab(st); 4 -> ReelsTab(st); else -> InfoTab(st) }
+                when (tab) { 0 -> ClipsTab(st); 1 -> SubsTab(st); 2 -> StyleTab(st); 3 -> TextTab(st); 4 -> ColorTab(st); 5 -> ReelsTab(st); else -> InfoTab(st) }
             }
         }
     }
@@ -259,5 +259,38 @@ private fun ReelsTab(st: AppState) {
             }
         }
         if (st.reelPicks.isNotEmpty()) FButton("Crear ${st.reelSelected.size} proyecto(s) de reel", { st.createReelProjects(st.reelSelected.sorted().map { st.reelPicks[it].let { r -> Triple(r.startMs, r.endMs, r.title) } }) }, enabled = st.reelSelected.isNotEmpty(), accent = true)
+    }
+}
+
+@Composable
+private fun ColorTab(st: AppState) {
+    val c = st.selectedClip
+    if (c == null) { Dim("Selecciona un clip en la pestaña Clips."); return }
+    var all by remember { mutableStateOf(false) }
+    fun upd(label: String, f: (TimelineClip) -> TimelineClip) = st.edit(label) { t -> t.copy(clips = t.clips.map { if (all || it.id == c.id) f(it) else it }) }
+    fun col(label: String, n: ColorAdjust) = upd(label) { it.copy(color = n.clamped()) }
+    @Composable fun slider(name: String, v: Float, r: ClosedFloatingPointRange<Float>, set: (Float) -> Unit) { Dim("$name: ${"%.2f".format(v)}"); Slider(v, set, valueRange = r) }
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(c.name, style = Ty.bodyStrong, color = LocalFl.current.text, maxLines = 1)
+        FChip(if (all) "Aplicar a todos los clips" else "Solo este clip", all, { all = !all })
+        Dim("Se ve en «Ver con audio» y al exportar; el cuadro de esta ventana aún no lo refleja.")
+        slider("Brillo", c.color.brightness, -0.4f..0.4f) { col("Brillo", c.color.copy(brightness = it)) }
+        slider("Contraste", c.color.contrast, -0.5f..0.5f) { col("Contraste", c.color.copy(contrast = it)) }
+        slider("Saturación", c.color.saturation, -1f..1f) { col("Saturación", c.color.copy(saturation = it)) }
+        slider("Temperatura (frío ↔ cálido)", c.color.temperature, -1f..1f) { col("Temperatura", c.color.copy(temperature = it)) }
+        Dim("Filtro"); FlowRowCompat { ColorFilter.entries.forEach { fl -> FChip(fl.label, c.color.filter == fl, { col("Filtro", c.color.copy(filter = fl)) }) } }
+        FButton("Quitar color", { col("Quitar color", ColorAdjust()) }, compact = true, enabled = !c.color.isNeutral)
+        Spacer(Modifier.height(6.dp)); Text("Encuadre y movimiento", style = Ty.bodyStrong, color = LocalFl.current.text)
+        slider("Zoom fijo", c.zoom, 1f..4f) { v -> upd("Zoom") { it.copy(zoom = v) } }
+        if (c.zoom > 1f) { slider("Mover horizontal", c.panX, -1f..1f) { v -> upd("Mover") { it.copy(panX = v) } }; slider("Mover vertical", c.panY, -1f..1f) { v -> upd("Mover") { it.copy(panY = v) } } }
+        slider("Persona a la izquierda ↔ derecha (reels)", c.reframeX, -1f..1f) { v -> upd("Reencuadre") { it.copy(reframeX = v) } }
+        slider("Ver todo el cuadro (barras)", c.fitAmount, 0f..1f) { v -> upd("Ajuste") { it.copy(fitAmount = v) } }
+        slider("Zoom lento hasta", c.fx.zoomEnd, 1f..1.5f) { v -> upd("Zoom lento") { it.copy(fx = it.fx.copy(zoomEnd = v).clamped()) } }
+        slider("Entrada suave (s)", c.fx.fadeInMs / 1000f, 0f..2f) { v -> upd("Entrada suave") { it.copy(fx = it.fx.copy(fadeInMs = (v * 1000).toLong()).clamped()) } }
+        slider("Salida suave (s)", c.fx.fadeOutMs / 1000f, 0f..2f) { v -> upd("Salida suave") { it.copy(fx = it.fx.copy(fadeOutMs = (v * 1000).toLong()).clamped()) } }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FButton("Girar 90°", { upd("Girar") { x -> x.copy(rotation = (x.rotation + 90) % 360) } }, compact = true)
+            FChip("Espejo", c.flipH, { upd("Espejo") { it.copy(flipH = !it.flipH) } })
+        }
     }
 }
