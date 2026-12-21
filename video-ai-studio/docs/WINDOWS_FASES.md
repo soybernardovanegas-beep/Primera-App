@@ -32,9 +32,11 @@ Pestaña «Color»: brillo, contraste, saturación, temperatura, filtros (B/N, c
 - Botón ▶ del editor: reproduce dentro de la ventana con audio (FFmpeg decodifica el audio de los clips y suena por Java Sound; la imagen se refresca unas ~8 veces por segundo, sin color/efectos, para mantener el ritmo). Probado: el audio de la línea de tiempo sale de FFmpeg con el tamaño exacto esperado; **no se pudo oír ni medir la sincronía (no hay tarjeta de sonido en el entorno de pruebas)**.
 - «Estabilizar al exportar» (pestaña Color): FFmpeg `vidstabdetect` + `vidstabtransform` por clip. Probado exportando con un clip estabilizado. Requiere un FFmpeg con vidstab (la build «full» de gyan.dev lo trae); si no lo trae, el clip sale sin estabilizar. En Android, un proyecto marcado así aparece como «Estabilización aplicada» con 8 % de zoom y sin corrección (no la recalcula).
 
+## Fase 2g (hecha): exportar en partes
+Videos de más de 6 min con 2 o más clips se exportan por partes de ~3 min (cortes solo entre clips; subtítulos, textos, imágenes y música se reparten por parte) y se unen sin recodificar (`concat`). Cada parte queda guardada en `%APPDATA%\VideoAIStudio\export_partes`; si falla o cancelas, al volver a exportar se retoman. Probado con FFmpeg real y umbrales pequeños (3 partes, fallo en la última, reanudación y unión, duración 15 s correcta). No probado con un video real de 15+ minutos; el audio puede tener un pequeño clic en las uniones.
+
 ## Pendiente / decisiones
 - Voz con IA (texto a voz): no hecha (el servicio no la ofrece hoy).
-- Exportar en partes: no hace falta en Windows (sin el límite de tiempos del muxer de Android); no se probó con videos de más de 15 min.
 - Quitar silencios no vuelve a calcular los subtítulos ya hechos.
 
 Reproducción dentro de la ventana · asistente · música/voz · estabilización/color/FX · imágenes IA.

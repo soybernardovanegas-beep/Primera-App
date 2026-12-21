@@ -186,4 +186,38 @@ object Exporter {
             return if (p.exitValue() == 0 && r.out.length() > 0) null else (err.toString().trim().ifBlank { "FFmpeg terminó con error ${p.exitValue()}." })
         } finally { work.deleteRecursively() }
     }
+
+    /**
+     * Exporta en partes (videos largos): cada parte con sus clips completos, guardadas en [cacheRoot]/<huella>/parte_i.mp4 + .ok; si falla,
+     * al volver a exportar se retoman las ya listas. Al final se unen sin recodificar. Devuelve null si salió bien o el mensaje de error.
+     */
+    fun runParts(ff: Ffmpeg, r: ExportRequest, cacheRoot: File, onProgress: (Float) -> Unit, cancelled: () -> Boolean,
+                 longMs: Long = ExportParts.LONG_MS, targetMs: Long = ExportParts.TARGET_MS, onNote: (String) -> Unit = {}): String? {
+        val parts = ExportParts.split(r.tl, longMs, targetMs)
+        if (parts.size < 2) return run(ff, r, onProgress, cancelled)
+        val key = java.security.MessageDigest.getInstance("SHA-256").digest((com.primeraapp.vaistudio.projects.TimelineJson.toJson(r.tl).toString() + r.format + r.draft).toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
+        val dir = File(cacheRoot, key).also { it.mkdirs() }
+        cacheRoot.listFiles()?.filter { it.isDirectory && it.name != key && System.currentTimeMillis() - it.lastModified() > 48 * 3600_000L }?.forEach { it.deleteRecursively() }
+        var reused = 0
+        for ((i, p) in parts.withIndex()) {
+            val file = File(dir, "parte_$i.mp4"); val ok = File(dir, "parte_$i.ok")
+            if (ok.exists() && file.length() > 0) { reused++; onProgress((i + 1f) / (parts.size + 1)); continue }
+            file.delete()
+            val err = run(ff, ExportRequest(p.timeline, r.format, file, r.resolve, r.hasAudio, r.draft), { onProgress((i + it) / (parts.size + 1)) }, cancelled)
+            if (err != null) {
+                val saved = parts.indices.count { File(dir, "parte_$it.ok").exists() }
+                return if (err == "Exportación cancelada.") err else "$err — Guardé el avance ($saved de ${parts.size} partes): al volver a exportar continúa desde ahí."
+            }
+            ok.writeText("ok")
+        }
+        if (reused > 0) onNote("Retomé $reused de ${parts.size} partes que ya estaban exportadas.")
+        val list = File(dir, "lista.txt").also { f -> f.writeText(parts.indices.joinToString("\n") { "file 'parte_$it.mp4'" }) }
+        val q = ProcessBuilder(ff.ffmpegPath, "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list.name, "-c", "copy", "-movflags", "+faststart", r.out.absolutePath)
+            .directory(dir).redirectErrorStream(true).start()
+        val log = q.inputStream.bufferedReader().readText()
+        q.waitFor(30, TimeUnit.MINUTES)
+        if (q.exitValue() != 0 || r.out.length() == 0L) return "No pude unir las ${parts.size} partes (${log.trim().lines().take(2).joinToString(" ")}). Siguen guardadas: vuelve a exportar para intentar unirlas de nuevo."
+        dir.deleteRecursively(); onProgress(1f)
+        return null
+    }
 }

@@ -422,7 +422,7 @@ class AppState(private val scope: CoroutineScope) {
         val req = ExportRequest(tl, exportFormat, target, { clipFile(it) }, { ff.hasAudio(it) })
         exportCancel = false; exportProgress = 0f
         scope.launch {
-            val err = withContext(Dispatchers.IO) { Exporter.run(ff, req, { exportProgress = it }, { exportCancel }) }
+            val err = withContext(Dispatchers.IO) { Exporter.runParts(ff, req, File(DesktopPaths.root, "export_partes"), { exportProgress = it }, { exportCancel }, onNote = { say(it, "info") }) }
             exportProgress = null
             if (err == null) { say("Video exportado: ${target.name}", "ok"); exportOpen = false } else say(err.lines().take(6).joinToString("\n"), "error")
         }
