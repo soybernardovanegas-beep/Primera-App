@@ -168,7 +168,26 @@ function panelRegistro(c) {
     }, '✨ Sugerir con IA'));
   }
 
-  return el('div', { class: 'panel' }, [nota, el('div', { class: 'meta' }, 'Fecha del siguiente paso (opcional):'),
+  var rapidas = ['Buzón de voz', 'Ocupado', 'Apagado', 'Colgó'].map(function (t) {
+    return el('button', {
+      class: 'btn',
+      onclick: function () { nota.value = (nota.value ? nota.value + ', ' : '') + t; }
+    }, t);
+  });
+  var soloNota = el('button', {
+    class: 'btn principal',
+    onclick: function () {
+      servidor('apiAnotar', { id: c.id, nota: nota.value }, function (datos) {
+        abierto = null;
+        actualizar(datos);
+        avisar('Anotación guardada');
+      });
+    }
+  }, '📝 Guardar solo la nota');
+
+  return el('div', { class: 'panel' }, [el('div', { class: 'meta' }, 'Anotación rápida:'),
+    el('div', { class: 'botones' }, rapidas), nota, el('div', { class: 'botones' }, soloNota),
+    el('div', { class: 'meta' }, '¿Qué pasó? (programa el siguiente paso)'), el('div', { class: 'meta' }, 'Fecha del siguiente paso (opcional):'),
     fecha, el('div', { class: 'botones' }, botones), salida]);
 }
 

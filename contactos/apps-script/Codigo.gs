@@ -441,6 +441,22 @@ function registrar_(datos) {
   return paso;
 }
 
+/** Guarda una anotación sin cambiar el estado ni el siguiente paso. */
+function anotar_(datos) {
+  var nota = String(datos.nota || '').trim();
+  if (!nota) throw new Error('Escribe o elige una anotación');
+  var hoy = hoy_();
+  var c = contactos_().filter(function (x) { return x.ID === datos.id; })[0];
+  if (!c) throw new Error('Ese contacto ya no está en la hoja');
+  c.Notas = (c.Notas ? c.Notas + '\n' : '') + hoy + ': ' + nota;
+  escribir_('Contactos', c);
+  agregarFilas_('Historial', [{
+    Fecha: hoy, Hora: horaActual_(), ID: c.ID, Nombre: c.Nombre, Canal: 'Nota',
+    Resultado: 'Anotación', Nota: nota, 'Próxima acción': c['Próxima acción'],
+    'Fecha próxima': c['Fecha próxima acción']
+  }]);
+}
+
 // ---------- Resumen diario e IA ----------
 
 function hayClave_() {
@@ -583,6 +599,12 @@ var OPERACIONES_ = {
       return datos_();
     });
   },
+  apiAnotar: function (d) {
+    return conBloqueo_(function () {
+      anotar_(d);
+      return datos_();
+    });
+  },
   apiResumen: function () {
     return conBloqueo_(function () {
       generarResumen_(hoy_());
@@ -596,6 +618,7 @@ var OPERACIONES_ = {
 function apiDatos() { exigirDueno_(); return OPERACIONES_.apiDatos(); }
 function apiAgregar(d) { exigirDueno_(); return OPERACIONES_.apiAgregar(d); }
 function apiRegistrar(d) { exigirDueno_(); return OPERACIONES_.apiRegistrar(d); }
+function apiAnotar(d) { exigirDueno_(); return OPERACIONES_.apiAnotar(d); }
 function apiResumen() { exigirDueno_(); return OPERACIONES_.apiResumen(); }
 function apiSugerir(id) { exigirDueno_(); return OPERACIONES_.apiSugerir(id); }
 
@@ -631,6 +654,7 @@ function datos_() {
 
   var dias = {};
   leer_('Historial').forEach(function (h) {
+    if (h.Canal === 'Nota') return;
     var f = fecha_(h.Fecha);
     dias[f] = dias[f] || { fecha: f, llamadas: 0, whatsapps: 0 };
     if (h.Canal === 'Llamada') dias[f].llamadas++;

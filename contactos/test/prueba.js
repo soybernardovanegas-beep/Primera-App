@@ -72,6 +72,15 @@ d = ctx.apiResumen();
 assert.strictEqual(d.registro.length, 2);
 assert.match(d.registro[0].resumen, /llamadas/);
 
+// Anotación suelta: no cambia el siguiente paso ni cuenta como llamada.
+const antes = de('Fabio');
+d = ctx.apiAnotar({ id: id('Fabio'), nota: 'Buzón de voz' });
+assert.match(de('Fabio').notas, /Buzón de voz/);
+assert.strictEqual(de('Fabio').accion, antes.accion);
+assert.strictEqual(de('Fabio').fecha, antes.fecha);
+assert.strictEqual(de('Fabio').llamadas, 0);
+assert.throws(() => ctx.apiAnotar({ id: id('Fabio'), nota: ' ' }), /anotación/);
+
 // Domingo: no se arman bloques.
 fecha('2026-12-27');
 d = ctx.apiDatos();
