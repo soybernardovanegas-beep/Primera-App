@@ -28,9 +28,11 @@ Pestaña «Color»: brillo, contraste, saturación, temperatura, filtros (B/N, c
 - Pestaña «Asistente»: plan en lenguaje natural (velocidad, volumen, silenciar, duración, formato, estilo de subtítulos, textos, subtítulos, quitar silencios con `silencedetect`). Muestra el plan y pide aplicar; se deshace paso a paso.
 - Probado con FFmpeg real: exportación con imagen + música con ducking + todos los efectos, y detección de silencios. Las llamadas a IA (imagen, asistente) no se probaron con el servicio real.
 
+## Fase 2f (hecha): reproducción en la ventana y estabilización
+- Botón ▶ del editor: reproduce dentro de la ventana con audio (FFmpeg decodifica el audio de los clips y suena por Java Sound; la imagen se refresca unas ~8 veces por segundo, sin color/efectos, para mantener el ritmo). Probado: el audio de la línea de tiempo sale de FFmpeg con el tamaño exacto esperado; **no se pudo oír ni medir la sincronía (no hay tarjeta de sonido en el entorno de pruebas)**.
+- «Estabilizar al exportar» (pestaña Color): FFmpeg `vidstabdetect` + `vidstabtransform` por clip. Probado exportando con un clip estabilizado. Requiere un FFmpeg con vidstab (la build «full» de gyan.dev lo trae); si no lo trae, el clip sale sin estabilizar. En Android, un proyecto marcado así aparece como «Estabilización aplicada» con 8 % de zoom y sin corrección (no la recalcula).
+
 ## Pendiente / decisiones
-- Reproducción dentro de la ventana: no hecha (se usa «Ver con audio» con tu reproductor).
-- Estabilización: no hecha (depende de vidstab, que no viene en todas las builds de FFmpeg).
 - Voz con IA (texto a voz): no hecha (el servicio no la ofrece hoy).
 - Exportar en partes: no hace falta en Windows (sin el límite de tiempos del muxer de Android); no se probó con videos de más de 15 min.
 - Quitar silencios no vuelve a calcular los subtítulos ya hechos.

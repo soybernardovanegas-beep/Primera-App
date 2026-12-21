@@ -110,13 +110,14 @@ object Exporter {
             if (c.zoom > 1.001f) pre.append("crop=iw/${f(c.zoom.toDouble())}:ih/${f(c.zoom.toDouble())}:(iw-iw/${f(c.zoom.toDouble())})*(1+${f(c.panX.toDouble())})/2:(ih-ih/${f(c.zoom.toDouble())})*(1+${f(c.panY.toDouble())})/2,")
             val scale = if (fit) "scale=$w:$h:force_original_aspect_ratio=decrease,pad=$w:$h:(ow-iw)/2:(oh-ih)/2:black"
                 else "scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h:(iw-$w)*(1+${f(c.reframeX.toDouble())})/2:(ih-$h)/2"
+            val stab = if (c.stab != null && File(workDir, "stab_$i.trf").exists()) "vidstabtransform=input=stab_$i.trf:smoothing=12:zoom=${(((c.stab!!.zoom - 1f) * 100).coerceIn(0f, 20f)).toInt()},unsharp=5:5:0.4," else ""
             val flip = if (c.flipH) ",hflip" else ""
             val fx = StringBuilder()
             colorFilters(c.color)?.let { fx.append(",").append(it) }
             if (c.fx.zoomEnd > 1.001f) { val n = (dur * 30).toInt().coerceAtLeast(1); fx.append(",zoompan=z='1+(${f(c.fx.zoomEnd - 1.0)})*on/$n':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${w}x$h:fps=30") }
             if (c.fx.fadeInMs > 0) fx.append(",fade=t=in:st=0:d=${f(c.fx.fadeInMs / 1000.0)}")
             if (c.fx.fadeOutMs > 0) fx.append(",fade=t=out:st=${f((dur - c.fx.fadeOutMs / 1000.0).coerceAtLeast(0.0))}:d=${f(c.fx.fadeOutMs / 1000.0)}")
-            fg.append("[$i:v]setpts=(PTS-STARTPTS)/${f(sp)},${pre}$scale,setsar=1,fps=30$flip$fx[v$i];")
+            fg.append("[$i:v]setpts=(PTS-STARTPTS)/${f(sp)},${pre}$stab$scale,setsar=1,fps=30$flip$fx[v$i];")
             val file2 = file
             if (!c.muted && r.hasAudio(file2)) fg.append("[$i:a]atempo=${f(sp)},volume=${f(c.volume.toDouble())},aresample=48000,aformat=channel_layouts=stereo,atrim=0:${f(dur)},asetpts=PTS-STARTPTS[a$i];")
             else fg.append("anullsrc=r=48000:cl=stereo,atrim=0:${f(dur)},asetpts=PTS-STARTPTS[a$i];")
@@ -164,6 +165,13 @@ object Exporter {
     fun run(ff: Ffmpeg, r: ExportRequest, onProgress: (Float) -> Unit, cancelled: () -> Boolean): String? {
         val work = java.nio.file.Files.createTempDirectory("vais_export").toFile()
         try {
+            r.tl.clips.forEachIndexed { i, c -> if (c.stab != null) {
+                val file = r.resolve(c) ?: return@forEachIndexed
+                val q = ProcessBuilder(ff.ffmpegPath, "-y", "-hide_banner", "-loglevel", "error", "-ss", f(c.startMs / 1000.0), "-t", f((c.endMs - c.startMs) / 1000.0), "-i", file.absolutePath,
+                    "-vf", "vidstabdetect=result=stab_$i.trf:shakiness=5", "-an", "-f", "null", "-").directory(work).redirectErrorStream(true).start()
+                q.inputStream.readBytes(); q.waitFor(20, TimeUnit.MINUTES)   // si el FFmpeg no trae vidstab no se crea el .trf y ese clip sale sin estabilizar
+                if (cancelled()) return "Exportación cancelada."
+            } }
             val cmd = try { command(ff.ffmpegPath, r, work) } catch (e: IllegalStateException) { return e.message } catch (e: IllegalArgumentException) { return e.message }
             val total = r.tl.totalMs.coerceAtLeast(1)
             val p = ProcessBuilder(cmd).directory(work).redirectErrorStream(false).start()

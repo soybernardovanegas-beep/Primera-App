@@ -18,7 +18,7 @@ class ExportTest {
             clips = listOf(TimelineClip(assetId = "a", uri = a.toURI().toString(), name = "a", sourceDurationMs = 4000, startMs = 500, endMs = 3500, speed = 1.5f,
                     color = ColorAdjust(brightness = 0.1f, contrast = 0.2f, saturation = -0.3f, temperature = 0.4f, filter = ColorFilter.WARM), zoom = 1.5f, panX = 0.5f, reframeX = 0.3f, rotation = 90, flipH = true,
                     fx = ClipFx(fadeInMs = 300, fadeOutMs = 300, zoomEnd = 1.2f)),
-                TimelineClip(assetId = "b", uri = b.toURI().toString(), name = "b", sourceDurationMs = 3000, fitAmount = 1f)),
+                TimelineClip(assetId = "b", uri = b.toURI().toString(), name = "b", sourceDurationMs = 3000, fitAmount = 1f, stab = StabTrack(-1, 0, FloatArray(0), FloatArray(0), 1.08f))),
             subtitles = listOf(SubtitleCue(startMs = 100, endMs = 1800, text = "Hola mundo {prueba}\ncon salto")),
             texts = listOf(TextOverlay(text = "Gancho", startMs = 0, endMs = 2000, anim = TextAnim.POP)),
             tracks = listOf(AudioTrack(kind = TrackKind.MUSIC, uri = m.toURI().toString(), name = "m", durationMs = 4000, startMs = 0, volume = 0.3f)),

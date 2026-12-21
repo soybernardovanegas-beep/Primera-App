@@ -123,7 +123,7 @@ class AppState(private val scope: CoroutineScope) {
     private fun fixSelection() { if (tl.clips.none { it.id == selectedClipId }) selectedClipId = tl.clips.firstOrNull()?.id; playheadMs = playheadMs.coerceAtMost(tl.totalMs) }
 
     val selectedClip get() = tl.clips.firstOrNull { it.id == selectedClipId }
-    fun seek(ms: Long) { playheadMs = ms.coerceIn(0, tl.totalMs); tl.locate(playheadMs)?.let { selectedClipId = it.clip.id } }
+    fun seek(ms: Long) { if (playing) stopPlay(); playheadMs = ms.coerceIn(0, tl.totalMs); tl.locate(playheadMs)?.let { selectedClipId = it.clip.id } }
 
     fun moveClip(id: String, delta: Int) {
         val i = tl.clips.indexOfFirst { it.id == id }; if (i < 0) return
@@ -218,6 +218,33 @@ class AppState(private val scope: CoroutineScope) {
                 .onFailure { say(it.message ?: "No pude generar los subtítulos.", "error") }
         }
     }
+
+    // ---------- reproducción ----------
+    var playing by mutableStateOf(false)
+    private val audio = AudioPlayer()
+    private var playJob: Job? = null
+    fun togglePlay() {
+        if (playing) { stopPlay(); return }
+        if (tl.clips.isEmpty()) return
+        val ff = ffmpeg ?: run { say("Para reproducir hace falta FFmpeg (Ajustes).", "warn"); return }
+        if (tl.clips.any { clipFile(it) == null }) { say("Falta algún video: usa «Ubicar video».", "error"); return }
+        if (playheadMs >= tl.totalMs - 100) playheadMs = 0
+        playing = true
+        audio.start(ff, tl, playheadMs) { clipFile(it) }
+        val t0 = System.nanoTime(); val p0 = playheadMs
+        playJob = scope.launch {
+            var warned = false
+            while (playing) {
+                delay(100)
+                val next = p0 + (System.nanoTime() - t0) / 1_000_000
+                if (next >= tl.totalMs) { playheadMs = tl.totalMs; break }
+                playheadMs = next; tl.locate(next)?.let { selectedClipId = it.clip.id }
+                if (!warned && audio.failed != null) { warned = true; say(audio.failed!!, "warn") }
+            }
+            stopPlay()
+        }
+    }
+    fun stopPlay() { playing = false; playJob?.cancel(); audio.stop() }
 
     // ---------- audio (música / voz) ----------
     fun addTrack(kind: TrackKind) {

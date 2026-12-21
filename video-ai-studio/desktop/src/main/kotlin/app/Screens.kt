@@ -36,9 +36,9 @@ fun HomePage(st: AppState) {
                 st.projects.take(4).forEach { p -> Row(Modifier.fillMaxWidth().clickable { st.openProject(p.id) }.padding(vertical = 4.dp)) { Text(p.name, style = Ty.body, color = f.text, modifier = Modifier.weight(1f), maxLines = 1); Dim(ago(p.updatedAt)) } }
             }
         }
-        FCard(title = "Qué falta (fase 2)") {
-            Dim("Reproducción dentro de la ventana · estabilización · voz con IA (texto a voz).")
-            Dim("Ya puedes exportar a MP4 desde el botón «Exportar» (sin imágenes IA ni estabilización: esos salen desde Android). Los proyectos son compatibles en ambos sentidos.")
+        FCard(title = "Qué falta") {
+            Dim("Voz con IA (texto a voz): el servicio no la ofrece todavía.")
+            Dim("Ya puedes exportar a MP4 desde el botón «Exportar» . Los proyectos son compatibles en ambos sentidos.")
         }
     }
 }

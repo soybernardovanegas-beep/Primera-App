@@ -50,6 +50,7 @@ private fun Transport(st: AppState) {
     val f = LocalFl.current
     val total = st.tl.totalMs
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        FIconButton(if (st.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (st.playing) "Pausar" else "Reproducir", { st.togglePlay() }, total > 0, selected = st.playing)
         FIconButton(Icons.Rounded.SkipPrevious, "Clip anterior", { val i = st.tl.locate(st.playheadMs)?.index ?: 0; st.seek(st.tl.startOf((i - 1).coerceAtLeast(0))) }, st.tl.clips.isNotEmpty())
         FIconButton(Icons.Rounded.Replay5, "Atrás 5 s", { st.seek(st.playheadMs - 5000) }, total > 0)
         FIconButton(Icons.Rounded.FastRewind, "Atrás 1 s", { st.seek(st.playheadMs - 1000) }, total > 0)
@@ -62,7 +63,7 @@ private fun Transport(st: AppState) {
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FButton("Ver con audio", { st.preview() }, icon = Icons.Rounded.PlayArrow, enabled = total > 0, tooltip = "Genera una vista previa rápida (media resolución) y la abre en tu reproductor")
-        Dim("Reproducción dentro de la ventana: pendiente. Aquí revisas cuadro por cuadro; «Ver con audio» abre un borrador en tu reproductor.")
+        Dim("▶ reproduce con audio dentro de la ventana (imagen a pocos cuadros por segundo, sin efectos de color). «Ver con audio» abre un borrador con todo, a velocidad real.")
     }
 }
 
@@ -288,8 +289,9 @@ private fun ColorTab(st: AppState) {
         slider("Zoom lento hasta", c.fx.zoomEnd, 1f..1.5f) { v -> upd("Zoom lento") { it.copy(fx = it.fx.copy(zoomEnd = v).clamped()) } }
         slider("Entrada suave (s)", c.fx.fadeInMs / 1000f, 0f..2f) { v -> upd("Entrada suave") { it.copy(fx = it.fx.copy(fadeInMs = (v * 1000).toLong()).clamped()) } }
         slider("Salida suave (s)", c.fx.fadeOutMs / 1000f, 0f..2f) { v -> upd("Salida suave") { it.copy(fx = it.fx.copy(fadeOutMs = (v * 1000).toLong()).clamped()) } }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRowCompat {
             FButton("Girar 90°", { upd("Girar") { x -> x.copy(rotation = (x.rotation + 90) % 360) } }, compact = true)
+            FChip("Estabilizar al exportar", c.stab != null, { upd("Estabilizar") { it.copy(stab = if (it.stab == null) StabTrack(-1, 0, FloatArray(0), FloatArray(0), 1.08f) else null) } })
             FChip("Espejo", c.flipH, { upd("Espejo") { it.copy(flipH = !it.flipH) } })
         }
     }

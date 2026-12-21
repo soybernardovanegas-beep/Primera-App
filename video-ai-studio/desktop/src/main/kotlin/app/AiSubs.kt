@@ -12,18 +12,20 @@ object AiSubs {
     private fun f(x: Double) = String.format(Locale.US, "%.3f", x)
 
     /** Orden de FFmpeg que deja en [out] (.m4a mono) el audio de [tl] (solo los clips, con velocidad/volumen/silencio). */
-    fun audioCommand(ff: String, tl: Timeline, resolve: (TimelineClip) -> File?, hasAudio: (File) -> Boolean, out: File): List<String> {
+    fun audioCommand(ff: String, tl: Timeline, resolve: (TimelineClip) -> File?, hasAudio: (File) -> Boolean, out: File?, rate: Int = 16000, stereo: Boolean = false): List<String> {
+        val cl = if (stereo) "stereo" else "mono"
         val args = mutableListOf(ff, "-y", "-hide_banner", "-loglevel", "error")
         val fg = StringBuilder()
         tl.clips.forEachIndexed { i, c ->
             val file = resolve(c) ?: throw IllegalStateException("No encuentro el video «${c.name}». Usa «Ubicar video» en el panel de clips.")
             args += listOf("-vn", "-ss", f(c.startMs / 1000.0), "-t", f((c.endMs - c.startMs) / 1000.0), "-i", file.absolutePath)
             val dur = c.durationMs / 1000.0
-            if (!c.muted && hasAudio(file)) fg.append("[$i:a]atempo=${f(c.speed.toDouble())},volume=${f(c.volume.toDouble())},aresample=16000,aformat=channel_layouts=mono,atrim=0:${f(dur)},asetpts=PTS-STARTPTS[a$i];")
-            else fg.append("anullsrc=r=16000:cl=mono,atrim=0:${f(dur)},asetpts=PTS-STARTPTS[a$i];")
+            if (!c.muted && hasAudio(file)) fg.append("[$i:a]atempo=${f(c.speed.toDouble())},volume=${f(c.volume.toDouble())},aresample=$rate,aformat=channel_layouts=$cl,atrim=0:${f(dur)},asetpts=PTS-STARTPTS[a$i];")
+            else fg.append("anullsrc=r=$rate:cl=$cl,atrim=0:${f(dur)},asetpts=PTS-STARTPTS[a$i];")
         }
         fg.append(tl.clips.indices.joinToString("") { "[a$it]" }).append("concat=n=${tl.clips.size}:v=0:a=1[aout]")
-        args += listOf("-filter_complex", fg.toString(), "-map", "[aout]", "-c:a", "aac", "-b:a", "48k", "-ac", "1", out.absolutePath)
+        args += listOf("-filter_complex", fg.toString(), "-map", "[aout]")
+        args += if (out != null) listOf("-c:a", "aac", "-b:a", "48k", "-ac", "1", out.absolutePath) else listOf("-f", "s16le", "-ar", "$rate", "-ac", if (stereo) "2" else "1", "pipe:1")
         return args
     }
 
