@@ -41,3 +41,17 @@ Videos de más de 6 min con 2 o más clips se exportan por partes de ~3 min (cor
 
 Reproducción dentro de la ventana · asistente · música/voz · estabilización/color/FX · imágenes IA.
 Mientras tanto, exporta desde Android: los proyectos son compatibles.
+
+## Fase 3 (hecha): 10 mejoras
+1. **Línea de tiempo con miniaturas y onda de audio** (FFmpeg: un cuadro por clip y picos de volumen cada 50 ms).
+2. **Arrastrar clips para reordenar y sus bordes para recortar** (se aplica al soltar; se deshace con Ctrl+Z).
+3. **Cola de exportación en segundo plano** (página «Exportaciones»: de a uno, con avance, cancelar y abrir carpeta; usa partes para videos largos).
+4. **Exportar todos los reels** (Proyectos → botón; una carpeta, verticales, nombres ordenados).
+5. **Plantilla de anuncio** (pestaña «Anuncio»): gancho / oferta / llamado con textos que escribe el usuario dentro de las zonas seguras, y zonas seguras sombreadas en la vista previa.
+6. **Mejorar iluminación automáticamente** (pestaña Color): mide brillo, contraste y color con `signalstats` y propone los ajustes (editables).
+7. **Fondo difuminado** en lugar de barras negras (opción en Exportar y Ajustes).
+8. **Ajuste fino de subtítulos sobre la onda de audio** (arrastrar inicio y fin del subtítulo seleccionado).
+9. **Lote**: varios videos → (silencios, subtítulos con IA, estilo del proyecto) → cola de exportación.
+10. **Copias y recuperación**: últimas 20 versiones por proyecto (Info → Restaurar), copia a una carpeta elegida al guardar, y recuperación tras un cierre inesperado (guarda cada 20 s lo no guardado y ofrece recuperarlo al abrir).
+
+Probado con FFmpeg real: ondas, estadísticas, recorte de silencios, exportación con fondo difuminado, cola secuencial, versiones/recuperación/copias, plantilla. **No probado** (necesita ratón/pantalla real): el arrastre en la línea de tiempo y en la onda del subtítulo, ni nada en Windows. La IA del lote reutiliza la de subtítulos (probada con servicio simulado).

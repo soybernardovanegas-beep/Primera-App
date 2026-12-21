@@ -19,8 +19,17 @@ import java.util.UUID
 
 enum class Page(val label: String, val icon: ImageVector) {
     HOME("Inicio", Icons.Rounded.Home), PROJECTS("Proyectos", Icons.Rounded.FolderOpen), EDITOR("Editor", Icons.Rounded.ContentCut),
+    QUEUE("Exportaciones", Icons.Rounded.Download), BATCH("Lote", Icons.Rounded.DynamicFeed),
     AI("Inteligencia artificial", Icons.Rounded.AutoAwesome), SETTINGS("Ajustes", Icons.Rounded.Settings),
 }
+
+class QJob(val id: Int, val name: String, val req: ExportRequest) {
+    var status by mutableStateOf("En cola")   // En cola · Exportando · Listo · Error · Cancelado
+    var progress by mutableStateOf(0f)
+    var error by mutableStateOf<String?>(null)
+    @Volatile var cancel = false
+}
+class BatchItem(val name: String) { var status by mutableStateOf("Pendiente") }
 
 class Confirm(val title: String, val text: String, val action: String, val run: () -> Unit)
 
@@ -88,7 +97,7 @@ class AppState(private val scope: CoroutineScope) {
     fun save(quiet: Boolean = false) {
         if (projectId == null) { projectId = store.create(projectName) }
         runCatching { store.save(projectId!!, projectName, tl, presetKey) }
-            .onSuccess { savedTimeline = tl; savedAt = System.currentTimeMillis(); refreshProjects(); if (!quiet) say("Proyecto guardado.", "ok") }
+            .onSuccess { savedTimeline = tl; savedAt = System.currentTimeMillis(); refreshProjects(); saveExtras(); if (!quiet) say("Proyecto guardado.", "ok") }
             .onFailure { say("No pude guardar: ${it.message}", "error") }
     }
 
@@ -333,22 +342,9 @@ class AppState(private val scope: CoroutineScope) {
     /** Quita las pausas: FFmpeg detecta silencios en cada clip y el clip se parte en los tramos con voz. */
     fun removeSilences(sensitivity: Float, minMs: Long): String {
         val ff = ffmpeg ?: error("hace falta FFmpeg")
-        val noise = (-45 + 20 * sensitivity).toInt()
-        var removed = 0L
-        val out = mutableListOf<TimelineClip>()
-        tl.clips.forEach { c ->
-            val file = clipFile(c) ?: error("no encuentro «${c.name}»")
-            val sil = ff.silences(file, c.startMs, c.endMs, noise, minMs)
-            var cur = c.startMs
-            val keeps = mutableListOf<LongRange>()
-            sil.sortedBy { it.first }.forEach { s -> val a = maxOf(s.first, c.startMs); val b = minOf(s.last, c.endMs); if (a - cur >= 300) keeps += cur until a; cur = maxOf(cur, b) }
-            if (c.endMs - cur >= 300) keeps += cur until c.endMs
-            if (keeps.isEmpty() || sil.isEmpty()) { out += c; return@forEach }
-            keeps.forEach { k -> out += c.copy(id = UUID.randomUUID().toString(), startMs = k.first, endMs = k.last + 1) }
-            removed += ((c.endMs - c.startMs) - keeps.sumOf { it.last + 1 - it.first }) / 1
-        }
+        val (n, removed) = cutSilences(ff, tl, { clipFile(it) }, sensitivity, minMs)
         if (removed <= 0) return "Silencios: no encontré pausas que cortar"
-        edit("Quitar silencios") { it.copy(clips = out) }
+        edit("Quitar silencios") { n }
         selectedClipId = tl.clips.firstOrNull()?.id
         return "Quité ${"%.1f".format(removed / 1000.0)} s de pausas (los subtítulos ya hechos pueden quedar desfasados: genéralos después)"
     }
@@ -403,7 +399,7 @@ class AppState(private val scope: CoroutineScope) {
         if (tl.clips.isEmpty()) { say("Agrega un video primero.", "warn"); return }
         tl.clips.firstOrNull { clipFile(it) == null }?.let { say("No encuentro «${it.name}». Usa «Ubicar video».", "error"); return }
         val out = File(System.getProperty("java.io.tmpdir"), "vais_vista_previa.mp4")
-        val req = ExportRequest(tl, exportFormat, out, { clipFile(it) }, { ff.hasAudio(it) }, draft = true)
+        val req = ExportRequest(tl, exportFormat, out, { clipFile(it) }, { ff.hasAudio(it) }, draft = true, blurFit = settings.blurFit)
         exportCancel = false; exportProgress = 0f; exportOpen = true
         scope.launch {
             val err = withContext(Dispatchers.IO) { Exporter.run(ff, req, { exportProgress = it }, { exportCancel }) }
@@ -419,16 +415,140 @@ class AppState(private val scope: CoroutineScope) {
         if (missing != null) { say("No encuentro «${missing.name}». Usa «Ubicar video» en el panel de clips.", "error"); return }
         val out = pickFile("Guardar video", false, listOf("mp4"), "$projectName.mp4") ?: return
         val target = if (out.name.lowercase().endsWith(".mp4")) out else File(out.parentFile, out.name + ".mp4")
-        val req = ExportRequest(tl, exportFormat, target, { clipFile(it) }, { ff.hasAudio(it) })
-        exportCancel = false; exportProgress = 0f
+        enqueue(projectName, tl, exportFormat, target)
+        exportOpen = false; say("«$projectName» está en la cola de exportación. Puedes seguir editando.", "ok")
+    }
+
+    // ---------- cola de exportación ----------
+    val queue = mutableStateListOf<QJob>()
+    private var qSeq = 0
+    private var qWorker: Job? = null
+    fun enqueue(name: String, t: Timeline, format: ExportFormat, target: File) {
+        val ff = ffmpeg ?: return
+        val req = ExportRequest(t, format, target, { clipFile(it) }, { ff.hasAudio(it) }, blurFit = settings.blurFit)
+        queue += QJob(++qSeq, name, req)
+        if (qWorker?.isActive != true) qWorker = scope.launch {
+            while (true) {
+                val j = queue.firstOrNull { it.status == "En cola" } ?: break
+                j.status = "Exportando"
+                val err = withContext(Dispatchers.IO) { Exporter.runParts(ff, j.req, File(DesktopPaths.root, "export_partes"), { j.progress = it }, { j.cancel }) }
+                when { err == null -> { j.status = "Listo"; j.progress = 1f }; j.cancel -> j.status = "Cancelado"; else -> { j.status = "Error"; j.error = err } }
+            }
+        }
+    }
+    fun cancelJob(j: QJob) { if (j.status == "En cola") j.status = "Cancelado" else if (j.status == "Exportando") j.cancel = true }
+    fun clearFinishedJobs() { queue.removeAll { it.status in setOf("Listo", "Error", "Cancelado") } }
+
+    /** Exporta todos los proyectos «Reel …» a una carpeta (verticales, con nombre ordenado). */
+    fun exportAllReels() {
+        val ff = ffmpeg ?: run { say("Hace falta FFmpeg (Ajustes).", "warn"); return }
+        val reels = projects.filter { it.name.startsWith("Reel ") && it.status != "discarded" }
+        if (reels.isEmpty()) { say("No hay proyectos «Reel …» para exportar.", "warn"); return }
+        val dir = pickFolder("Carpeta donde guardar los reels") ?: return
+        var n = 0; val skipped = mutableListOf<String>()
+        reels.sortedBy { it.name }.forEach { m ->
+            val lp = store.load(m.id) ?: return@forEach
+            val miss = lp.timeline.clips.firstOrNull { clipFile(it) == null }
+            if (miss != null) { skipped += "${m.name} (falta «${miss.name}»)"; return@forEach }
+            val file = File(dir, m.name.replace(Regex("[^\\p{L}\\p{N} _.-]"), "_").take(80) + ".mp4")
+            enqueue(m.name, lp.timeline, ExportFormat.VERTICAL, file); n++
+        }
+        page = Page.QUEUE
+        say("$n reel(s) en la cola.${if (skipped.isNotEmpty()) " No se pudieron: " + skipped.joinToString("; ") else ""}", if (skipped.isEmpty()) "ok" else "warn")
+    }
+
+    // ---------- lote ----------
+    val batch = mutableStateListOf<BatchItem>()
+    var batchRunning by mutableStateOf(false)
+    var batchSubs by mutableStateOf(true)
+    var batchSilence by mutableStateOf(false)
+    var batchStyle by mutableStateOf(true)
+    fun runBatch() {
+        val ff = ffmpeg ?: run { say("Hace falta FFmpeg (Ajustes).", "warn"); return }
+        if (batchSubs && !hasService) { say("Para subtítulos con IA configura el servicio en Ajustes.", "warn"); return }
+        val files = pickFiles("Elegir los videos del lote", listOf("mp4", "mov", "mkv", "avi", "webm", "m4v")); if (files.isEmpty()) return
+        val outDir = pickFolder("Carpeta donde guardar los videos terminados") ?: return
+        val style = tl.subtitleStyle; val cl = if (hasService) client() else null
+        batch.clear(); files.forEach { batch += BatchItem(it.name) }; batchRunning = true
         scope.launch {
-            val err = withContext(Dispatchers.IO) { Exporter.runParts(ff, req, File(DesktopPaths.root, "export_partes"), { exportProgress = it }, { exportCancel }, onNote = { say(it, "info") }) }
-            exportProgress = null
-            if (err == null) { say("Video exportado: ${target.name}", "ok"); exportOpen = false } else say(err.lines().take(6).joinToString("\n"), "error")
+            files.forEachIndexed { i, f ->
+                val it = batch[i]
+                try {
+                    it.status = "Leyendo…"
+                    val info = withContext(Dispatchers.IO) { ff.probe(f) } ?: error("no se pudo leer")
+                    var t = Timeline(clips = listOf(TimelineClip(assetId = UUID.randomUUID().toString(), uri = f.toURI().toString(), name = f.name, sourceDurationMs = info.durationMs, rotation = info.rotation)))
+                    if (batchStyle) t = t.copy(subtitleStyle = style)
+                    if (batchSilence) { it.status = "Quitando silencios…"; t = withContext(Dispatchers.IO) { cutSilences(ff, t, { clipFile(it) }, 0.5f, 600).first } }
+                    if (batchSubs) {
+                        it.status = "Subtítulos con IA…"
+                        val snap = t
+                        val cues = withContext(Dispatchers.IO) { AiSubs.run(ff, snap, aiLang, aiVerbatim, com.primeraapp.vaistudio.projects.TranscribeCache(File(DesktopPaths.root, "transcripcion_lote.json")), { clipFile(it) }, { a, d -> cl!!.transcribe(a, "audio/mp4", aiLang, d, aiVerbatim) }, { m -> it.status = m }) }
+                        t = TimelineOps.setSubtitles(t, cues)
+                    }
+                    enqueue(f.nameWithoutExtension, t, exportFormat, File(outDir, f.nameWithoutExtension + "-listo.mp4"))
+                    it.status = "En la cola de exportación"
+                } catch (e: Exception) { it.status = "Error: ${e.message ?: "falló"}" }
+            }
+            batchRunning = false; say("Lote preparado. Mira el avance en Exportaciones.", "ok")
         }
     }
 
+    // ---------- plantillas de anuncio ----------
+    var safeZones by mutableStateOf(true)
+    fun applyAd(hook: String, offer: String, cta: String) {
+        if (hook.isBlank() && offer.isBlank() && cta.isBlank()) { say("Escribe al menos un texto (gancho, oferta o llamado).", "warn"); return }
+        edit("Plantilla de anuncio") { AdTemplate.apply(it, hook, offer, cta) }; say("Textos colocados en las zonas seguras.", "ok")
+    }
+
+    // ---------- miniaturas y ondas ----------
+    val thumbs = mutableStateMapOf<String, androidx.compose.ui.graphics.ImageBitmap?>()
+    val waves = mutableStateMapOf<String, FloatArray>()
+    fun clipKey(c: TimelineClip) = "${c.uri}|${c.startMs}|${c.endMs}"
+    fun ensureMedia(c: TimelineClip) {
+        val ff = ffmpeg ?: return; val file = clipFile(c) ?: return; val k = clipKey(c)
+        if (!thumbs.containsKey(k)) { thumbs[k] = null; scope.launch { thumbs[k] = withContext(Dispatchers.IO) { ff.frame(file, c.startMs + (c.endMs - c.startMs) / 3, 240) } } }
+        if (!waves.containsKey(k)) { waves[k] = FloatArray(0); scope.launch { waves[k] = withContext(Dispatchers.IO) { ff.waveform(file, c.startMs, c.endMs) } } }
+    }
+    /** Pico de volumen en un instante de la línea de tiempo (0 si aún no se calculó). */
+    fun peakAt(tMs: Long): Float {
+        val loc = tl.locate(tMs) ?: return 0f
+        val w = waves[clipKey(loc.clip)] ?: return 0f
+        val i = ((loc.offsetMs * loc.clip.speed) / 50).toInt()
+        return w.getOrNull(i) ?: 0f
+    }
+
+    // ---------- mejora automática ----------
+    fun autoEnhance(all: Boolean) {
+        val ff = ffmpeg ?: run { say("Hace falta FFmpeg (Ajustes).", "warn"); return }
+        val targets = if (all) tl.clips else listOfNotNull(selectedClip); if (targets.isEmpty()) return
+        scope.launch {
+            busy = "Analizando la imagen…"
+            val res = withContext(Dispatchers.IO) { targets.associate { c -> c.id to clipFile(c)?.let { f -> ff.stats(f, c.startMs, c.endMs) }?.let { Enhance.suggest(it) } } }
+            busy = null
+            if (res.values.all { it == null }) { say("No pude analizar el video.", "error"); return@launch }
+            edit("Mejorar iluminación") { t -> t.copy(clips = t.clips.map { c -> res[c.id]?.let { c.copy(color = it) } ?: c }) }
+            say("Iluminación ajustada (brillo, contraste y color). Puedes afinarla en Color o deshacer con Ctrl+Z.", "ok")
+        }
+    }
+
+    // ---------- versiones, copias y recuperación ----------
+    fun saveExtras() {
+        val id = projectId ?: return
+        Versions.snapshot(id, projectName, tl); Versions.clearRecovery(id)
+        if (settings.backupDir.isNotBlank()) Versions.backupTo(settings.backupDir, id, projectName, tl)
+    }
+    fun restoreVersion(f: File) { Versions.read(f)?.let { t -> edit("Restaurar versión") { t }; say("Versión restaurada: ${Versions.label(f)}. Puedes deshacer.", "ok") } ?: say("No pude leer esa versión.", "error") }
+    fun checkRecovery() {
+        val p = Versions.pendingRecoveries().firstOrNull { (id, _, t) -> store.load(id)?.timeline?.let { it != t } == true } ?: return
+        confirm = Confirm("Recuperar cambios", "El programa se cerró sin guardar «${p.second}». ¿Recuperar esos cambios?", "Recuperar") { openProject(p.first); edit("Recuperar cambios") { p.third } }
+        Versions.pendingRecoveries().filter { it.first != p.first }.forEach { Versions.clearRecovery(it.first) }
+    }
+
     // ---------- archivos ----------
+    fun pickFolder(title: String): File? {
+        val c = javax.swing.JFileChooser(); c.dialogTitle = title; c.fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
+        return if (c.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) c.selectedFile else null
+    }
     fun pickFile(title: String, load: Boolean, ext: List<String>, suggested: String? = null): File? {
         val d = FileDialog(null as java.awt.Frame?, title, if (load) FileDialog.LOAD else FileDialog.SAVE)
         if (suggested != null) d.file = suggested

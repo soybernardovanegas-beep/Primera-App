@@ -1,10 +1,12 @@
 package app
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Slider
@@ -13,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
@@ -22,7 +25,7 @@ import com.primeraapp.vaistudio.core.*
 fun EditorPage(st: AppState, wide: Boolean) {
     val f = LocalFl.current
     var tab by remember { mutableStateOf(0) }
-    val tabs = listOf("Clips", "Subtítulos", "Estilo", "Texto", "Color", "Audio", "Imágenes", "Asistente", "Reels", "Info")
+    val tabs = listOf("Clips", "Subtítulos", "Estilo", "Texto", "Anuncio", "Color", "Audio", "Imágenes", "Asistente", "Reels", "Info")
     Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FCard(Modifier.weight(1f).fillMaxWidth()) {
@@ -39,7 +42,7 @@ fun EditorPage(st: AppState, wide: Boolean) {
         FCard(Modifier.width(if (wide) 380.dp else 320.dp).fillMaxHeight(), pad = 10.dp) {
             FlowRowCompat { tabs.forEachIndexed { i, t -> FChip(t, tab == i, { tab = i }) } }
             Box(Modifier.fillMaxSize()) {
-                when (tab) { 0 -> ClipsTab(st); 1 -> SubsTab(st); 2 -> StyleTab(st); 3 -> TextTab(st); 4 -> ColorTab(st); 5 -> AudioTab(st); 6 -> ImagesTab(st); 7 -> AssistTab(st); 8 -> ReelsTab(st); else -> InfoTab(st) }
+                when (tab) { 0 -> ClipsTab(st); 1 -> SubsTab(st); 2 -> StyleTab(st); 3 -> TextTab(st); 4 -> AdTab(st); 5 -> ColorTab(st); 6 -> AudioTab(st); 7 -> ImagesTab(st); 8 -> AssistTab(st); 9 -> ReelsTab(st); else -> InfoTab(st) }
             }
         }
     }
@@ -70,26 +73,85 @@ private fun Transport(st: AppState) {
 @Composable
 private fun TimelineStrip(st: AppState) {
     val f = LocalFl.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
     val total = st.tl.totalMs.coerceAtLeast(1)
-    FCard(Modifier.fillMaxWidth().height(128.dp), title = "Línea de tiempo", pad = 10.dp) {
+    LaunchedEffect(st.tl.clips, st.ffmpeg) { st.tl.clips.forEach { st.ensureMedia(it) } }
+    // arrastre en curso: (id del clip, modo 0=mover 1=borde izq 2=borde der, desplazamiento en px)
+    var drag by remember { mutableStateOf<Triple<String, Int, Float>?>(null) }
+    FCard(Modifier.fillMaxWidth().height(206.dp), title = "Línea de tiempo", pad = 10.dp,
+        action = { Dim("Arrastra un clip para reordenarlo y sus bordes para recortarlo") }) {
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).pointerInput(total) { detectTapGestures { o -> st.seek((o.x / size.width * total).toLong()) } }) {
-            val w = maxWidth
+            val w = maxWidth; val wPx = with(density) { w.toPx() }
+            fun xOf(ms: Long) = w * (ms.toFloat() / total)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Box(Modifier.fillMaxWidth().height(56.dp)) {
                     if (st.tl.clips.isEmpty()) Box(Modifier.fillMaxSize().background(f.field, R4), contentAlignment = Alignment.Center) { Dim("Sin clips: usa «Agregar videos».") }
                     st.tl.clips.forEachIndexed { i, c ->
                         val sel = c.id == st.selectedClipId
-                        Box(Modifier.weight(c.durationMs.toFloat().coerceAtLeast(1f)).fillMaxHeight().background(if (sel) f.accent.copy(alpha = 0.55f) else f.field, R4).border(1.dp, if (sel) f.accent else f.stroke, R4).padding(4.dp)) {
-                            Text("${i + 1}. ${c.name}", style = Ty.caption, color = f.text, maxLines = 1)
+                        val d = drag?.takeIf { it.first == c.id }
+                        val dxMs = if (d != null) (d.third / wPx * total).toLong() else 0L
+                        val x0 = xOf(st.tl.startOf(i)); val bw = xOf(c.durationMs)
+                        val edge = 10.dp
+                        val (offX, width) = when (d?.second) {
+                            0 -> (x0 + with(density) { d.third.toDp() }) to bw
+                            1 -> (x0 + with(density) { d.third.toDp() }) to (bw - with(density) { d.third.toDp() }).coerceAtLeast(12.dp)
+                            2 -> x0 to (bw + with(density) { d.third.toDp() }).coerceAtLeast(12.dp)
+                            else -> x0 to bw
+                        }
+                        val thumb = st.thumbs[st.clipKey(c)]
+                        Box(Modifier.offset(x = offX).width(width).fillMaxHeight().clip(R4).background(if (sel) f.accent.copy(alpha = 0.45f) else f.field)
+                            .border(if (d != null) 2.dp else 1.dp, if (sel || d != null) f.accent else f.stroke, R4)
+                            .pointerInput(c.id) { detectTapGestures { o -> st.selectedClipId = c.id; st.seek(st.tl.startOf(st.tl.clips.indexOfFirst { it.id == c.id }) + (o.x / size.width * c.durationMs).toLong()) } }
+                            .pointerInput(c.id, total) {
+                                var mode = 0
+                                detectDragGestures(
+                                    onDragStart = { o -> val e = edge.toPx(); mode = if (o.x < e) 1 else if (o.x > size.width - e) 2 else 0; st.selectedClipId = c.id; drag = Triple(c.id, mode, 0f) },
+                                    onDrag = { ch, amt -> ch.consume(); drag = drag?.let { Triple(it.first, it.second, it.third + amt.x) } },
+                                    onDragEnd = {
+                                        val dd = drag; drag = null
+                                        if (dd != null) {
+                                            val ms = (dd.third / wPx * total).toLong()
+                                            val cur = st.tl.clips.firstOrNull { it.id == c.id } ?: return@detectDragGestures
+                                            when (dd.second) {
+                                                1 -> st.edit("Recortar inicio") { TimelineOps.trim(it, c.id, cur.startMs + (ms * cur.speed).toLong(), cur.endMs) }
+                                                2 -> st.edit("Recortar final") { TimelineOps.trim(it, c.id, cur.startMs, cur.endMs + (ms * cur.speed).toLong()) }
+                                                else -> { val idx = TimelineOps.indexForDrop(st.tl, c.id, ms); if (idx != st.tl.clips.indexOfFirst { it.id == c.id }) st.edit("Mover clip") { TimelineOps.move(it, c.id, idx) } }
+                                            }
+                                        }
+                                    },
+                                    onDragCancel = { drag = null },
+                                )
+                            }) {
+                            thumb?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop, alpha = 0.55f) }
+                            Text("${i + 1}. ${c.name}", style = Ty.caption, color = Color.White, maxLines = 1, modifier = Modifier.padding(4.dp).background(Color(0x99000000), R4).padding(horizontal = 3.dp))
+                            Box(Modifier.align(Alignment.CenterStart).width(4.dp).fillMaxHeight().background(f.accent.copy(alpha = 0.7f)))
+                            Box(Modifier.align(Alignment.CenterEnd).width(4.dp).fillMaxHeight().background(f.accent.copy(alpha = 0.7f)))
+                        }
+                    }
+                }
+                // onda de audio
+                Box(Modifier.fillMaxWidth().height(36.dp).background(f.field.copy(alpha = 0.4f), R4)) {
+                    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                        val color = f.ok.copy(alpha = 0.75f)
+                        st.tl.clips.forEachIndexed { i, c ->
+                            val pk = st.waves[st.clipKey(c)] ?: return@forEachIndexed
+                            if (pk.isEmpty()) return@forEachIndexed
+                            val x0 = size.width * st.tl.startOf(i).toFloat() / total; val bw = size.width * c.durationMs.toFloat() / total
+                            val cols = bw.toInt().coerceAtLeast(1)
+                            for (px in 0 until cols step 2) {
+                                val v = pk[((px.toFloat() / cols) * pk.size).toInt().coerceIn(0, pk.size - 1)]
+                                val hh = (v * size.height).coerceAtLeast(1f)
+                                drawLine(color, androidx.compose.ui.geometry.Offset(x0 + px, (size.height - hh) / 2), androidx.compose.ui.geometry.Offset(x0 + px, (size.height + hh) / 2), 1.5f)
+                            }
                         }
                     }
                 }
                 Box(Modifier.fillMaxWidth().height(22.dp).background(f.field.copy(alpha = 0.5f), R4)) {
-                    st.tl.subtitles.forEach { c -> Box(Modifier.offset(x = w * (c.startMs.toFloat() / total)).width((w * ((c.endMs - c.startMs).toFloat() / total)).coerceAtLeast(2.dp)).fillMaxHeight().background(if (c.id == st.selectedCueId) f.accent else f.ok.copy(alpha = 0.6f), R4)) }
+                    st.tl.subtitles.forEach { c -> Box(Modifier.offset(x = xOf(c.startMs)).width((xOf(c.endMs - c.startMs)).coerceAtLeast(2.dp)).fillMaxHeight().background(if (c.id == st.selectedCueId) f.accent else f.warn.copy(alpha = 0.6f), R4)) }
                 }
-                Dim("Clips arriba · subtítulos abajo (${st.tl.subtitles.size})")
+                Dim("Clips · onda de audio · subtítulos (${st.tl.subtitles.size})")
             }
-            Box(Modifier.offset(x = w * (st.playheadMs.toFloat() / total)).width(2.dp).fillMaxHeight().background(f.danger))
+            Box(Modifier.offset(x = xOf(st.playheadMs)).width(2.dp).fillMaxHeight().background(f.danger))
         }
     }
 }
@@ -165,6 +227,7 @@ private fun SubsTab(st: AppState) {
                         Spacer(Modifier.weight(1f))
                         FIconButton(Icons.Rounded.Delete, "Eliminar subtítulo", { st.edit("Eliminar subtítulo") { TimelineOps.setSubtitles(it, it.subtitles.filterNot { s -> s.id == c.id }) } }, size = 28.dp)
                     }
+                    if (sel) CueWave(st, c)
                     CommitField(c.text, { v -> st.edit("Editar subtítulo") { TimelineOps.updateSubtitle(it, c.copy(text = v)) } }, singleLine = false)
                 }
             }
@@ -238,6 +301,14 @@ private fun InfoTab(st: AppState) {
         Dim("Subtítulos: ${st.tl.subtitles.size} · textos: ${st.tl.texts.size} · imágenes: ${st.tl.images.size} · pistas de audio: ${st.tl.tracks.size}")
         Dim("Los cambios se pueden deshacer (Ctrl+Z) y rehacer (Ctrl+Y). Última acción: ${st.history.presentLabel.ifBlank { "—" }}")
         Spacer(Modifier.height(6.dp))
+        val id = st.projectId
+        if (id != null) {
+            Spacer(Modifier.height(6.dp)); Text("Versiones guardadas", style = Ty.bodyStrong, color = LocalFl.current.text)
+            val vs = remember(st.savedAt, id) { Versions.list(id) }
+            if (vs.isEmpty()) Dim("Se crea una cada vez que guardas (se conservan las últimas 20).")
+            vs.take(8).forEach { v -> Row(verticalAlignment = Alignment.CenterVertically) { Dim(Versions.label(v), Modifier.weight(1f)); FButton("Restaurar", { st.restoreVersion(v) }, compact = true) } }
+        }
+        Spacer(Modifier.height(6.dp))
         Dim("Este proyecto es el mismo formato que la app de Android: lo que no se edita aquí (música, efectos, color, imágenes IA) se conserva intacto al guardar.")
     }
 }
@@ -274,6 +345,7 @@ private fun ColorTab(st: AppState) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(c.name, style = Ty.bodyStrong, color = LocalFl.current.text, maxLines = 1)
         FChip(if (all) "Aplicar a todos los clips" else "Solo este clip", all, { all = !all })
+        FButton("Mejorar iluminación automáticamente", { st.autoEnhance(all) }, icon = Icons.Rounded.AutoFixHigh, accent = true, tooltip = "Mide el brillo y el contraste del video y los corrige")
         Dim("Se ve en «Ver con audio» y al exportar; el cuadro de esta ventana aún no lo refleja.")
         slider("Brillo", c.color.brightness, -0.4f..0.4f) { col("Brillo", c.color.copy(brightness = it)) }
         slider("Contraste", c.color.contrast, -0.5f..0.5f) { col("Contraste", c.color.copy(contrast = it)) }
@@ -369,5 +441,51 @@ private fun AssistTab(st: AppState) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { FButton("Aplicar", { st.applyPlan() }, accent = true, enabled = p.actions.isNotEmpty()); FButton("Descartar", { st.plan = null }) }
             }
         }
+    }
+}
+
+/** Onda de audio alrededor de un subtítulo: arrastra el inicio o el fin para ajustar la sincronía; toca para ir a ese punto. */
+@Composable
+private fun CueWave(st: AppState, c: SubtitleCue) {
+    val f = LocalFl.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val from = (c.startMs - 1500).coerceAtLeast(0); val to = minOf(st.tl.totalMs, c.endMs + 1500); val span = (to - from).coerceAtLeast(1)
+    var s by remember(c.id, c.startMs) { mutableStateOf(c.startMs) }
+    var e by remember(c.id, c.endMs) { mutableStateOf(c.endMs) }
+    val sRef by rememberUpdatedState(s); val eRef by rememberUpdatedState(e)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(64.dp).background(Color(0xFF111111), R4).pointerInput(c.id) { detectTapGestures { o -> st.seek(from + (o.x / size.width * span).toLong()) } }) {
+        val wPx = with(density) { maxWidth.toPx() }
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val bars = (size.width / 3).toInt()
+            for (i in 0 until bars) {
+                val t = from + (i.toFloat() / bars * span).toLong()
+                val v = st.peakAt(t); val hh = (v * size.height).coerceAtLeast(1f)
+                val inside = t in s..e
+                drawLine(if (inside) f.accent else Color(0xFF666677), androidx.compose.ui.geometry.Offset(i * 3f, (size.height - hh) / 2), androidx.compose.ui.geometry.Offset(i * 3f, (size.height + hh) / 2), 2f)
+            }
+        }
+        fun handle(isStart: Boolean) = Modifier.offset(x = maxWidth * (((if (isStart) s else e) - from).toFloat() / span) - 6.dp).width(12.dp).fillMaxHeight().background(f.warn.copy(alpha = 0.85f), R4)
+            .pointerInput(c.id, isStart) {
+                detectDragGestures(onDragEnd = { st.edit(if (isStart) "Ajustar inicio" else "Ajustar fin") { TimelineOps.updateSubtitle(it, c.copy(startMs = sRef, endMs = eRef)) } }) { ch, amt ->
+                    ch.consume(); val dms = (amt.x / wPx * span).toLong()
+                    if (isStart) s = (s + dms).coerceIn(from, e - 200) else e = (e + dms).coerceIn(s + 200, to)
+                }
+            }
+        Box(handle(true)); Box(handle(false))
+    }
+    Dim("Arrastra los bordes amarillos: inicio ${fmt(s)} · fin ${fmt(e)}")
+}
+
+@Composable
+private fun AdTab(st: AppState) {
+    var hook by remember { mutableStateOf("") }; var offer by remember { mutableStateOf("") }; var cta by remember { mutableStateOf("") }
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Dim("Estructura de anuncio para Meta: gancho (0–3 s) · oferta (últimos 5 s) · llamado (últimos 3 s), dentro de las zonas seguras de Reels y Stories. Tú escribes los textos; usa solo precios y datos reales.")
+        FChip("Mostrar zonas seguras en la vista previa", st.safeZones, { st.safeZones = !st.safeZones })
+        Dim("Gancho"); FField(hook, { hook = it }, Modifier.fillMaxWidth(), "Ej.: ¿Sigues cortando lámina con tijera?")
+        Dim("Oferta (precio, combo, envío…)"); FField(offer, { offer = it }, Modifier.fillMaxWidth(), "Escribe tu oferta real")
+        Dim("Llamado"); FField(cta, { cta = it }, Modifier.fillMaxWidth(), "Ej.: Escríbenos por WhatsApp")
+        FButton("Colocar en el video", { st.applyAd(hook, offer, cta) }, icon = Icons.Rounded.Campaign, accent = true, enabled = st.tl.totalMs >= 3000)
+        Dim("Se agregan como textos (pestaña Texto) y los puedes editar. La oferta y el llamado necesitan un video de al menos 8 s.")
     }
 }

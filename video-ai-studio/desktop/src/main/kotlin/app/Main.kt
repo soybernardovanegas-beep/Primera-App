@@ -48,7 +48,8 @@ fun Shell(st: AppState) {
     val f = LocalFl.current
     LaunchedEffect(st.toast) { if (st.toast != null) { delay(5000); st.toast = null } }
     // Guardado automático cada 60 s si hay cambios.
-    LaunchedEffect(Unit) { while (true) { delay(60_000); if (st.dirty && st.projectId != null) st.save(true) } }
+    LaunchedEffect(Unit) { st.checkRecovery() }
+    LaunchedEffect(Unit) { var n = 0; while (true) { delay(20_000); n++; val id = st.projectId; if (st.dirty && id != null) { Versions.writeRecovery(id, st.projectName, st.tl); if (n % 3 == 0) st.save(true) } } }
     BoxWithConstraints(Modifier.fillMaxSize().background(f.mica)) {
         val collapsed = st.settings.navCollapsed || maxWidth < 1000.dp
         val wide = maxWidth >= 1500.dp
@@ -60,6 +61,7 @@ fun Shell(st: AppState) {
                     when (st.page) {
                         Page.HOME -> HomePage(st); Page.PROJECTS -> ProjectsPage(st)
                         Page.EDITOR -> if (st.projectId == null && st.tl.clips.isEmpty()) NoProject(st) else EditorPage(st, wide)
+                        Page.QUEUE -> QueuePage(st); Page.BATCH -> BatchPage(st)
                         Page.AI -> AiPage(st); Page.SETTINGS -> SettingsPage(st)
                     }
                 }
@@ -82,9 +84,10 @@ private fun ExportDialog(st: AppState) {
             ExportFormat.entries.forEach { e -> FChip(e.label, st.exportFormat == e, { st.exportFormat = e }, enabled = p == null) }
             if (com.primeraapp.vaistudio.core.ExportParts.split(st.tl).size > 1) Dim("Video largo: se exporta por partes (cortes entre clips) y se unen al final; si algo falla, al volver a exportar continúa desde donde quedó.")
             Dim("MP4 (H.264 + AAC). Incluye velocidad, volumen, recorte, fundidos, subtítulos animados, textos y música. Aún no incluye: imágenes IA, estabilización ni bajar la música cuando hay voz (solo desde Android).")
+            FChip("Fondo difuminado en lugar de barras negras", st.settings.blurFit, { st.updateSettings(st.settings.copy(blurFit = !st.settings.blurFit)) }, enabled = p == null)
             if (p != null) { Box(Modifier.fillMaxWidth().height(8.dp).background(f.field, R4)) { Box(Modifier.fillMaxWidth(p).fillMaxHeight().background(f.accent, R4)) }; Dim("Exportando… ${(p * 100).toInt()} %") }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                if (p == null) { FButton("Cerrar", { st.exportOpen = false }); FButton("Elegir archivo y exportar", { st.startExport() }, accent = true) }
+                if (p == null) { FButton("Cerrar", { st.exportOpen = false }); FButton("Elegir archivo y poner en cola", { st.startExport() }, accent = true) }
                 else FButton("Cancelar", { st.cancelExport() })
             }
         }

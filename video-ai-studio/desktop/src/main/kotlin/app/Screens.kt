@@ -62,6 +62,7 @@ fun ProjectsPage(st: AppState) {
             Box(Modifier.width(260.dp)) { FField(q, { q = it }, placeholder = "Buscar proyecto…") }
             FButton("Nuevo", { st.newProject() }, icon = Icons.Rounded.Add, accent = true)
             FButton("Importar", { st.importProjectJson() }, icon = Icons.Rounded.FileOpen)
+            FButton("Exportar todos los reels", { st.exportAllReels() }, icon = Icons.Rounded.Download, enabled = st.projects.any { it.name.startsWith("Reel ") })
         }
         val list = st.projects.filter { it.name.contains(q, true) }
         if (list.isEmpty()) Dim(if (st.projects.isEmpty()) "Aún no hay proyectos. Crea uno o importa uno del teléfono." else "Nada coincide con la búsqueda.")
@@ -139,6 +140,66 @@ fun SettingsPage(st: AppState) {
             FField(ff, { ff = it }, Modifier.fillMaxWidth(), "Carpeta que contiene ffmpeg.exe y ffprobe.exe")
             FButton("Guardar y buscar", { st.updateSettings(st.settings.copy(ffmpegDir = ff.trim())); st.say(if (st.ffmpeg != null) "FFmpeg encontrado." else "No encontré ffmpeg ahí.", if (st.ffmpeg != null) "ok" else "warn") })
         }
+        FCard(title = "Exportación") {
+            FChip("Fondo difuminado en lugar de barras negras (videos horizontales en reels)", st.settings.blurFit, { st.updateSettings(st.settings.copy(blurFit = !st.settings.blurFit)) })
+        }
+        FCard(title = "Copia de seguridad") {
+            Dim("Cada vez que guardas, una copia del proyecto (.json) va a esta carpeta, por ejemplo una carpeta de Google Drive o un disco externo. Además se guardan las últimas 20 versiones de cada proyecto dentro del programa.")
+            var bk by remember { mutableStateOf(st.settings.backupDir) }
+            FField(bk, { bk = it }, Modifier.fillMaxWidth(), "Carpeta de copias (vacío = solo versiones internas)")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FButton("Elegir carpeta…", { st.pickFolder("Carpeta de copias de seguridad")?.let { bk = it.absolutePath; st.updateSettings(st.settings.copy(backupDir = bk)) } })
+                FButton("Guardar", { st.updateSettings(st.settings.copy(backupDir = bk.trim())); st.say("Ajustes guardados.", "ok") }, accent = true)
+            }
+        }
         FCard(title = "Datos") { Dim("Proyectos y ajustes: ${DesktopPaths.root.absolutePath}") }
     }
 }
+
+@Composable
+fun QueuePage(st: AppState) {
+    val f = LocalFl.current
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Exportaciones", style = Ty.title, color = f.text, modifier = Modifier.weight(1f))
+            FButton("Quitar terminadas", { st.clearFinishedJobs() }, enabled = st.queue.any { it.status in setOf("Listo", "Error", "Cancelado") })
+        }
+        Dim("Se exportan de a uno, en segundo plano. Puedes seguir editando; los videos largos se hacen por partes y retoman si algo falla.")
+        if (st.queue.isEmpty()) Dim("No hay exportaciones. Usa «Exportar» en el editor, «Exportar todos los reels» en Proyectos o el Lote.")
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(st.queue.toList(), key = { it.id }) { j ->
+                Column(Modifier.fillMaxWidth().background(f.card, R8).border(1.dp, f.stroke, R8).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f)) { Text(j.name, style = Ty.bodyStrong, color = f.text, maxLines = 1); Dim("${j.req.format.label.substringBefore(" (")} → ${j.req.out.name}") }
+                        Text(j.status, style = Ty.body, color = when (j.status) { "Listo" -> f.ok; "Error" -> f.danger; "Exportando" -> f.accent; else -> f.textDim })
+                        if (j.status == "Listo") FButton("Abrir carpeta", { runCatching { java.awt.Desktop.getDesktop().open(j.req.out.parentFile) } }, compact = true)
+                        if (j.status == "En cola" || j.status == "Exportando") FButton("Cancelar", { st.cancelJob(j) }, compact = true)
+                    }
+                    if (j.status == "Exportando") Box(Modifier.fillMaxWidth().height(6.dp).background(f.field, R4)) { Box(Modifier.fillMaxWidth(j.progress.coerceIn(0f, 1f)).fillMaxHeight().background(f.accent, R4)) }
+                    j.error?.let { Text(it.lines().take(4).joinToString("\n"), style = Ty.caption, color = f.danger) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BatchPage(st: AppState) {
+    val f = LocalFl.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Lote de videos", style = Ty.title, color = f.text)
+        Dim("Elige varios videos y se procesan todos igual, uno por uno, y se mandan a la cola de exportación.")
+        FCard(title = "Qué hacer con cada video") {
+            FChip("Generar subtítulos con IA (envía solo el audio al servicio)", st.batchSubs, { st.batchSubs = !st.batchSubs }, enabled = !st.batchRunning)
+            FChip("Quitar silencios", st.batchSilence, { st.batchSilence = !st.batchSilence }, enabled = !st.batchRunning)
+            FChip("Usar el estilo de subtítulos del proyecto abierto", st.batchStyle, { st.batchStyle = !st.batchStyle }, enabled = !st.batchRunning)
+            Dim("Formato"); FlowRowPublic { ExportFormat.entries.forEach { e -> FChip(e.label, st.exportFormat == e, { st.exportFormat = e }, enabled = !st.batchRunning) } }
+            FButton(if (st.batchRunning) "Procesando…" else "Elegir videos y carpeta de salida", { st.runBatch() }, icon = Icons.Rounded.DynamicFeed, accent = true, enabled = !st.batchRunning)
+        }
+        if (st.batch.isNotEmpty()) FCard(title = "Avance") { st.batch.forEach { b -> Row { Text(b.name, style = Ty.body, color = f.text, modifier = Modifier.weight(1f), maxLines = 1); Dim(b.status) } } }
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun FlowRowPublic(content: @Composable () -> Unit) = androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { content() }

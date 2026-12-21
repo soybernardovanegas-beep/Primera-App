@@ -70,7 +70,7 @@ object AssWriter {
     }
 }
 
-class ExportRequest(val tl: Timeline, val format: ExportFormat, val out: File, val resolve: (TimelineClip) -> File?, val hasAudio: (File) -> Boolean, val draft: Boolean = false) {
+class ExportRequest(val tl: Timeline, val format: ExportFormat, val out: File, val resolve: (TimelineClip) -> File?, val hasAudio: (File) -> Boolean, val draft: Boolean = false, val blurFit: Boolean = false) {
     val w get() = if (draft) format.w / 2 else format.w
     val h get() = if (draft) format.h / 2 else format.h
 }
@@ -117,6 +117,10 @@ object Exporter {
             if (c.fx.zoomEnd > 1.001f) { val n = (dur * 30).toInt().coerceAtLeast(1); fx.append(",zoompan=z='1+(${f(c.fx.zoomEnd - 1.0)})*on/$n':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${w}x$h:fps=30") }
             if (c.fx.fadeInMs > 0) fx.append(",fade=t=in:st=0:d=${f(c.fx.fadeInMs / 1000.0)}")
             if (c.fx.fadeOutMs > 0) fx.append(",fade=t=out:st=${f((dur - c.fx.fadeOutMs / 1000.0).coerceAtLeast(0.0))}:d=${f(c.fx.fadeOutMs / 1000.0)}")
+            if (fit && r.blurFit) {
+                fg.append("[$i:v]setpts=(PTS-STARTPTS)/${f(sp)},${pre}${stab}split=2[b$i][f$i];[b$i]scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h,boxblur=24:3,eq=brightness=-0.08[bb$i];")
+                fg.append("[f$i]scale=$w:$h:force_original_aspect_ratio=decrease[ff$i];[bb$i][ff$i]overlay=(W-w)/2:(H-h)/2,setsar=1,fps=30$flip$fx[v$i];")
+            } else
             fg.append("[$i:v]setpts=(PTS-STARTPTS)/${f(sp)},${pre}$stab$scale,setsar=1,fps=30$flip$fx[v$i];")
             val file2 = file
             if (!c.muted && r.hasAudio(file2)) fg.append("[$i:a]atempo=${f(sp)},volume=${f(c.volume.toDouble())},aresample=48000,aformat=channel_layouts=stereo,atrim=0:${f(dur)},asetpts=PTS-STARTPTS[a$i];")
@@ -203,7 +207,7 @@ object Exporter {
             val file = File(dir, "parte_$i.mp4"); val ok = File(dir, "parte_$i.ok")
             if (ok.exists() && file.length() > 0) { reused++; onProgress((i + 1f) / (parts.size + 1)); continue }
             file.delete()
-            val err = run(ff, ExportRequest(p.timeline, r.format, file, r.resolve, r.hasAudio, r.draft), { onProgress((i + it) / (parts.size + 1)) }, cancelled)
+            val err = run(ff, ExportRequest(p.timeline, r.format, file, r.resolve, r.hasAudio, r.draft, r.blurFit), { onProgress((i + it) / (parts.size + 1)) }, cancelled)
             if (err != null) {
                 val saved = parts.indices.count { File(dir, "parte_$it.ok").exists() }
                 return if (err == "Exportación cancelada.") err else "$err — Guardé el avance ($saved de ${parts.size} partes): al volver a exportar continúa desde ahí."

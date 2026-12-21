@@ -35,6 +35,22 @@ class Ffmpeg private constructor(private val ffmpeg: String, private val ffprobe
         res
     }.getOrDefault(emptyList())
 
+    /** Picos de volumen (0..1) cada [stepMs] del tramo [fromMs, toMs] del archivo. Vacío si no tiene audio. */
+    fun waveform(file: File, fromMs: Long, toMs: Long, stepMs: Int = 50): FloatArray = runCatching {
+        val p = ProcessBuilder(ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", "%.3f".format(java.util.Locale.US, fromMs / 1000.0), "-t", "%.3f".format(java.util.Locale.US, (toMs - fromMs) / 1000.0), "-i", file.absolutePath,
+            "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "pipe:1").redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        val bytes = p.inputStream.readBytes(); p.waitFor(60, TimeUnit.SECONDS)
+        Peaks.fromPcm(bytes, 8000, stepMs)
+    }.getOrDefault(FloatArray(0))
+
+    /** Brillo/contraste/color medidos (signalstats) en unos cuadros del clip. */
+    fun stats(file: File, fromMs: Long, toMs: Long): Peaks.Stats? = runCatching {
+        val out = run(listOf(ffmpeg, "-hide_banner", "-nostats", "-ss", "%.3f".format(java.util.Locale.US, fromMs / 1000.0), "-t", "%.3f".format(java.util.Locale.US, minOf(toMs - fromMs, 8000L) / 1000.0), "-i", file.absolutePath,
+            "-an", "-vf", "fps=2,signalstats,metadata=print:file=-", "-f", "null", "-"), 60)
+        fun avg(k: String) = out.lines().mapNotNull { l -> l.substringAfter("lavfi.signalstats.$k=", "").takeIf { it.isNotEmpty() }?.trim()?.toDoubleOrNull() }.let { if (it.isEmpty()) null else it.average() }
+        Peaks.Stats(avg("YAVG") ?: return null, avg("YLOW") ?: return null, avg("YHIGH") ?: return null, avg("SATAVG") ?: 40.0)
+    }.getOrNull()
+
     /** Un cuadro del video en [ms] (origen), de a lo sumo [maxW] px de ancho. */
     fun frame(file: File, ms: Long, maxW: Int = 960): ImageBitmap? = runCatching {
         val p = ProcessBuilder(ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", "%.3f".format(ms / 1000.0), "-i", file.absolutePath, "-frames:v", "1",

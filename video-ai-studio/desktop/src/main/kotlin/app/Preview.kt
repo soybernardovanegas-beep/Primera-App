@@ -83,6 +83,10 @@ fun PreviewFrame(st: AppState, vertical: Boolean, modifier: Modifier = Modifier)
             ff == null -> Msg("Instala FFmpeg para ver los cuadros (Ajustes → FFmpeg).")
             else -> Msg("Cargando cuadro…")
         }
+        if (st.safeZones && vertical) {
+            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(h * AdTemplate.SAFE_TOP).background(Color(0x55E53935)))
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(h * (1 - AdTemplate.SAFE_BOTTOM)).background(Color(0x55E53935)))
+        }
         val ms = st.playheadMs
         st.tl.images.filter { ms in it.startMs..it.endMs }.forEach { im ->
             val bmp by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, im.uri) { value = runCatching { java.io.File(java.net.URI(im.uri)).readBytes().let { org.jetbrains.skia.Image.makeFromEncoded(it).toComposeImageBitmap() } }.getOrNull() }
