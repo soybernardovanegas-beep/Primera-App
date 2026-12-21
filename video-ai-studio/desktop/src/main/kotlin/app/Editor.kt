@@ -60,7 +60,10 @@ private fun Transport(st: AppState) {
             colors = SliderDefaults.colors(thumbColor = f.accent, activeTrackColor = f.accent, inactiveTrackColor = f.field))
         Text("${fmt(st.playheadMs)} / ${fmt(total)}", style = Ty.body, color = f.textDim)
     }
-    Dim("La reproducción en vivo con audio llega en la fase 2; por ahora puedes revisar cuadro por cuadro.")
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FButton("Ver con audio", { st.preview() }, icon = Icons.Rounded.PlayArrow, enabled = total > 0, tooltip = "Genera una vista previa rápida (media resolución) y la abre en tu reproductor")
+        Dim("Reproducción dentro de la ventana: pendiente. Aquí revisas cuadro por cuadro; «Ver con audio» abre un borrador en tu reproductor.")
+    }
 }
 
 @Composable
@@ -143,7 +146,12 @@ private fun SubsTab(st: AppState) {
             FButton("−0,5 s", { st.shiftSubtitles(-500) }, compact = true, enabled = st.tl.subtitles.isNotEmpty())
             FButton("+0,5 s", { st.shiftSubtitles(500) }, compact = true, enabled = st.tl.subtitles.isNotEmpty())
         }
-        Dim("Generar subtítulos con IA desde el audio: fase 2 (en Android ya funciona).")
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            FButton("Generar con IA", { if (st.tl.subtitles.isEmpty()) st.generateSubtitles() else st.confirm = Confirm("Reemplazar subtítulos", "Ya hay ${st.tl.subtitles.size} subtítulos. Generar con IA los reemplaza (puedes deshacer con Ctrl+Z).", "Generar") { st.generateSubtitles() } }, icon = Icons.Rounded.AutoAwesome, enabled = !st.aiSubsBusy && st.tl.clips.isNotEmpty(), tooltip = "Saca el audio y lo transcribe con el servicio")
+            FChip("Español", st.aiLang == "es", { st.aiLang = "es" }); FChip("English", st.aiLang == "en", { st.aiLang = "en" })
+            FChip("Literal", st.aiVerbatim, { st.aiVerbatim = !st.aiVerbatim })
+        }
+        Dim("Solo se envía el audio al servicio (no el video). Los tiempos son los que devuelve la IA: revísalos y usa ±0,5 s si hace falta.")
         if (st.tl.subtitles.isEmpty()) Dim("Aún no hay subtítulos. Importa un .srt o agrégalos a mano.")
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(st.tl.subtitles, key = { it.id }) { c ->

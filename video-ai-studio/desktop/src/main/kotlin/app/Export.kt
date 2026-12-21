@@ -70,14 +70,17 @@ object AssWriter {
     }
 }
 
-class ExportRequest(val tl: Timeline, val format: ExportFormat, val out: File, val resolve: (TimelineClip) -> File?, val hasAudio: (File) -> Boolean)
+class ExportRequest(val tl: Timeline, val format: ExportFormat, val out: File, val resolve: (TimelineClip) -> File?, val hasAudio: (File) -> Boolean, val draft: Boolean = false) {
+    val w get() = if (draft) format.w / 2 else format.w
+    val h get() = if (draft) format.h / 2 else format.h
+}
 
 object Exporter {
     private fun f(x: Double) = String.format(Locale.US, "%.3f", x)
 
     /** Arma la orden de FFmpeg. Devuelve (argumentos, nombre del .ass escrito en [workDir]). Lanza si falta algún video. */
     fun command(ff: String, r: ExportRequest, workDir: File): List<String> {
-        val tl = r.tl; val w = r.format.w; val h = r.format.h
+        val tl = r.tl; val w = r.w; val h = r.h
         require(tl.clips.isNotEmpty()) { "No hay clips para exportar." }
         File(workDir, "subs.ass").writeText(AssWriter.build(tl, w, h), Charsets.UTF_8)
         val args = mutableListOf(ff, "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-nostats")
@@ -114,7 +117,7 @@ object Exporter {
         }
         if (extra.isEmpty()) fg.append("[ac]anull[aout]")
         else fg.append("[ac]${extra.joinToString("")}amix=inputs=${extra.size + 1}:duration=first:normalize=0:dropout_transition=0[aout]")
-        args += listOf("-filter_complex", fg.toString(), "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+        args += listOf("-filter_complex", fg.toString(), "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264", "-preset", if (r.draft) "ultrafast" else "veryfast", "-crf", if (r.draft) "30" else "20", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", r.out.absolutePath)
         return args
     }

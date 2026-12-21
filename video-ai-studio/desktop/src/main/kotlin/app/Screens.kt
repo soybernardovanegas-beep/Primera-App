@@ -37,7 +37,7 @@ fun HomePage(st: AppState) {
             }
         }
         FCard(title = "Qué falta (fase 2)") {
-            Dim("Reproducción en vivo con audio · generar subtítulos con IA · crear reels · música y voz · asistente de edición · estabilización, color y efectos.")
+            Dim("Reproducción dentro de la ventana · crear reels · música y voz · asistente de edición · estabilización, color y efectos.")
             Dim("Ya puedes exportar a MP4 desde el botón «Exportar» (sin efectos de color, encuadre ni imágenes IA: esos se exportan desde Android). Los proyectos son compatibles en ambos sentidos.")
         }
     }

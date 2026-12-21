@@ -31,6 +31,9 @@ class ExportTest {
             assertTrue(last > 0.5f)
         }
         if (System.getenv("KEEP_EXPORT") != null) File(d, "out_VERTICAL.mp4").copyTo(File("build/shots/export.mp4"), true)
+        val dr = File(d, "draft.mp4")
+        assertNull(Exporter.run(ff, ExportRequest(tl, ExportFormat.VERTICAL, dr, { c -> File(java.net.URI(c.uri)) }, { ff.hasAudio(it) }, draft = true), {}, { false }))
+        assertEquals(540, ff.probe(dr)!!.width)
         // clip faltante → mensaje claro
         val bad = Exporter.run(ff, ExportRequest(tl, ExportFormat.VERTICAL, File(d, "x.mp4"), { null }, { false }), {}, { false })
         assertTrue(bad!!.contains("No encuentro"))

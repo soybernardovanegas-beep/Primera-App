@@ -12,6 +12,10 @@ Interfaz Fluent (barra superior, menú lateral contraíble, tarjetas, panel dere
 ## Fase 2a (hecha): exportar con FFmpeg
 Botón «Exportar» → MP4 vertical/horizontal/cuadrado con recorte, velocidad, volumen, silencio, fundidos, ajuste (barras), subtítulos animados (forma, colores, palabras clave, animaciones) y textos vía ASS, y pistas de música/voz con volumen, inicio y fundidos. Con avance y cancelar. Probado con videos reales de prueba en Linux (duración, resolución, imagen revisada); no en Windows. Fuentes: usa Segoe UI/Arial/Georgia de Windows. Faltan: color/FX, zoom y encuadre, imágenes IA, bajar música con voz, exportar en partes para videos muy largos.
 
-## Fase 2b (pendiente)
-Reproducción con audio · subtítulos con IA (extraer audio) · reels · asistente · música/voz · estabilización/color/FX · imágenes IA.
+## Fase 2b (hecha): IA y vista previa con audio
+- «Generar con IA» (pestaña Subtítulos): FFmpeg saca el audio (mono, por partes de 2 min), solo el audio viaja al servicio, cada parte queda guardada y si falla continúa desde ahí; reintenta si el servicio está ocupado; divide frases largas. Probado con un servicio simulado y audio real (partes, reanudación, desfase de tiempos). **No probado con Gemini/Groq reales.** Diferencia con Android: no ajusta los tiempos a los silencios de la voz.
+- «Ver con audio»: genera un borrador a media resolución y lo abre en tu reproductor de Windows (con audio, subtítulos y música). No es reproducción dentro de la ventana.
+
+## Fase 2c (pendiente)
+Reproducción dentro de la ventana · reels · asistente · música/voz · estabilización/color/FX · imágenes IA.
 Mientras tanto, exporta desde Android: los proyectos son compatibles.

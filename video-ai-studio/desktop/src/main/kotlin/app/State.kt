@@ -182,7 +182,7 @@ class AppState(private val scope: CoroutineScope) {
     fun shiftSubtitles(deltaMs: Long) { if (tl.subtitles.isNotEmpty()) edit("Mover subtítulos") { SubtitleSync.shift(it, deltaMs) } }
 
     // ---------- servicio de IA ----------
-    private fun client() = TranscriptionClient(settings.serviceUrl.trim(), settings.token.trim())
+    fun client() = TranscriptionClient(settings.serviceUrl.trim(), settings.token.trim())
 
     fun testService() {
         if (!hasService) { say("Primero escribe la dirección y el código del servicio en Ajustes.", "warn"); return }
@@ -195,11 +195,46 @@ class AppState(private val scope: CoroutineScope) {
         }
     }
 
+    // ---------- subtítulos con IA ----------
+    var aiSubsBusy by mutableStateOf(false)
+    var aiLang by mutableStateOf("es")
+    var aiVerbatim by mutableStateOf(false)
+    private val transcribeCache = com.primeraapp.vaistudio.projects.TranscribeCache(File(DesktopPaths.root, "transcripcion_en_curso.json"))
+    fun generateSubtitles() {
+        val ff = ffmpeg ?: run { say("Para sacar el audio hace falta FFmpeg (Ajustes).", "warn"); return }
+        if (!hasService) { say("Primero configura la dirección y el código del servicio en Ajustes.", "warn"); return }
+        if (tl.clips.isEmpty()) { say("Agrega un video primero.", "warn"); return }
+        tl.clips.firstOrNull { clipFile(it) == null }?.let { say("No encuentro «${it.name}». Usa «Ubicar video».", "error"); return }
+        val snapshot = tl; val cl = client()
+        aiSubsBusy = true
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching {
+                AiSubs.run(ff, snapshot, aiLang, aiVerbatim, transcribeCache, { clipFile(it) }, { f, d -> cl.transcribe(f, "audio/mp4", aiLang, d, aiVerbatim) }, { busy = it })
+            } }
+            busy = null; aiSubsBusy = false
+            r.onSuccess { cues -> edit("Subtítulos con IA") { TimelineOps.setSubtitles(it, cues) }; say("${cues.size} subtítulos generados. Revísalos y corrige lo que haga falta.", "ok") }
+                .onFailure { say(it.message ?: "No pude generar los subtítulos.", "error") }
+        }
+    }
+
     // ---------- exportación ----------
     var exportOpen by mutableStateOf(false)
     var exportFormat by mutableStateOf(ExportFormat.VERTICAL)
     var exportProgress by mutableStateOf<Float?>(null)
     private var exportCancel = false
+    fun preview() {
+        val ff = ffmpeg ?: run { say("Para la vista previa hace falta FFmpeg (Ajustes).", "warn"); return }
+        if (tl.clips.isEmpty()) { say("Agrega un video primero.", "warn"); return }
+        tl.clips.firstOrNull { clipFile(it) == null }?.let { say("No encuentro «${it.name}». Usa «Ubicar video».", "error"); return }
+        val out = File(System.getProperty("java.io.tmpdir"), "vais_vista_previa.mp4")
+        val req = ExportRequest(tl, exportFormat, out, { clipFile(it) }, { ff.hasAudio(it) }, draft = true)
+        exportCancel = false; exportProgress = 0f; exportOpen = true
+        scope.launch {
+            val err = withContext(Dispatchers.IO) { Exporter.run(ff, req, { exportProgress = it }, { exportCancel }) }
+            exportProgress = null; exportOpen = false
+            if (err == null) runCatching { java.awt.Desktop.getDesktop().open(out) }.onFailure { say("Listo, pero no pude abrirlo: $out", "warn") } else say(err.lines().take(6).joinToString("\n"), "error")
+        }
+    }
     fun cancelExport() { exportCancel = true }
     fun startExport() {
         val ff = ffmpeg ?: run { say("Para exportar hace falta FFmpeg (Ajustes).", "warn"); return }
