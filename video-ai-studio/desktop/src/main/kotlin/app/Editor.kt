@@ -25,7 +25,7 @@ import com.primeraapp.vaistudio.core.*
 fun EditorPage(st: AppState, wide: Boolean) {
     val f = LocalFl.current
     var tab by remember { mutableStateOf(0) }
-    val tabs = listOf("Clips", "Subtítulos", "Estilo", "Texto", "Anuncio", "Color", "Audio", "Imágenes", "Asistente", "Reels", "Info")
+    val tabs = listOf("Clips", "Subtítulos", "Estilo", "Texto", "Anuncio", "Color", "Audio", "Imágenes", "Asistente", "Reels", "Capas", "Info")
     Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FCard(Modifier.weight(1f).fillMaxWidth()) {
@@ -42,7 +42,7 @@ fun EditorPage(st: AppState, wide: Boolean) {
         FCard(Modifier.width(if (wide) 380.dp else 320.dp).fillMaxHeight(), pad = 10.dp) {
             FlowRowCompat { tabs.forEachIndexed { i, t -> FChip(t, tab == i, { tab = i }) } }
             Box(Modifier.fillMaxSize()) {
-                when (tab) { 0 -> ClipsTab(st); 1 -> SubsTab(st); 2 -> StyleTab(st); 3 -> TextTab(st); 4 -> AdTab(st); 5 -> ColorTab(st); 6 -> AudioTab(st); 7 -> ImagesTab(st); 8 -> AssistTab(st); 9 -> ReelsTab(st); else -> InfoTab(st) }
+                when (tab) { 0 -> ClipsTab(st); 1 -> SubsTab(st); 2 -> StyleTab(st); 3 -> TextTab(st); 4 -> AdTab(st); 5 -> ColorTab(st); 6 -> AudioTab(st); 7 -> ImagesTab(st); 8 -> AssistTab(st); 9 -> ReelsTab(st); 10 -> LayersTab(st); else -> InfoTab(st) }
             }
         }
     }
@@ -189,6 +189,15 @@ private fun ClipsTab(st: AppState) {
                         Row(verticalAlignment = Alignment.CenterVertically) { Dim("Velocidad", Modifier.width(70.dp)); Slider(c.speed, { v -> st.edit("Velocidad") { TimelineOps.setSpeed(it, c.id, (Math.round(v * 20) / 20f)) } }, Modifier.weight(1f), valueRange = 0.5f..2f) }
                         Row(verticalAlignment = Alignment.CenterVertically) { Dim("Volumen", Modifier.width(70.dp)); Slider(c.volume, { v -> st.edit("Volumen") { TimelineOps.setVolume(it, c.id, v) } }, Modifier.weight(1f), valueRange = 0f..2f)
                             FChip(if (c.muted) "Silenciado" else "Sonido", c.muted, { st.edit("Silenciar") { TimelineOps.setMuted(it, c.id, !c.muted) } }) }
+                        if (st.tl.clips.last() != c) {
+                            Dim("Transición hacia el siguiente clip")
+                            FlowRowCompat {
+                                FChip("Ninguna", false, { st.setTransition(c.id, "none", 0) })
+                                listOf(300L, 600L, 1000L).forEach { ms -> FChip("Fundido a negro ${ms / 1000.0} s", false, { st.setTransition(c.id, "negro", ms) }) }
+                                FChip("Zoom 0.6 s", false, { st.setTransition(c.id, "zoom", 600) })
+                            }
+                            Dim("No son fundidos cruzados: cada clip entra/sale por separado (negro o zoom), sin cambiar la duración total.")
+                        }
                     }
                 }
             }
@@ -262,6 +271,16 @@ private fun StyleTab(st: AppState) {
         }
         if (s.keywords) { Dim("Color de palabras clave"); Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { palette.forEach { c -> Dot(Color(c.toInt()), s.keywordColor == c) { set("Color clave", s.copy(keywordColor = c)) } } } }
         Dim("El resaltado palabra por palabra se ve en la exportación (fase 2).")
+        Spacer(Modifier.height(6.dp)); Text("Paquetes de estilo", style = Ty.bodyStrong, color = LocalFl.current.text)
+        var pn by remember { mutableStateOf("") }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { FField(pn, { pn = it }, placeholder = "Nombre del paquete") }
+            FButton("Guardar actual", { if (pn.isNotBlank()) { st.savePack(pn); pn = "" } }, compact = true, enabled = pn.isNotBlank())
+        }
+        if (st.packs.isEmpty()) Dim("Aún no hay paquetes. Guarda aquí tu estilo de subtítulos y encuadre para reusarlo en otros proyectos.")
+        st.packs.forEach { p -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(p.name, style = Ty.body, color = LocalFl.current.text, modifier = Modifier.weight(1f), maxLines = 1)
+            FButton("Aplicar", { st.applyPack(p) }, compact = true); FIconButton(Icons.Rounded.Delete, "Borrar paquete", { st.deletePack(p) }, size = 28.dp) } }
     }
 }
 
@@ -361,6 +380,15 @@ private fun ColorTab(st: AppState) {
         slider("Zoom lento hasta", c.fx.zoomEnd, 1f..1.5f) { v -> upd("Zoom lento") { it.copy(fx = it.fx.copy(zoomEnd = v).clamped()) } }
         slider("Entrada suave (s)", c.fx.fadeInMs / 1000f, 0f..2f) { v -> upd("Entrada suave") { it.copy(fx = it.fx.copy(fadeInMs = (v * 1000).toLong()).clamped()) } }
         slider("Salida suave (s)", c.fx.fadeOutMs / 1000f, 0f..2f) { v -> upd("Salida suave") { it.copy(fx = it.fx.copy(fadeOutMs = (v * 1000).toLong()).clamped()) } }
+        FButton("Centrar a la persona (aproximado)", { st.autoCenter(c) }, compact = true, tooltip = "Busca zonas de color piel; no es detección de rostros y puede fallar")
+        Spacer(Modifier.height(6.dp)); Text("Quitar fondo de color (pantalla verde)", style = Ty.bodyStrong, color = LocalFl.current.text)
+        FChip(if (c.fx.keyColor != 0L) "Quitar fondo: activado" else "Quitar fondo: apagado", c.fx.keyColor != 0L, { upd("Quitar fondo") { it.copy(fx = it.fx.copy(keyColor = if (it.fx.keyColor != 0L) 0L else 0xFF00B140).clamped()) } })
+        if (c.fx.keyColor != 0L) {
+            Dim("Color a quitar"); Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(0xFF00B140L, 0xFF00FF00L, 0xFF0047BBL, 0xFFFFFFFFL, 0xFF000000L).forEach { k -> Dot(Color(k.toInt()), c.fx.keyColor == k) { upd("Color a quitar") { it.copy(fx = it.fx.copy(keyColor = k)) } } } }
+            slider("Tolerancia", c.fx.keySim, 0.05f..0.6f) { v -> upd("Tolerancia") { it.copy(fx = it.fx.copy(keySim = v).clamped()) } }
+            Dim("Fondo nuevo"); Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { palette.forEach { k -> Dot(Color(k.toInt()), c.fx.keyBg == k) { upd("Fondo nuevo") { it.copy(fx = it.fx.copy(keyBg = k)) } } } }
+            Dim("Se aplica al exportar y en «Ver con audio»; el cuadro de esta ventana no lo muestra.")
+        }
         FlowRowCompat {
             FButton("Girar 90°", { upd("Girar") { x -> x.copy(rotation = (x.rotation + 90) % 360) } }, compact = true)
             FChip("Estabilizar al exportar", c.stab != null, { upd("Estabilizar") { it.copy(stab = if (it.stab == null) StabTrack(-1, 0, FloatArray(0), FloatArray(0), 1.08f) else null) } })
@@ -377,6 +405,11 @@ private fun AudioTab(st: AppState) {
             FButton("Agregar música", { st.addTrack(TrackKind.MUSIC) }, icon = Icons.Rounded.MusicNote, accent = true)
             FButton("Agregar voz", { st.addTrack(TrackKind.VOICE) }, icon = Icons.Rounded.Mic)
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            FButton(when { st.recording -> "■ Detener grabación"; st.recCount > 0 -> "${st.recCount}…"; else -> "Grabar voz (micrófono)" }, { st.toggleRecord() }, icon = Icons.Rounded.FiberManualRecord, accent = !st.recording, enabled = st.recCount == 0)
+            FChip("Reproducir el video mientras grabo", st.recPlayAlong, { st.recPlayAlong = !st.recPlayAlong }, enabled = !st.recording)
+        }
+        Dim("Usa audífonos si reproduces el video, o el micrófono captará el sonido del parlante. La grabación se limpia (ruido y volumen) y queda como pista de voz desde donde estás.")
         Dim("La app no descarga música: usa tus archivos y asegúrate de que puedas usarlos comercialmente.")
         FChip("Bajar la música cuando hay voz", st.tl.duckMusic, { st.edit("Bajar música") { TimelineOps.setDuckMusic(it, !it.duckMusic) } })
         if (st.tl.tracks.isEmpty()) Dim("Sin pistas de audio.")
@@ -487,5 +520,31 @@ private fun AdTab(st: AppState) {
         Dim("Llamado"); FField(cta, { cta = it }, Modifier.fillMaxWidth(), "Ej.: Escríbenos por WhatsApp")
         FButton("Colocar en el video", { st.applyAd(hook, offer, cta) }, icon = Icons.Rounded.Campaign, accent = true, enabled = st.tl.totalMs >= 3000)
         Dim("Se agregan como textos (pestaña Texto) y los puedes editar. La oferta y el llamado necesitan un video de al menos 8 s.")
+    }
+}
+
+@Composable
+private fun LayersTab(st: AppState) {
+    val f = LocalFl.current
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FButton("Agregar video encima", { st.addPip() }, icon = Icons.Rounded.Add, accent = true)
+        Dim("Pon un video pequeño sobre el principal (por ejemplo, una persona hablando o un detalle del producto). En esta ventana se ve como un recuadro; el video real aparece al exportar.")
+        if (st.tl.pips.isEmpty()) Dim("Sin capas.")
+        st.tl.pips.forEach { p ->
+            fun upd(label: String, g: (PipClip) -> PipClip) = st.edit(label) { t -> t.copy(pips = t.pips.map { if (it.id == p.id) g(it) else it }) }
+            Column(Modifier.fillMaxWidth().background(f.field, R8).border(1.dp, f.stroke, R8).padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(p.name, style = Ty.bodyStrong, color = f.text, maxLines = 1, modifier = Modifier.weight(1f))
+                    FIconButton(Icons.Rounded.Delete, "Quitar capa", { st.edit("Quitar capa") { t -> t.copy(pips = t.pips.filter { it.id != p.id }) } }, size = 28.dp)
+                }
+                Dim("Dura ${fmt(p.durationMs)} · aparece en ${fmt(p.atMs)}")
+                Dim("Aparece en (s)"); Slider(p.atMs / 1000f, { v -> upd("Inicio de capa") { it.copy(atMs = (v * 1000).toLong()) } }, valueRange = 0f..maxOf(st.tl.totalMs / 1000f, 1f))
+                Dim("Tamaño"); Slider(p.widthFraction, { v -> upd("Tamaño de capa") { it.copy(widthFraction = v) } }, valueRange = 0.15f..0.9f)
+                Dim("Horizontal"); Slider(p.xFraction, { v -> upd("Posición de capa") { it.copy(xFraction = v) } }, valueRange = 0.1f..0.9f)
+                Dim("Vertical"); Slider(p.yFraction, { v -> upd("Posición de capa") { it.copy(yFraction = v) } }, valueRange = 0.1f..0.9f)
+                Dim("Volumen: ${(p.volume * 100).toInt()} %"); Slider(p.volume, { v -> upd("Volumen de capa") { it.copy(volume = v) } }, valueRange = 0f..1.5f)
+                FChip("Esquinas redondeadas", p.rounded, { upd("Esquinas") { it.copy(rounded = !it.rounded) } })
+            }
+        }
     }
 }

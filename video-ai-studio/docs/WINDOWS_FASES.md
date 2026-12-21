@@ -55,3 +55,19 @@ Mientras tanto, exporta desde Android: los proyectos son compatibles.
 10. **Copias y recuperación**: últimas 20 versiones por proyecto (Info → Restaurar), copia a una carpeta elegida al guardar, y recuperación tras un cierre inesperado (guarda cada 20 s lo no guardado y ofrece recuperarlo al abrir).
 
 Probado con FFmpeg real: ondas, estadísticas, recorte de silencios, exportación con fondo difuminado, cola secuencial, versiones/recuperación/copias, plantilla. **No probado** (necesita ratón/pantalla real): el arrastre en la línea de tiempo y en la onda del subtítulo, ni nada en Windows. La IA del lote reutiliza la de subtítulos (probada con servicio simulado).
+
+## Fase 4 (10 mejoras más)
+
+1. **Atajos**: Espacio/K play-pausa, J/L ∓5 s, ←/→ un cuadro (Shift = 1 s), S dividir, I/O recortar inicio/final hasta el cursor, Supr eliminar clip, Inicio/Fin. No se activan mientras escribes en un campo.
+2. **Capas de video** (pestaña «Capas»): video superpuesto con tiempo, posición, tamaño, volumen. En la ventana se ve un recuadro; el video real sale al exportar.
+3. **Transiciones** (pestaña Clips): fundido a negro o zoom entre clips. No son fundidos cruzados.
+4. **Quitar fondo de color** (Color) y **centrar persona** (aproximado: color de piel, no es detección de rostros).
+5. **Biblioteca** de recursos (no copia archivos, recuerda su ubicación).
+6. **Paquetes de estilo** guardados (subtítulos + encuadre + formato).
+7. **Logo / marca de agua** (Ajustes): esquina, tamaño, opacidad.
+8. **Grabar voz** con micrófono, cuenta regresiva, limpieza de ruido y volumen.
+9. **Comparar versiones** de dos proyectos lado a lado, con video lado a lado y audio A/B.
+10. **Exportar para plataforma**: resumen previo con advertencias (duración recomendada orientativa, zonas seguras, sonido) y botón para abrir la web de la plataforma (tú inicias sesión; no hay subida directa). Copia opcional a otra carpeta.
+
+**Qué se probó:** compilación, pruebas automáticas (exportación real con FFmpeg de capa, quitar fondo y logo, JSON, resumen, denoise) y capturas. **Qué NO:** Windows real, micrófono, audio, arrastre con mouse, atajos con teclado físico.
+**Compatibilidad:** Android ignora capas y quitar fondo, y las pierde si vuelve a guardar un proyecto de escritorio.

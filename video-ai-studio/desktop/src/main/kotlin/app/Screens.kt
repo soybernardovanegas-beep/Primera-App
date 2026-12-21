@@ -143,6 +143,27 @@ fun SettingsPage(st: AppState) {
         FCard(title = "Exportación") {
             FChip("Fondo difuminado en lugar de barras negras (videos horizontales en reels)", st.settings.blurFit, { st.updateSettings(st.settings.copy(blurFit = !st.settings.blurFit)) })
         }
+        FCard(title = "Logo / marca de agua") {
+            Dim("Se pone sobre todos tus videos al exportar. Usa un PNG con fondo transparente.")
+            Dim(if (st.settings.logoPath.isBlank()) "Sin logo elegido." else st.settings.logoPath)
+            FlowRowPublic {
+                FButton("Elegir logo…", { st.pickLogo() }, compact = true)
+                FChip("Poner el logo al exportar", st.settings.logoOn, { st.updateSettings(st.settings.copy(logoOn = !st.settings.logoOn)) }, enabled = st.settings.logoPath.isNotBlank())
+            }
+            Dim("Esquina"); FlowRowPublic { listOf("Arriba izquierda", "Arriba derecha", "Abajo izquierda", "Abajo derecha").forEachIndexed { i, n -> FChip(n, st.settings.logoCorner == i, { st.updateSettings(st.settings.copy(logoCorner = i)) }) } }
+            Dim("Tamaño: ${(st.settings.logoSize * 100).toInt()} % del ancho"); androidx.compose.material3.Slider(st.settings.logoSize, { st.updateSettings(st.settings.copy(logoSize = it)) }, valueRange = 0.05f..0.4f)
+            Dim("Opacidad: ${(st.settings.logoOpacity * 100).toInt()} %"); androidx.compose.material3.Slider(st.settings.logoOpacity, { st.updateSettings(st.settings.copy(logoOpacity = it)) }, valueRange = 0.2f..1f)
+            Dim("En Instagram/TikTok evita ponerlo en las zonas que tapa la interfaz (arriba y abajo).")
+        }
+        FCard(title = "Copiar también los videos exportados a") {
+            var cd by remember { mutableStateOf(st.settings.copyDir) }
+            Dim("Opcional: una carpeta de Google Drive, un disco externo, etc.")
+            FField(cd, { cd = it }, Modifier.fillMaxWidth(), "Carpeta (vacío = no copiar)")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FButton("Elegir carpeta…", { st.pickFolder("Carpeta de copia de exportaciones")?.let { cd = it.absolutePath; st.updateSettings(st.settings.copy(copyDir = cd)) } })
+                FButton("Guardar", { st.updateSettings(st.settings.copy(copyDir = cd.trim())); st.say("Ajustes guardados.", "ok") }, accent = true)
+            }
+        }
         FCard(title = "Copia de seguridad") {
             Dim("Cada vez que guardas, una copia del proyecto (.json) va a esta carpeta, por ejemplo una carpeta de Google Drive o un disco externo. Además se guardan las últimas 20 versiones de cada proyecto dentro del programa.")
             var bk by remember { mutableStateOf(st.settings.backupDir) }

@@ -60,9 +60,10 @@ fun SubSample(text: String, st: SubtitleStyle, widthDp: Float, modifier: Modifie
 
 /** Cuadro de video con el cuadro actual (vía FFmpeg), los subtítulos y los textos encima. */
 @Composable
-fun PreviewFrame(st: AppState, vertical: Boolean, modifier: Modifier = Modifier) {
+fun PreviewFrame(st: AppState, vertical: Boolean, modifier: Modifier = Modifier, timeline: Timeline? = null, atMs: Long? = null) {
     val f = LocalFl.current
-    val loc = st.tl.locate(st.playheadMs)
+    val tlx = timeline ?: st.tl; val msx = atMs ?: st.playheadMs
+    val loc = tlx.locate(msx)
     val clip = loc?.clip
     val file = clip?.let { st.clipFile(it) }
     val srcMs = if (clip != null && loc != null) clip.startMs + (loc.offsetMs * clip.speed).toLong() else 0L
@@ -87,13 +88,16 @@ fun PreviewFrame(st: AppState, vertical: Boolean, modifier: Modifier = Modifier)
             Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(h * AdTemplate.SAFE_TOP).background(Color(0x55E53935)))
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(h * (1 - AdTemplate.SAFE_BOTTOM)).background(Color(0x55E53935)))
         }
-        val ms = st.playheadMs
-        st.tl.images.filter { ms in it.startMs..it.endMs }.forEach { im ->
+        val ms = msx
+        tlx.pips.filter { ms in it.atMs..it.atEndMs }.forEach { pp ->
+            Box(Modifier.align(Alignment.TopStart).offset(x = w * pp.xFraction - w * pp.widthFraction / 2, y = h * pp.yFraction - w * pp.widthFraction * 0.28f).width(w * pp.widthFraction).aspectRatio(16f / 9f).background(Color(0x66000000), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) { Text("▣ ${pp.name}", style = Ty.caption, color = Color.White, maxLines = 1) }
+        }
+        tlx.images.filter { ms in it.startMs..it.endMs }.forEach { im ->
             val bmp by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, im.uri) { value = runCatching { java.io.File(java.net.URI(im.uri)).readBytes().let { org.jetbrains.skia.Image.makeFromEncoded(it).toComposeImageBitmap() } }.getOrNull() }
             bmp?.let { b -> Image(b, null, Modifier.align(Alignment.TopCenter).offset(y = h * im.yFraction - (w * im.widthFraction / im.aspect) / 2).width(w * im.widthFraction).aspectRatio(im.aspect).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop) }
         }
-        val sub = st.tl.subtitles.takeIf { !st.tl.subtitlesHidden }?.firstOrNull { ms >= it.startMs && ms < it.endMs }
-        st.tl.texts.filter { ms in it.startMs..it.endMs }.forEach { o ->
+        val sub = tlx.subtitles.takeIf { !tlx.subtitlesHidden }?.firstOrNull { ms >= it.startMs && ms < it.endMs }
+        tlx.texts.filter { ms in it.startMs..it.endMs }.forEach { o ->
             val sizeSp = (o.sizePx * w.value / 1080f).coerceAtLeast(8f)
             val fr = TextAnimator.frame(o.anim, ms, o.startMs, o.endMs)
             Text(o.text, fontSize = sizeSp.sp, color = Color(o.textColor.toInt()), fontFamily = SegoeFamily, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
@@ -101,10 +105,10 @@ fun PreviewFrame(st: AppState, vertical: Boolean, modifier: Modifier = Modifier)
                     .background(Color(o.bgColor.toInt()), RoundedCornerShape(4.dp)).padding(horizontal = (sizeSp * 0.3f).dp))
         }
         if (sub != null) {
-            val sizeSp = st.tl.subtitleStyle.sizePx * w.value / 1080f
-            SubSample(sub.text, st.tl.subtitleStyle, w.value, Modifier.align(Alignment.TopCenter).widthIn(max = w * 0.9f)
-                .offset(y = h * st.tl.subtitleStyle.yFraction - (sizeSp * 1.2f * sub.text.lines().size / 2).dp),
-                frame = if (st.tl.subtitleStyle.anim == SubtitleAnim.NONE) null else SubtitleAnimator.frame(st.tl.subtitleStyle.anim, sub.text, ms, sub.startMs, sub.endMs), heightDp = h.value)
+            val sizeSp = tlx.subtitleStyle.sizePx * w.value / 1080f
+            SubSample(sub.text, tlx.subtitleStyle, w.value, Modifier.align(Alignment.TopCenter).widthIn(max = w * 0.9f)
+                .offset(y = h * tlx.subtitleStyle.yFraction - (sizeSp * 1.2f * sub.text.lines().size / 2).dp),
+                frame = if (tlx.subtitleStyle.anim == SubtitleAnim.NONE) null else SubtitleAnimator.frame(tlx.subtitleStyle.anim, sub.text, ms, sub.startMs, sub.endMs), heightDp = h.value)
         }
     }
 }

@@ -3,6 +3,8 @@ package app
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
@@ -24,7 +26,7 @@ fun main() = application {
     Window(onCloseRequest = {
         if (st.dirty) st.confirm = Confirm("Cambios sin guardar", "Hay cambios sin guardar. ¿Guardar antes de salir?", "Guardar y salir") { st.save(true); exitApplication() } else exitApplication()
     }, title = "Video AI Studio", state = rememberWindowState(size = DpSize(1366.dp, 800.dp)),
-        onPreviewKeyEvent = { e -> shortcuts(st, e) }) {
+        onPreviewKeyEvent = { e -> shortcuts(st, e) }, onKeyEvent = { e -> editorKeys(st, e) }) {
         window.minimumSize = java.awt.Dimension(900, 600)
         FluentTheme(st.settings.dark) { Shell(st) }
     }
@@ -39,6 +41,26 @@ private fun shortcuts(st: AppState, e: KeyEvent): Boolean {
         Key.O -> { st.page = Page.PROJECTS; true }
         Key.N -> { st.newProject(); true }
         Key.B -> { st.updateSettings(st.settings.copy(navCollapsed = !st.settings.navCollapsed)); true }
+        else -> false
+    }
+}
+
+/** Teclas del editor: solo llegan si ningún campo de texto las consumió. */
+private fun editorKeys(st: AppState, e: KeyEvent): Boolean {
+    if (e.type != KeyEventType.KeyDown || e.isCtrlPressed || e.isAltPressed || st.page != Page.EDITOR || st.exportOpen || st.confirm != null) return false
+    val frame = 33L
+    return when (e.key) {
+        Key.Spacebar, Key.K -> { st.togglePlay(); true }
+        Key.J -> { st.seek(st.playheadMs - 5000); true }
+        Key.L -> { st.seek(st.playheadMs + 5000); true }
+        Key.DirectionLeft -> { st.seek(st.playheadMs - if (e.isShiftPressed) 1000 else frame); true }
+        Key.DirectionRight -> { st.seek(st.playheadMs + if (e.isShiftPressed) 1000 else frame); true }
+        Key.Home -> { st.seek(0); true }
+        Key.MoveEnd -> { st.seek(st.tl.totalMs); true }
+        Key.S -> { st.splitAtPlayhead(); true }
+        Key.I -> { st.trimSelectedAtPlayhead(true); true }
+        Key.O -> { st.trimSelectedAtPlayhead(false); true }
+        Key.Delete -> { st.selectedClip?.let { c -> st.confirm = Confirm("Eliminar clip", "¿Quitar «${c.name}» de la línea de tiempo? Puedes deshacerlo con Ctrl+Z.", "Eliminar") { st.removeClip(c.id) } }; true }
         else -> false
     }
 }
@@ -61,7 +83,7 @@ fun Shell(st: AppState) {
                     when (st.page) {
                         Page.HOME -> HomePage(st); Page.PROJECTS -> ProjectsPage(st)
                         Page.EDITOR -> if (st.projectId == null && st.tl.clips.isEmpty()) NoProject(st) else EditorPage(st, wide)
-                        Page.QUEUE -> QueuePage(st); Page.BATCH -> BatchPage(st)
+                        Page.QUEUE -> QueuePage(st); Page.BATCH -> BatchPage(st); Page.LIBRARY -> LibraryPage(st); Page.COMPARE -> ComparePage(st)
                         Page.AI -> AiPage(st); Page.SETTINGS -> SettingsPage(st)
                     }
                 }
@@ -78,14 +100,23 @@ fun Shell(st: AppState) {
 private fun ExportDialog(st: AppState) {
     val f = LocalFl.current
     Box(Modifier.fillMaxSize().background(f.scrim), contentAlignment = Alignment.Center) {
-        FCard(Modifier.width(480.dp), title = "Exportar video") {
+        FCard(Modifier.width(560.dp).heightIn(max = 700.dp), title = "Exportar video") {
             val p = st.exportProgress
-            Dim("Duración: ${fmt(st.tl.totalMs)} · ${st.tl.clips.size} clip(s) · ${st.tl.subtitles.size} subtítulos · ${st.tl.texts.size} textos · ${st.tl.tracks.size} pista(s) de audio")
-            ExportFormat.entries.forEach { e -> FChip(e.label, st.exportFormat == e, { st.exportFormat = e }, enabled = p == null) }
-            if (com.primeraapp.vaistudio.core.ExportParts.split(st.tl).size > 1) Dim("Video largo: se exporta por partes (cortes entre clips) y se unen al final; si algo falla, al volver a exportar continúa desde donde quedó.")
-            Dim("MP4 (H.264 + AAC). Incluye velocidad, volumen, recorte, fundidos, subtítulos animados, textos y música. Aún no incluye: imágenes IA, estabilización ni bajar la música cuando hay voz (solo desde Android).")
-            FChip("Fondo difuminado en lugar de barras negras", st.settings.blurFit, { st.updateSettings(st.settings.copy(blurFit = !st.settings.blurFit)) }, enabled = p == null)
-            if (p != null) { Box(Modifier.fillMaxWidth().height(8.dp).background(f.field, R4)) { Box(Modifier.fillMaxWidth(p).fillMaxHeight().background(f.accent, R4)) }; Dim("Exportando… ${(p * 100).toInt()} %") }
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Dim("Plataforma"); FlowRowPublic { Platform.entries.forEach { pl -> FChip(pl.label, st.platform == pl, { st.platform = pl; if (pl != Platform.OTHER) st.exportFormat = pl.format }, enabled = p == null) } }
+                Dim("Formato"); FlowRowPublic { ExportFormat.entries.forEach { e -> FChip(e.label, st.exportFormat == e, { st.exportFormat = e }, enabled = p == null) } }
+                FCard(title = "Resumen antes de exportar", pad = 10.dp) {
+                    ExportSummary.lines(st.tl, st.exportFormat, st.platform).forEach { (t, warn) -> Text((if (warn) "⚠ " else "• ") + t, style = Ty.body, color = if (warn) f.warn else f.text) }
+                    if (st.logoSpec() != null) Dim("• Se pondrá tu logo (${listOf("arriba izq.", "arriba der.", "abajo izq.", "abajo der.")[st.settings.logoCorner]}).")
+                    if (st.settings.copyDir.isNotBlank()) Dim("• También se copiará a: ${st.settings.copyDir}")
+                    Dim("Los límites de duración son orientativos: confírmalos en cada plataforma.")
+                }
+                FChip("Fondo difuminado en lugar de barras negras", st.settings.blurFit, { st.updateSettings(st.settings.copy(blurFit = !st.settings.blurFit)) }, enabled = p == null)
+                if (com.primeraapp.vaistudio.core.ExportParts.split(st.tl).size > 1) Dim("Video largo: se exporta por partes (cortes entre clips) y se unen al final; si algo falla, al volver a exportar continúa donde quedó.")
+                Dim("MP4 (H.264 + AAC) con recorte, velocidad, volumen, color, encuadre, fundidos, quitar fondo, subtítulos animados, textos, imágenes, video superpuesto, música y logo. No incluye bajar la música cuando hay voz en videos superpuestos.")
+                st.platform.url?.let { u -> Dim("Para subir: exporta y abre la página de la plataforma e inicia sesión tú (el programa no usa tus contraseñas).") ; FButton("Abrir ${st.platform.label.substringBefore(" (")} en el navegador", { runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(u)) } }, compact = true) }
+                if (p != null) { Box(Modifier.fillMaxWidth().height(8.dp).background(f.field, R4)) { Box(Modifier.fillMaxWidth(p).fillMaxHeight().background(f.accent, R4)) }; Dim("Exportando… ${(p * 100).toInt()} %") }
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 if (p == null) { FButton("Cerrar", { st.exportOpen = false }); FButton("Elegir archivo y poner en cola", { st.startExport() }, accent = true) }
                 else FButton("Cancelar", { st.cancelExport() })

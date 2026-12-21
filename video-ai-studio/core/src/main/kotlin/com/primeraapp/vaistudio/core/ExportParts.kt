@@ -39,6 +39,7 @@ object ExportParts {
             texts = t.texts.filter { inWin(it.startMs, it.endMs) }.map { it.copy(startMs = (it.startMs - from).coerceAtLeast(0), endMs = (it.endMs - from).coerceAtMost(to - from)) },
             images = t.images.filter { inWin(it.startMs, it.endMs) }.map { it.copy(startMs = (it.startMs - from).coerceAtLeast(0), endMs = (it.endMs - from).coerceAtMost(to - from)) },
             tracks = tracks,
+            pips = PipClip.window(t.pips, from, to),
             audioOverride = t.audioOverride?.let { o -> o.copy(trimStartMs = o.trimStartMs + from, durationMs = (o.durationMs - from).coerceAtLeast(0)) },
         )
     }

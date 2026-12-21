@@ -11,6 +11,7 @@ import com.primeraapp.vaistudio.core.SubtitleFonts
 import com.primeraapp.vaistudio.core.SubtitleStyle
 import com.primeraapp.vaistudio.core.TextOverlay
 import com.primeraapp.vaistudio.core.ImageOverlay
+import com.primeraapp.vaistudio.core.PipClip
 import com.primeraapp.vaistudio.core.Timeline
 import com.primeraapp.vaistudio.core.TimelineClip
 import com.primeraapp.vaistudio.core.TrackKind
@@ -33,6 +34,7 @@ object TimelineJson {
         put("subtitles", JSONArray().also { a -> t.subtitles.forEach { a.put(JSONObject().put("id", it.id).put("startMs", it.startMs).put("endMs", it.endMs).put("text", it.text)) } })
         if (t.duckMusic) put("duckMusic", true)
         if (t.subtitlesHidden) put("subtitlesHidden", true)
+        if (t.pips.isNotEmpty()) put("pips", JSONArray(t.pips.map { p -> JSONObject().put("id", p.id).put("uri", p.uri).put("name", p.name).put("src", p.sourceDurationMs).put("startMs", p.startMs).put("endMs", p.endMs).put("atMs", p.atMs).put("x", p.xFraction.toDouble()).put("y", p.yFraction.toDouble()).put("w", p.widthFraction.toDouble()).put("vol", p.volume.toDouble()).put("round", p.rounded) }))
         if (t.images.isNotEmpty()) put("images", JSONArray(t.images.map { i -> JSONObject().put("id", i.id).put("uri", i.uri).put("startMs", i.startMs).put("endMs", i.endMs).put("x", i.xFraction.toDouble()).put("y", i.yFraction.toDouble()).put("w", i.widthFraction.toDouble()).put("anim", i.anim.name).put("prompt", i.prompt).also { o -> if (i.aspect != 1f) o.put("aspect", i.aspect.toDouble()) } }))
         put("subtitleStyle", t.subtitleStyle.let { JSONObject().put("sizePx", it.sizePx).put("yFraction", it.yFraction.toDouble()).put("textColor", it.textColor).put("bgColor", it.bgColor).put("highlight", it.highlight).put("highlightColor", it.highlightColor).put("font", it.font).put("shape", it.shape.name).apply { if (it.keywords) put("keywords", true).put("keywordColor", it.keywordColor); if (it.anim != com.primeraapp.vaistudio.core.SubtitleAnim.NONE) put("anim", it.anim.name) } })
     }
@@ -59,7 +61,7 @@ object TimelineJson {
                         StabTrack(st.getLong("firstMs"), st.getLong("stepMs"), FloatArray(dx.length()) { i -> dx.getDouble(i).toFloat() }, FloatArray(dy.length()) { i -> dy.getDouble(i).toFloat() }, st.getDouble("zoom").toFloat())
                     }.getOrNull()
                 },
-                fx = it.optJSONObject("fx")?.let { f -> ClipFx(f.optLong("fadeInMs", 0), f.optLong("fadeOutMs", 0), f.optDouble("zoomEnd", 1.0).toFloat()).clamped() } ?: ClipFx(),
+                fx = it.optJSONObject("fx")?.let { f -> ClipFx(f.optLong("fadeInMs", 0), f.optLong("fadeOutMs", 0), f.optDouble("zoomEnd", 1.0).toFloat(), f.optLong("keyColor", 0L), f.optDouble("keySim", 0.3).toFloat(), f.optLong("keyBg", 0xFF000000)).clamped() } ?: ClipFx(),
             )
         },
         audioOverride = o.optJSONObject("audioOverride")?.let {
@@ -80,6 +82,7 @@ object TimelineJson {
         },
         duckMusic = o.optBoolean("duckMusic", false),
         subtitlesHidden = o.optBoolean("subtitlesHidden", false),
+        pips = o.optJSONArray("pips").objects().map { PipClip(it.getString("id"), it.getString("uri"), it.optString("name", "video"), it.getLong("src"), it.getLong("startMs"), it.getLong("endMs"), it.getLong("atMs"), it.optDouble("x", 0.78).toFloat(), it.optDouble("y", 0.22).toFloat(), it.optDouble("w", 0.34).toFloat(), it.optDouble("vol", 0.0).toFloat(), it.optBoolean("round", true)) },
         images = o.optJSONArray("images").objects().map {
             ImageOverlay(it.getString("id"), it.getString("uri"), it.getLong("startMs"), it.getLong("endMs"), it.optDouble("x", 0.5).toFloat(), it.optDouble("y", 0.6).toFloat(), it.optDouble("w", 0.4).toFloat(),
                 runCatching { com.primeraapp.vaistudio.core.TextAnim.valueOf(it.optString("anim", "POP")) }.getOrDefault(com.primeraapp.vaistudio.core.TextAnim.POP), it.optString("prompt", ""), it.optDouble("aspect", 1.0).toFloat())
@@ -100,7 +103,7 @@ object TimelineJson {
         .apply { if (c.rotation != 0) put("rotation", c.rotation); if (c.flipH) put("flipH", true); if (c.zoom != 1f) put("zoom", c.zoom.toDouble()).put("panX", c.panX.toDouble()).put("panY", c.panY.toDouble()) }
         .apply { c.stab?.let { st -> put("stab", JSONObject().put("firstMs", st.firstMs).put("stepMs", st.stepMs).put("zoom", st.zoom.toDouble())
             .put("dx", org.json.JSONArray(st.dx.map { v -> v.toDouble() })).put("dy", org.json.JSONArray(st.dy.map { v -> v.toDouble() }))) } }
-        .apply { if (!c.fx.isNone) put("fx", JSONObject().put("fadeInMs", c.fx.fadeInMs).put("fadeOutMs", c.fx.fadeOutMs).put("zoomEnd", c.fx.zoomEnd.toDouble())) }
+        .apply { if (!c.fx.isNone) put("fx", JSONObject().put("fadeInMs", c.fx.fadeInMs).put("fadeOutMs", c.fx.fadeOutMs).put("zoomEnd", c.fx.zoomEnd.toDouble()).put("keyColor", c.fx.keyColor).put("keySim", c.fx.keySim.toDouble()).put("keyBg", c.fx.keyBg)) }
         .apply { if (!c.color.isNeutral) put("color", JSONObject().put("brightness", c.color.brightness.toDouble()).put("contrast", c.color.contrast.toDouble())
             .put("saturation", c.color.saturation.toDouble()).put("filter", c.color.filter.name).put("temperature", c.color.temperature.toDouble())) }
 

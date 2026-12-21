@@ -19,9 +19,13 @@ data class ColorAdjust(
 }
 
 /** Entrada/salida suaves y zoom lento de un clip. Solo se ven en la exportación. */
-data class ClipFx(val fadeInMs: Long = 0, val fadeOutMs: Long = 0, val zoomEnd: Float = 1f) {
-    val isNone get() = fadeInMs == 0L && fadeOutMs == 0L && zoomEnd == 1f
-    fun clamped() = copy(fadeInMs = fadeInMs.coerceIn(0, 2000), fadeOutMs = fadeOutMs.coerceIn(0, 2000), zoomEnd = zoomEnd.coerceIn(1f, 1.5f))
+data class ClipFx(
+    val fadeInMs: Long = 0, val fadeOutMs: Long = 0, val zoomEnd: Float = 1f,
+    /** Quitar un color de fondo (pantalla verde): ARGB del color a quitar (0 = no) y de qué color/relleno queda detrás. Solo escritorio. */
+    val keyColor: Long = 0L, val keySim: Float = 0.3f, val keyBg: Long = 0xFF000000,
+) {
+    val isNone get() = fadeInMs == 0L && fadeOutMs == 0L && zoomEnd == 1f && keyColor == 0L
+    fun clamped() = copy(fadeInMs = fadeInMs.coerceIn(0, 2000), fadeOutMs = fadeOutMs.coerceIn(0, 2000), zoomEnd = zoomEnd.coerceIn(1f, 1.5f), keySim = keySim.coerceIn(0.05f, 0.6f))
 }
 
 /** Reparto aproximado del tiempo de un subtítulo entre sus palabras (proporcional a su longitud). No es alineación real de voz. */
@@ -140,6 +144,33 @@ data class ImageOverlay(
     val aspect: Float = 1f,   // ancho / alto del recuadro (1 = cuadrada)
 )
 
+/** Video superpuesto (picture-in-picture) sobre la línea principal. [startMs]/[endMs] = tramo del archivo; [atMs] = cuándo entra en la línea de tiempo. */
+data class PipClip(
+    val id: String = UUID.randomUUID().toString(),
+    val uri: String,
+    val name: String,
+    val sourceDurationMs: Long,
+    val startMs: Long = 0,
+    val endMs: Long = sourceDurationMs,
+    val atMs: Long = 0,
+    val xFraction: Float = 0.78f,
+    val yFraction: Float = 0.22f,
+    val widthFraction: Float = 0.34f,
+    val volume: Float = 0f,   // 0 = sin sonido (el audio principal manda)
+    val rounded: Boolean = true,
+) {
+    val durationMs get() = endMs - startMs
+    val atEndMs get() = atMs + durationMs
+
+    companion object {
+        /** Los pips que caen dentro de [fromMs, toMs) con sus tiempos movidos a 0 (para reels y exportación por partes). */
+        fun window(pips: List<PipClip>, fromMs: Long, toMs: Long): List<PipClip> = pips.mapNotNull { p ->
+            val a = maxOf(p.atMs, fromMs); val b = minOf(p.atEndMs, toMs)
+            if (b <= a) null else p.copy(id = UUID.randomUUID().toString(), startMs = p.startMs + (a - p.atMs), endMs = p.startMs + (b - p.atMs), atMs = a - fromMs)
+        }
+    }
+}
+
 /** Estilo único para todos los subtítulos. Colores ARGB. */
 data class SubtitleStyle(
     val sizePx: Int = 56,
@@ -208,6 +239,7 @@ data class Timeline(
     val duckMusic: Boolean = false, // bajar la música cuando hay voz (se calcula al exportar)
     val images: List<ImageOverlay> = emptyList(),
     val subtitlesHidden: Boolean = false, // ocultar los subtítulos (vista previa y exportación) sin borrarlos
+    val pips: List<PipClip> = emptyList(), // videos superpuestos (solo escritorio; Android los conserva al abrir pero no los dibuja)
 ) {
     val totalMs: Long get() = clips.sumOf { it.durationMs }
 
@@ -351,7 +383,7 @@ object TimelineOps {
             it.copy(id = UUID.randomUUID().toString(), startMs = (it.startMs - fromMs).coerceAtLeast(0), endMs = (it.endMs - fromMs).coerceAtMost(total))
         }.filter { it.endMs > it.startMs }
         val imgs = t.images.filter { it.endMs > fromMs && it.startMs < toMs }.map { it.copy(id = UUID.randomUUID().toString(), startMs = (it.startMs - fromMs).coerceAtLeast(0), endMs = (it.endMs - fromMs).coerceAtMost(total)) }
-        return base.copy(subtitles = cues, subtitleStyle = t.subtitleStyle, subtitlesHidden = t.subtitlesHidden, images = imgs)
+        return base.copy(subtitles = cues, subtitleStyle = t.subtitleStyle, subtitlesHidden = t.subtitlesHidden, images = imgs, pips = PipClip.window(t.pips, fromMs, toMs))
     }
 
     /** Deja el video con a lo sumo [maxMs]: quita clips enteros del final y recorta el último. Reajusta lo que quede fuera. */

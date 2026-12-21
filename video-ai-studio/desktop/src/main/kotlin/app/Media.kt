@@ -51,6 +51,20 @@ class Ffmpeg private constructor(private val ffmpeg: String, private val ffprobe
         Peaks.Stats(avg("YAVG") ?: return null, avg("YLOW") ?: return null, avg("YHIGH") ?: return null, avg("SATAVG") ?: 40.0)
     }.getOrNull()
 
+    /** Cuadros RGB crudos (w×h) del tramo, [fps] por segundo, para análisis. */
+    fun rawFrames(file: File, fromMs: Long, toMs: Long, w: Int, h: Int, fps: Int = 1): List<ByteArray> = runCatching {
+        val p = ProcessBuilder(ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", "%.3f".format(java.util.Locale.US, fromMs / 1000.0), "-t", "%.3f".format(java.util.Locale.US, minOf(toMs - fromMs, 20_000L) / 1000.0), "-i", file.absolutePath,
+            "-an", "-vf", "fps=$fps,scale=$w:$h", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1").redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        val all = p.inputStream.readBytes(); p.waitFor(60, TimeUnit.SECONDS)
+        val sz = w * h * 3; (0 until all.size / sz).map { all.copyOfRange(it * sz, (it + 1) * sz) }
+    }.getOrDefault(emptyList())
+
+    /** Mejora una grabación de voz: quita ruido de fondo y graves molestos. */
+    fun denoise(input: File, out: File): Boolean = runCatching {
+        run(listOf(ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", input.absolutePath, "-af", "highpass=f=80,afftdn=nf=-25,loudnorm=I=-18:TP=-2", "-ar", "44100", "-c:a", "aac", "-b:a", "160k", out.absolutePath), 300)
+        out.length() > 0
+    }.getOrDefault(false)
+
     /** Un cuadro del video en [ms] (origen), de a lo sumo [maxW] px de ancho. */
     fun frame(file: File, ms: Long, maxW: Int = 960): ImageBitmap? = runCatching {
         val p = ProcessBuilder(ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", "%.3f".format(ms / 1000.0), "-i", file.absolutePath, "-frames:v", "1",

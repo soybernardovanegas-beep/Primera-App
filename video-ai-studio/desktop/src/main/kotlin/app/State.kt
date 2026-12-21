@@ -16,9 +16,11 @@ import org.json.JSONObject
 import java.awt.FileDialog
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 enum class Page(val label: String, val icon: ImageVector) {
     HOME("Inicio", Icons.Rounded.Home), PROJECTS("Proyectos", Icons.Rounded.FolderOpen), EDITOR("Editor", Icons.Rounded.ContentCut),
+    LIBRARY("Biblioteca", Icons.Rounded.PermMedia), COMPARE("Comparar", Icons.Rounded.Compare),
     QUEUE("Exportaciones", Icons.Rounded.Download), BATCH("Lote", Icons.Rounded.DynamicFeed),
     AI("Inteligencia artificial", Icons.Rounded.AutoAwesome), SETTINGS("Ajustes", Icons.Rounded.Settings),
 }
@@ -425,14 +427,14 @@ class AppState(private val scope: CoroutineScope) {
     private var qWorker: Job? = null
     fun enqueue(name: String, t: Timeline, format: ExportFormat, target: File) {
         val ff = ffmpeg ?: return
-        val req = ExportRequest(t, format, target, { clipFile(it) }, { ff.hasAudio(it) }, blurFit = settings.blurFit)
+        val req = ExportRequest(t, format, target, { clipFile(it) }, { ff.hasAudio(it) }, blurFit = settings.blurFit, logo = logoSpec())
         queue += QJob(++qSeq, name, req)
         if (qWorker?.isActive != true) qWorker = scope.launch {
             while (true) {
                 val j = queue.firstOrNull { it.status == "En cola" } ?: break
                 j.status = "Exportando"
                 val err = withContext(Dispatchers.IO) { Exporter.runParts(ff, j.req, File(DesktopPaths.root, "export_partes"), { j.progress = it }, { j.cancel }) }
-                when { err == null -> { j.status = "Listo"; j.progress = 1f }; j.cancel -> j.status = "Cancelado"; else -> { j.status = "Error"; j.error = err } }
+                when { err == null -> { j.status = "Listo"; j.progress = 1f; settings.copyDir.takeIf { it.isNotBlank() }?.let { d -> runCatching { File(d).mkdirs(); j.req.out.copyTo(File(d, j.req.out.name), true) } } }; j.cancel -> j.status = "Cancelado"; else -> { j.status = "Error"; j.error = err } }
             }
         }
     }
@@ -542,6 +544,150 @@ class AppState(private val scope: CoroutineScope) {
         val p = Versions.pendingRecoveries().firstOrNull { (id, _, t) -> store.load(id)?.timeline?.let { it != t } == true } ?: return
         confirm = Confirm("Recuperar cambios", "El programa se cerró sin guardar «${p.second}». ¿Recuperar esos cambios?", "Recuperar") { openProject(p.first); edit("Recuperar cambios") { p.third } }
         Versions.pendingRecoveries().filter { it.first != p.first }.forEach { Versions.clearRecovery(it.first) }
+    }
+
+    /** Tecla I (recortar el inicio del clip hasta aquí) / O (recortar su final desde aquí). */
+    fun trimSelectedAtPlayhead(start: Boolean) {
+        val loc = tl.locate(playheadMs) ?: return; val c = loc.clip
+        val src = c.startMs + (loc.offsetMs * c.speed).toLong()
+        edit(if (start) "Recortar inicio" else "Recortar final") { if (start) TimelineOps.trim(it, c.id, src, c.endMs) else TimelineOps.trim(it, c.id, c.startMs, src) }
+        playheadMs = playheadMs.coerceAtMost(tl.totalMs)
+    }
+
+    // ---------- logo, plataformas y copia extra ----------
+    var platform by mutableStateOf(Platform.META_REELS)
+    fun logoSpec(): LogoSpec? = settings.logoPath.takeIf { settings.logoOn && it.isNotBlank() }?.let { File(it) }?.takeIf { it.isFile }?.let { LogoSpec(it, settings.logoCorner, settings.logoSize, settings.logoOpacity) }
+    fun pickLogo() { pickFile("Elegir tu logo (PNG con fondo transparente)", true, listOf("png", "jpg", "jpeg", "webp"))?.let { updateSettings(settings.copy(logoPath = it.absolutePath, logoOn = true)); say("Logo elegido. Se pondrá al exportar.", "ok") } }
+
+    // ---------- transiciones (fundidos entre clips, sin cambiar la duración) ----------
+    fun setTransition(clipId: String, kind: String, ms: Long) {
+        val i = tl.clips.indexOfFirst { it.id == clipId }; if (i < 0 || i >= tl.clips.lastIndex) return
+        val nextId = tl.clips[i + 1].id
+        edit("Transición") { t -> t.copy(clips = t.clips.map { c -> when (c.id) {
+            clipId -> c.copy(fx = c.fx.copy(fadeOutMs = if (kind == "none") 0 else ms, zoomEnd = if (kind == "zoom") 1.15f else 1f).clamped())
+            nextId -> c.copy(fx = c.fx.copy(fadeInMs = if (kind == "none") 0 else ms).clamped())
+            else -> c } }) }
+    }
+
+    // ---------- video superpuesto ----------
+    fun addPip() {
+        val ff = ffmpeg ?: run { say("Hace falta FFmpeg (Ajustes).", "warn"); return }
+        val f = pickFile("Elegir el video que va encima", true, listOf("mp4", "mov", "mkv", "avi", "webm", "m4v")) ?: return
+        addPipFile(f, ff)
+    }
+    fun addPipFile(f: File, ff: Ffmpeg? = ffmpeg) {
+        val info = ff?.probe(f) ?: run { say("No pude leer ese video.", "error"); return }
+        val at = playheadMs
+        edit("Video superpuesto") { it.copy(pips = it.pips + PipClip(uri = f.toURI().toString(), name = f.name, sourceDurationMs = info.durationMs, endMs = minOf(info.durationMs, maxOf(it.totalMs - at, 1000L)), atMs = at)) }
+        say("Video superpuesto agregado en la posición actual. Muévelo y cambia su tamaño en la pestaña Capas.", "ok")
+    }
+
+    // ---------- quitar fondo (pantalla verde) y centrar ----------
+    fun autoCenter(c: TimelineClip) {
+        val ff = ffmpeg ?: run { say("Hace falta FFmpeg (Ajustes).", "warn"); return }
+        val file = clipFile(c) ?: run { say("No encuentro «${c.name}».", "error"); return }
+        scope.launch {
+            busy = "Buscando dónde está la persona…"
+            val x = withContext(Dispatchers.IO) { Skin.centroid(ff.rawFrames(file, c.startMs, c.endMs, 96, 54, 1), 96, 54) }
+            busy = null
+            if (x == null) say("No pude ubicar a la persona (casi no hay tono de piel). Ajusta a mano «Persona a la izquierda ↔ derecha».", "warn")
+            else { edit("Centrar persona") { t -> t.copy(clips = t.clips.map { if (it.id == c.id) it.copy(reframeX = x) else it }) }; say("Encuadre ajustado (aproximado por color de piel, no es detección de caras): revísalo.", "ok") }
+        }
+    }
+
+    // ---------- biblioteca de recursos ----------
+    private val libFile = File(DesktopPaths.root, "biblioteca.json")
+    val library = mutableStateListOf<File>().also { l -> runCatching { org.json.JSONArray(libFile.readText()).let { a -> (0 until a.length()).map { File(a.getString(it)) } } }.getOrDefault(emptyList()).filter { it.isFile }.forEach { l += it } }
+    private fun saveLibrary() { runCatching { libFile.writeText(org.json.JSONArray(library.map { it.absolutePath }).toString()) } }
+    fun libKind(f: File) = when (f.extension.lowercase()) { "mp4", "mov", "mkv", "avi", "webm", "m4v" -> "video"; "mp3", "m4a", "wav", "aac", "ogg", "flac" -> "audio"; "png", "jpg", "jpeg", "webp" -> "imagen"; else -> "otro" }
+    fun libImport() { pickFiles("Agregar a la biblioteca", listOf("mp4", "mov", "mkv", "avi", "webm", "m4v", "mp3", "m4a", "wav", "aac", "ogg", "flac", "png", "jpg", "jpeg", "webp")).forEach { if (library.none { x -> x == it }) library += it }; saveLibrary() }
+    fun libRemove(f: File) { library.remove(f); saveLibrary() }
+    fun libAddToTimeline(f: File) {
+        val ff = ffmpeg ?: run { say("Hace falta FFmpeg (Ajustes).", "warn"); return }
+        when (libKind(f)) {
+            "video" -> { val i = ff.probe(f) ?: run { say("No pude leer ese video.", "error"); return }
+                edit("Agregar ${f.name}") { TimelineOps.add(it, TimelineClip(assetId = UUID.randomUUID().toString(), uri = f.toURI().toString(), name = f.name, sourceDurationMs = i.durationMs, rotation = i.rotation)) }
+                if (selectedClipId == null) selectedClipId = tl.clips.firstOrNull()?.id; say("Video agregado al final.", "ok") }
+            "audio" -> { val d = ff.probeAudioMs(f) ?: run { say("No pude leer ese audio.", "error"); return }
+                edit("Agregar audio") { TimelineOps.addTrack(it, AudioTrack(kind = TrackKind.MUSIC, uri = f.toURI().toString(), name = f.name, durationMs = d, volume = 0.25f)) }; say("Audio agregado como música.", "ok") }
+            "imagen" -> { val at = playheadMs
+                edit("Agregar imagen") { it.copy(images = it.images + ImageOverlay(uri = f.toURI().toString(), startMs = at, endMs = at + 4000, widthFraction = 0.5f, yFraction = 0.6f, prompt = f.name)) }; say("Imagen agregada en la posición actual.", "ok") }
+        }
+    }
+
+    // ---------- paquetes de estilo ----------
+    private val packStore = com.primeraapp.vaistudio.projects.ReelPackStore(File(DesktopPaths.root, "paquetes_estilo.json"))
+    var packs by mutableStateOf(runCatching { packStore.list() }.getOrDefault(emptyList()))
+    fun savePack(name: String) {
+        if (name.isBlank()) { say("Ponle un nombre al paquete.", "warn"); return }
+        val fit = tl.clips.firstOrNull()?.fitAmount ?: 0f
+        packStore.save(ReelPack(name = name.trim(), style = tl.subtitleStyle, fit = fit, hook = reelHook, musicMode = "none", presetLabel = exportFormat.name)); packs = packStore.list(); say("Paquete «${name.trim()}» guardado (estilo de subtítulos y encuadre).", "ok")
+    }
+    fun applyPack(p: ReelPack) { edit("Aplicar paquete «${p.name}»") { t -> TimelineOps.setFitAll(t.copy(subtitleStyle = p.style), p.fit) }; reelHook = p.hook; runCatching { exportFormat = ExportFormat.valueOf(p.presetLabel) }; say("Paquete aplicado.", "ok") }
+    fun deletePack(p: ReelPack) { packStore.delete(p.id); packs = packStore.list() }
+
+    // ---------- grabar voz ----------
+    private val recorder = VoiceRecorder()
+    var recCount by mutableStateOf(0)          // cuenta regresiva (3,2,1); 0 = nada
+    var recording by mutableStateOf(false)
+    var recPlayAlong by mutableStateOf(true)
+    private var recFile: File? = null; private var recStartMs = 0L
+    fun toggleRecord() {
+        if (recording) { stopRecording(); return }
+        if (recCount > 0) return
+        val ff = ffmpeg ?: run { say("Hace falta FFmpeg (Ajustes).", "warn"); return }
+        scope.launch {
+            for (n in 3 downTo 1) { recCount = n; delay(1000) }
+            recCount = 0
+            val dir = File(DesktopPaths.root, "grabaciones").also { it.mkdirs() }
+            recFile = File(dir, "voz_${System.currentTimeMillis()}.wav"); recStartMs = playheadMs
+            if (!recorder.start(recFile!!)) { say(recorder.error ?: "No pude abrir el micrófono.", "error"); return@launch }
+            recording = true
+            if (recPlayAlong && tl.clips.isNotEmpty() && !playing) togglePlay()
+        }
+    }
+    private fun stopRecording() {
+        val ff = ffmpeg; recording = false; if (playing) stopPlay(); recorder.stop()
+        val wav = recFile ?: return; val at = recStartMs
+        scope.launch {
+            busy = "Limpiando el ruido de la grabación…"
+            val clean = File(wav.parentFile, wav.nameWithoutExtension + ".m4a")
+            val ok = withContext(Dispatchers.IO) { ff?.denoise(wav, clean) == true }
+            val file = if (ok) clean else wav
+            val d = withContext(Dispatchers.IO) { ff?.probeAudioMs(file) } ?: 0L
+            busy = null
+            if (d < 300) { say("La grabación quedó vacía. Revisa el micrófono.", "error"); return@launch }
+            edit("Grabar voz") { TimelineOps.addTrack(it, AudioTrack(kind = TrackKind.VOICE, uri = file.toURI().toString(), name = "Voz grabada", durationMs = d, startMs = at, volume = 1f)) }
+            say(if (ok) "Voz grabada y limpiada. Quedó como pista de voz." else "Voz grabada (no pude limpiar el ruido).", "ok")
+        }
+    }
+
+    // ---------- comparar versiones ----------
+    var cmpA by mutableStateOf<Pair<String, Timeline>?>(null)
+    var cmpB by mutableStateOf<Pair<String, Timeline>?>(null)
+    var cmpMs by mutableStateOf(0L)
+    var cmpAudioA by mutableStateOf(true)
+    fun loadCompare(slot: Int, id: String) { val lp = store.load(id) ?: return; val v = lp.meta.name to lp.timeline; if (slot == 0) cmpA = v else cmpB = v; cmpMs = 0 }
+    fun compareWithAudio() {
+        val ff = ffmpeg ?: run { say("Hace falta FFmpeg (Ajustes).", "warn"); return }
+        val a = cmpA ?: return; val b = cmpB ?: return
+        if ((a.second.clips + b.second.clips).any { clipFile(it) == null }) { say("Falta algún video en una de las versiones: usa «Ubicar video».", "error"); return }
+        busy = "Preparando la comparación…"
+        scope.launch {
+            val tmp = java.nio.file.Files.createTempDirectory("vais_cmp").toFile()
+            val fa = File(tmp, "a.mp4"); val fb = File(tmp, "b.mp4"); val out = File(System.getProperty("java.io.tmpdir"), "vais_comparacion.mp4")
+            val err = withContext(Dispatchers.IO) {
+                Exporter.run(ff, ExportRequest(a.second, ExportFormat.HORIZONTAL, fa, { clipFile(it) }, { ff.hasAudio(it) }, draft = true), {}, { false })
+                    ?: Exporter.run(ff, ExportRequest(b.second, ExportFormat.HORIZONTAL, fb, { clipFile(it) }, { ff.hasAudio(it) }, draft = true), {}, { false })
+                    ?: run {
+                        val ia = if (cmpAudioA) 0 else 1
+                        val q = ProcessBuilder(ff.ffmpegPath, "-y", "-hide_banner", "-loglevel", "error", "-i", fa.absolutePath, "-i", fb.absolutePath, "-filter_complex", "[0:v]scale=-2:540[l];[1:v]scale=-2:540[r];[l][r]hstack=inputs=2:shortest=1[v]", "-map", "[v]", "-map", "$ia:a", "-shortest", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-c:a", "aac", out.absolutePath).redirectErrorStream(true).start()
+                        val log = q.inputStream.bufferedReader().readText(); q.waitFor(10, TimeUnit.MINUTES); if (q.exitValue() == 0) null else log.take(300)
+                    }
+            }
+            busy = null
+            if (err == null) runCatching { java.awt.Desktop.getDesktop().open(out) }.onFailure { say("Listo: $out", "warn") } else say(err, "error")
+        }
     }
 
     // ---------- archivos ----------

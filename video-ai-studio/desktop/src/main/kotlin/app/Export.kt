@@ -6,7 +6,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 enum class ExportFormat(val label: String, val w: Int, val h: Int) {
-    VERTICAL("Vertical 1080×1920 (Reels, TikTok)", 1080, 1920), HORIZONTAL("Horizontal 1920×1080", 1920, 1080), SQUARE("Cuadrado 1080×1080", 1080, 1080)
+    VERTICAL("Vertical 1080×1920 (Reels, TikTok)", 1080, 1920), FEED("Feed 4:5 1080×1350", 1080, 1350), HORIZONTAL("Horizontal 1920×1080", 1920, 1080), SQUARE("Cuadrado 1080×1080", 1080, 1080)
 }
 
 /** Subtítulos y textos como archivo ASS (libass lo dibuja dentro de FFmpeg): forma, colores, palabras clave y animaciones. */
@@ -70,7 +70,10 @@ object AssWriter {
     }
 }
 
-class ExportRequest(val tl: Timeline, val format: ExportFormat, val out: File, val resolve: (TimelineClip) -> File?, val hasAudio: (File) -> Boolean, val draft: Boolean = false, val blurFit: Boolean = false) {
+/** Marca de agua: [corner] 0=arriba izq., 1=arriba der., 2=abajo izq., 3=abajo der.; [size] = ancho respecto al video; [opacity] 0..1. */
+data class LogoSpec(val file: File, val corner: Int = 1, val size: Float = 0.16f, val opacity: Float = 0.85f)
+
+class ExportRequest(val tl: Timeline, val format: ExportFormat, val out: File, val resolve: (TimelineClip) -> File?, val hasAudio: (File) -> Boolean, val draft: Boolean = false, val blurFit: Boolean = false, val logo: LogoSpec? = null) {
     val w get() = if (draft) format.w / 2 else format.w
     val h get() = if (draft) format.h / 2 else format.h
 }
@@ -112,6 +115,8 @@ object Exporter {
                 else "scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h:(iw-$w)*(1+${f(c.reframeX.toDouble())})/2:(ih-$h)/2"
             val stab = if (c.stab != null && File(workDir, "stab_$i.trf").exists()) "vidstabtransform=input=stab_$i.trf:smoothing=12:zoom=${(((c.stab!!.zoom - 1f) * 100).coerceIn(0f, 20f)).toInt()},unsharp=5:5:0.4," else ""
             val flip = if (c.flipH) ",hflip" else ""
+            val keyed = c.fx.keyColor != 0L
+            val lab = if (keyed) "r$i" else "v$i"
             val fx = StringBuilder()
             colorFilters(c.color)?.let { fx.append(",").append(it) }
             if (c.fx.zoomEnd > 1.001f) { val n = (dur * 30).toInt().coerceAtLeast(1); fx.append(",zoompan=z='1+(${f(c.fx.zoomEnd - 1.0)})*on/$n':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${w}x$h:fps=30") }
@@ -119,28 +124,51 @@ object Exporter {
             if (c.fx.fadeOutMs > 0) fx.append(",fade=t=out:st=${f((dur - c.fx.fadeOutMs / 1000.0).coerceAtLeast(0.0))}:d=${f(c.fx.fadeOutMs / 1000.0)}")
             if (fit && r.blurFit) {
                 fg.append("[$i:v]setpts=(PTS-STARTPTS)/${f(sp)},${pre}${stab}split=2[b$i][f$i];[b$i]scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h,boxblur=24:3,eq=brightness=-0.08[bb$i];")
-                fg.append("[f$i]scale=$w:$h:force_original_aspect_ratio=decrease[ff$i];[bb$i][ff$i]overlay=(W-w)/2:(H-h)/2,setsar=1,fps=30$flip$fx[v$i];")
+                fg.append("[f$i]scale=$w:$h:force_original_aspect_ratio=decrease[ff$i];[bb$i][ff$i]overlay=(W-w)/2:(H-h)/2,setsar=1,fps=30$flip$fx[$lab];")
             } else
-            fg.append("[$i:v]setpts=(PTS-STARTPTS)/${f(sp)},${pre}$stab$scale,setsar=1,fps=30$flip$fx[v$i];")
+            fg.append("[$i:v]setpts=(PTS-STARTPTS)/${f(sp)},${pre}$stab$scale,setsar=1,fps=30$flip$fx[$lab];")
+            if (keyed) fg.append("[r$i]colorkey=0x%06X:${f(c.fx.keySim.toDouble())}:0.1,format=yuva420p[k$i];color=c=0x%06X:s=${w}x$h:r=30:d=${f(dur)}[bg$i];[bg$i][k$i]overlay=shortest=1,format=yuv420p[v$i];".format((c.fx.keyColor and 0xFFFFFF).toInt(), (c.fx.keyBg and 0xFFFFFF).toInt()))
+            val afx = (if (c.fx.fadeInMs > 0) ",afade=t=in:st=0:d=${f(c.fx.fadeInMs / 1000.0)}" else "") + (if (c.fx.fadeOutMs > 0) ",afade=t=out:st=${f((dur - c.fx.fadeOutMs / 1000.0).coerceAtLeast(0.0))}:d=${f(c.fx.fadeOutMs / 1000.0)}" else "")
             val file2 = file
-            if (!c.muted && r.hasAudio(file2)) fg.append("[$i:a]atempo=${f(sp)},volume=${f(c.volume.toDouble())},aresample=48000,aformat=channel_layouts=stereo,atrim=0:${f(dur)},asetpts=PTS-STARTPTS[a$i];")
+            if (!c.muted && r.hasAudio(file2)) fg.append("[$i:a]atempo=${f(sp)},volume=${f(c.volume.toDouble())},aresample=48000,aformat=channel_layouts=stereo,atrim=0:${f(dur)},asetpts=PTS-STARTPTS$afx[a$i];")
             else fg.append("anullsrc=r=48000:cl=stereo,atrim=0:${f(dur)},asetpts=PTS-STARTPTS[a$i];")
         }
         val n = tl.clips.size
         fg.append(tl.clips.indices.joinToString("") { "[v$it][a$it]" }).append("concat=n=$n:v=1:a=1[vc][ac];")
         var vlast = "vc"
+        var pi = 0
+        val pipAudio = mutableListOf<String>()
+        tl.pips.forEach { pp ->
+            val file = runCatching { if (pp.uri.startsWith("file:")) File(java.net.URI(pp.uri)) else File(pp.uri) }.getOrNull()?.takeIf { it.isFile } ?: return@forEach
+            args += listOf("-ss", f(pp.startMs / 1000.0), "-t", f(pp.durationMs / 1000.0), "-i", file.absolutePath)
+            val idx = n + pi
+            val pw = (w * pp.widthFraction).toInt() / 2 * 2
+            fg.append("[$idx:v]setpts=PTS-STARTPTS+${f(pp.atMs / 1000.0)}/TB,scale=$pw:-2,format=yuva420p[pv$pi];")
+            fg.append("[$vlast][pv$pi]overlay=x=${(w * pp.xFraction).toInt()}-w/2:y=${(h * pp.yFraction).toInt()}-h/2:eof_action=pass:enable='between(t,${f(pp.atMs / 1000.0)},${f(pp.atEndMs / 1000.0)})'[vp$pi];")
+            vlast = "vp$pi"
+            if (pp.volume > 0.01f && r.hasAudio(file)) { fg.append("[$idx:a]aresample=48000,aformat=channel_layouts=stereo,volume=${f(pp.volume.toDouble())},adelay=${pp.atMs}|${pp.atMs}[pa$pi];"); pipAudio += "[pa$pi]" }
+            pi++
+        }
+        val pipCount = pi
         var ii = 0
         tl.images.forEach { im ->
             val file = runCatching { if (im.uri.startsWith("file:")) File(java.net.URI(im.uri)) else File(im.uri) }.getOrNull()?.takeIf { it.isFile } ?: return@forEach
             args += listOf("-loop", "1", "-framerate", "30", "-t", f((tl.totalMs / 1000.0) + 1), "-i", file.absolutePath)
-            val idx = n + ii
+            val idx = n + pipCount + ii
             val iw = (w * im.widthFraction).toInt() / 2 * 2
             val ih = (iw / im.aspect).toInt() / 2 * 2
             fg.append("[$idx:v]scale=$iw:$ih:force_original_aspect_ratio=increase,crop=$iw:$ih,format=yuva420p[im$ii];")
             fg.append("[$vlast][im$ii]overlay=x=${(w * im.xFraction).toInt() - iw / 2}:y=${(h * im.yFraction).toInt() - ih / 2}:enable='between(t,${f(im.startMs / 1000.0)},${f(im.endMs / 1000.0)})'[vi$ii];")
             vlast = "vi$ii"; ii++
         }
-        fg.append("[$vlast]ass=subs.ass[vout];")
+        val logo = r.logo?.takeIf { it.file.isFile }
+        if (logo == null) fg.append("[$vlast]ass=subs.ass[vout];")
+        else {
+            args += listOf("-i", logo.file.absolutePath)
+            val lw = (w * logo.size).toInt() / 2 * 2; val m = (w * 0.03).toInt()
+            val x = if (logo.corner % 2 == 0) "$m" else "W-w-$m"; val y = if (logo.corner < 2) "$m" else "H-h-$m"
+            fg.append("[$vlast]ass=subs.ass[vs];[${n + pipCount + ii}:v]scale=$lw:-2,format=rgba,colorchannelmixer=aa=${f(logo.opacity.toDouble())}[lg];[vs][lg]overlay=x=$x:y=$y[vout];")
+        }
         // Música y voces extra
         val extra = mutableListOf<String>()
         var duckUsed = false
@@ -149,7 +177,7 @@ object Exporter {
         tl.tracks.forEachIndexed { k, tr ->
             val file = runCatching { if (tr.uri.startsWith("file:")) File(java.net.URI(tr.uri)) else File(tr.uri) }.getOrNull()?.takeIf { it.isFile } ?: return@forEachIndexed
             args += listOf("-ss", f(tr.trimStartMs / 1000.0), "-t", f(tr.durationMs / 1000.0), "-i", file.absolutePath)
-            val idx = n + imgInputs(tl, r) + extra.size
+            val idx = n + pipCount + imgInputs(tl, r) + (if (logo != null) 1 else 0) + extra.size
             val fi = if (tr.kind == TrackKind.MUSIC && tr.fadeInMs > 0) ",afade=t=in:st=0:d=${f(tr.fadeInMs / 1000.0)}" else ""
             val fo = if (tr.kind == TrackKind.MUSIC && tr.fadeOutMs > 0) ",afade=t=out:st=${f((tr.durationMs - tr.fadeOutMs) / 1000.0)}:d=${f(tr.fadeOutMs / 1000.0)}" else ""
             val duck = ducked && tr.kind == TrackKind.MUSIC && tr.duck
@@ -158,6 +186,7 @@ object Exporter {
             extra += "[t$k]"
         }
         if (ducked && !duckUsed) fg.append("[acs]anullsink;")
+        extra += pipAudio
         if (extra.isEmpty()) fg.append("[acm]anull[aout]")
         else fg.append("[acm]${extra.joinToString("")}amix=inputs=${extra.size + 1}:duration=first:normalize=0:dropout_transition=0[aout]")
         args += listOf("-filter_complex", fg.toString(), "-map", "[vout]", "-map", "[aout]", "-t", f(tl.totalMs / 1000.0), "-c:v", "libx264", "-preset", if (r.draft) "ultrafast" else "veryfast", "-crf", if (r.draft) "30" else "20", "-pix_fmt", "yuv420p",
@@ -207,7 +236,7 @@ object Exporter {
             val file = File(dir, "parte_$i.mp4"); val ok = File(dir, "parte_$i.ok")
             if (ok.exists() && file.length() > 0) { reused++; onProgress((i + 1f) / (parts.size + 1)); continue }
             file.delete()
-            val err = run(ff, ExportRequest(p.timeline, r.format, file, r.resolve, r.hasAudio, r.draft, r.blurFit), { onProgress((i + it) / (parts.size + 1)) }, cancelled)
+            val err = run(ff, ExportRequest(p.timeline, r.format, file, r.resolve, r.hasAudio, r.draft, r.blurFit, r.logo), { onProgress((i + it) / (parts.size + 1)) }, cancelled)
             if (err != null) {
                 val saved = parts.indices.count { File(dir, "parte_$it.ok").exists() }
                 return if (err == "Exportación cancelada.") err else "$err — Guardé el avance ($saved de ${parts.size} partes): al volver a exportar continúa desde ahí."
@@ -223,5 +252,34 @@ object Exporter {
         if (q.exitValue() != 0 || r.out.length() == 0L) return "No pude unir las ${parts.size} partes (${log.trim().lines().take(2).joinToString(" ")}). Siguen guardadas: vuelve a exportar para intentar unirlas de nuevo."
         dir.deleteRecursively(); onProgress(1f)
         return null
+    }
+}
+
+/** Plataformas: formato y duración orientativa (los límites cambian: revísalos en cada plataforma antes de subir). */
+enum class Platform(val label: String, val format: ExportFormat, val recSec: Int?, val url: String?) {
+    META_REELS("Meta Reels / Historias (9:16)", ExportFormat.VERTICAL, 90, "https://business.facebook.com/latest/home"),
+    META_FEED("Meta Feed (4:5)", ExportFormat.FEED, null, "https://business.facebook.com/latest/home"),
+    TIKTOK("TikTok (9:16)", ExportFormat.VERTICAL, 60, "https://www.tiktok.com/upload"),
+    SHORTS("YouTube Shorts (9:16)", ExportFormat.VERTICAL, 60, "https://studio.youtube.com/"),
+    YOUTUBE("YouTube (16:9)", ExportFormat.HORIZONTAL, null, "https://studio.youtube.com/"),
+    OTHER("Otro (sin ajustes)", ExportFormat.VERTICAL, null, null),
+}
+
+/** Resumen antes de exportar: duración, peso aproximado y avisos. */
+object ExportSummary {
+    fun lines(tl: Timeline, format: ExportFormat, platform: Platform): List<Pair<String, Boolean>> {   // (texto, es aviso)
+        val out = mutableListOf<Pair<String, Boolean>>()
+        val sec = tl.totalMs / 1000.0
+        out += "Duración: ${"%.1f".format(sec)} s · formato ${format.w}×${format.h}" to false
+        out += "Peso aproximado: ${"%.0f".format(sec * 0.9)} MB (varía con el contenido)" to false
+        platform.recSec?.let { if (sec > it) out += "Dura más de ${it} s (referencia de ${platform.label.substringBefore(" (")}): verifica el límite vigente." to true }
+        if (platform.format != format) out += "${platform.label.substringBefore(" (")} se ve mejor en ${platform.format.label.substringBefore(" (")}." to true
+        if (format.h > format.w) {
+            val bad = tl.texts.count { it.yFraction < AdTemplate.SAFE_TOP || it.yFraction > AdTemplate.SAFE_BOTTOM }
+            if (bad > 0) out += "$bad texto(s) fuera de la zona segura (se pueden tapar con la interfaz de la red)." to true
+            if (tl.subtitles.isNotEmpty() && !tl.subtitlesHidden && tl.subtitleStyle.yFraction > 0.72f) out += "Los subtítulos quedan muy abajo y pueden taparse." to true
+        }
+        if (tl.clips.all { it.muted } && tl.tracks.isEmpty()) out += "El video no tiene sonido." to true
+        return out
     }
 }
