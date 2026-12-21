@@ -39,3 +39,9 @@ Pega la función `soc_` y la línea `if (p.soc) return out_(soc_(p));` en `doGet
 
 ## Pestaña "Redes sociales" (horas de cada día)
 Pega la función `redes_` (y `const REDES_SHEET`) y la línea `if (p.rd) return out_(redes_(p));` en `doGet`, debajo de la de `soc`. Publica una nueva versión. La app crea sola la pestaña "Redes sociales" (fecha, total, hora pico, aperturas, apps y minutos de cada hora 0–23) y la actualiza al abrir la app o la pantalla de redes.
+
+## Resumen de la mañana y copia en Drive (v1.9.0)
+1. Pega la versión nueva de `ciclo-exito.gs`: trae `doPost`, las funciones de copia (`backupSave_`, `backupInfo_`, `backupGet_`), `brief_` y las dos líneas nuevas en `doGet` (`brief` y `bk`).
+2. Ejecuta **una vez** la función `autorizarDrive` (▶) y acepta los permisos de Drive.
+3. Implementar → Gestionar implementaciones → editar → **Nueva versión**.
+4. En la app: Ajustes → ☁️ Copia en Google Drive → "Respaldar ahora". Se guarda en la carpeta "Cuaderno respaldo" (últimos 14 días).

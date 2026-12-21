@@ -6,4 +6,8 @@
     <string name="custom_url_scheme">app.cuaderno.planner</string>
     <string name="wd_today">Tus tareas del día</string>
     <string name="wd_social">Tiempo que llevas hoy en redes sociales</string>
+    <string name="sc_ll">+ Llamada</string><string name="sc_ll_long">Sumar una llamada hoy</string>
+    <string name="sc_pr">+ Prospecto</string><string name="sc_pr_long">Sumar un prospecto hoy</string>
+    <string name="sc_sg">+ Seguimiento</string><string name="sc_sg_long">Sumar un seguimiento hoy</string>
+    <string name="sc_pl">+ Plan</string><string name="sc_pl_long">Sumar un plan presentado hoy</string>
 </resources>

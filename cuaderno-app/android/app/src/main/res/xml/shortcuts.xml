@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="q_ll" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/sc_ll" android:shortcutLongLabel="@string/sc_ll_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="app.cuaderno.planner" android:targetClass="app.cuaderno.planner.MainActivity"><extra android:name="quick" android:value="ll" /></intent>
+    </shortcut>
+    <shortcut android:shortcutId="q_pr" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/sc_pr" android:shortcutLongLabel="@string/sc_pr_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="app.cuaderno.planner" android:targetClass="app.cuaderno.planner.MainActivity"><extra android:name="quick" android:value="pr" /></intent>
+    </shortcut>
+    <shortcut android:shortcutId="q_sg" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/sc_sg" android:shortcutLongLabel="@string/sc_sg_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="app.cuaderno.planner" android:targetClass="app.cuaderno.planner.MainActivity"><extra android:name="quick" android:value="sg" /></intent>
+    </shortcut>
+    <shortcut android:shortcutId="q_pl" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/sc_pl" android:shortcutLongLabel="@string/sc_pl_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="app.cuaderno.planner" android:targetClass="app.cuaderno.planner.MainActivity"><extra android:name="quick" android:value="pl" /></intent>
+    </shortcut>
+</shortcuts>

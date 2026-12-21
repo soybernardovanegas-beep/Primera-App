@@ -30,6 +30,10 @@ public class MainActivity extends BridgeActivity {
             getSharedPreferences(TodayWidgetProvider.PREFS, Context.MODE_PRIVATE).edit().putBoolean("launch_social", true).apply();
             intent.removeExtra("open_social");
         }
+        if (intent != null && intent.getStringExtra("quick") != null) {
+            getSharedPreferences(TodayWidgetProvider.PREFS, Context.MODE_PRIVATE).edit().putString("launch_quick", intent.getStringExtra("quick")).apply();
+            intent.removeExtra("quick");
+        }
         if (intent != null && intent.getBooleanExtra("open_day", false)) {
             getSharedPreferences(TodayWidgetProvider.PREFS, Context.MODE_PRIVATE).edit().putBoolean("launch_day", true).apply();
             intent.removeExtra("open_day");

@@ -63,7 +63,7 @@ function applyRoutine(key, wake) {
   const R0 = RT(); if (!R0) return; const P0 = profFor(R0, parse(key).getDay()); const r = { ...R0, acts: P0.acts, bed: P0.bed }; const day = db.days[key] || []; const done = {}; day.filter(b => b.rt).forEach(b => { done[b.rt] = b.d; });
   const rest = day.filter(b => !b.rt); const now = Date.now(); const fired = getFired(); let ch = false;
   const head = Object.assign(newBlock('event', '☀️ ' + t('rtWake')), { tm: wake, rt: 'wake', d: !!done.wake });
-  const items = rtPlan(r, wake).map(({ a, tm }) => Object.assign(newBlock('todo', `${a.n} · ${a.m} ${t('rtMin')}`), { tm, rt: a.id, d: !!done[a.id], al: r.alarm === false ? null : 0 }));
+  const items = rtPlan(r, wake).map(({ a, tm }) => Object.assign(newBlock('todo', `${a.n} · ${a.m} ${t('rtMin')}${a.lg ? ' · 📍 ' + a.lg : ''}`), { tm, rt: a.id, d: !!done[a.id], al: r.alarm === false ? null : 0 }));
   [head, ...items].forEach(b => { if (b.al != null) { const [h, mi] = b.tm.split(':').map(Number), ev = parse(key); ev.setHours(h, mi, 0, 0); if (ev.getTime() - b.al * 60000 <= now) { fired[b.id + '|' + key] = now; ch = true; } } });
   if (ch) localStorage.setItem(FIRED, JSON.stringify(fired));
   const bedB = r.bed ? [Object.assign(newBlock('event', '🌙 ' + t('rtBed')), { tm: r.bed, rt: 'bed', d: !!done.bed, al: r.alarm === false ? null : 0 })] : [];

@@ -52,6 +52,9 @@ public class WidgetBridgePlugin extends Plugin {
         boolean so = sp.getBoolean("launch_social", false);
         if (so) sp.edit().putBoolean("launch_social", false).apply();
         r.put("social", so);
+        String q = sp.getString("launch_quick", "");
+        if (!q.isEmpty()) sp.edit().putString("launch_quick", "").apply();
+        r.put("quick", q);
         call.resolve(r);
     }
 
