@@ -1,0 +1,36 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.primeraapp.contactos'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.primeraapp.contactos'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    buildTypes {
+        release {
+            // Firma local de Android: suficiente para instalar el APK a mano.
+            signingConfig signingConfigs.debug
+        }
+    }
+    sourceSets.main.assets.srcDirs += layout.buildDirectory.dir('pantalla').get().asFile
+}
+
+// La pantalla es la misma de la versión web, más el puente con Android.
+def pantalla = tasks.register('pantalla') {
+    def origen = rootProject.file('../apps-script/Index.html')
+    def destino = layout.buildDirectory.file('pantalla/index.html')
+    inputs.file(origen)
+    outputs.file(destino)
+    doLast {
+        def html = origen.getText('UTF-8').replace('<meta charset="utf-8">',
+            '<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<script src="puente.js"></script>')
+        destino.get().asFile.setText(html, 'UTF-8')
+    }
+}
+preBuild.dependsOn pantalla

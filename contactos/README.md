@@ -26,6 +26,22 @@ Crea una clave en <https://aistudio.google.com/apikey> y, en la hoja, usa el men
 A la IA se le envían primer nombre, producto, notas e historial; los teléfonos y correos se ocultan.
 En el plan gratuito, Google puede usar esos textos para mejorar sus productos.
 
+## App de Android
+
+1. Haz la instalación de arriba (si ya pegaste el código antes, pega de nuevo `Codigo.gs`).
+2. En la hoja: **Mis Contactos > Clave para la app Android** y copia la clave.
+3. **Implementar > Nueva implementación > Aplicación web**, *Ejecutar como:* **Yo** y
+   *Quién tiene acceso:* **Cualquier persona**. Copia la URL que termina en `/exec`.
+4. Instala `MisContactos.apk` en el celular (Android pedirá permitir apps de esta fuente).
+5. Al abrirla, pega la URL y la clave. Con el botón ⚙ puedes cambiarlas.
+
+Con "Cualquier persona", quien tenga **la URL y la clave** puede ver y cambiar tus contactos:
+no las compartas. Sin la clave no se entregan datos. Si se filtra, genera otra desde el menú.
+
+Compilar: `cd contactos/android && ANDROID_HOME=<sdk> gradle assembleRelease`.
+El APK se firma con la clave de depuración del equipo que compila; para instalar uno
+compilado en otro equipo hay que desinstalar el anterior (los datos siguen en la hoja).
+
 ## Uso diario
 
 - **Hoy:** tus bloques. Llama o escribe y pulsa **Registrar** con lo que pasó.

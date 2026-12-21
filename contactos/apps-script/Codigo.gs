@@ -59,6 +59,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('Mis Contactos')
     .addItem('1. Instalar / reparar', 'instalar')
     .addItem('2. Guardar clave de IA', 'guardarClaveIA')
+    .addItem('3. Clave para la app Android', 'generarClaveApp')
     .addItem('Actualizar agenda de hoy', 'actualizarAgenda')
     .addItem('Generar resumen de hoy', 'resumenNocturno')
     .addToUi();
@@ -101,6 +102,7 @@ function guardarClaveIA() {
 }
 
 function doGet() {
+  if (!esDueno_()) return ContentService.createTextOutput('Acceso privado. Usa tu app.');
   return HtmlService.createHtmlOutputFromFile('Index')
     .setTitle('Mis Contactos')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
@@ -533,14 +535,69 @@ function resumenNocturno() {
   });
 }
 
-// ---------- API que usa la aplicación ----------
+// ---------- Seguridad y API ----------
 
-function apiDatos() {
-  return conBloqueo_(function () {
-    planificar_();
-    return datos_();
-  });
+/** La app Android obliga a publicar como "Cualquier persona"; esto limita quién ve los datos. */
+function esDueno_() {
+  var visitante = Session.getActiveUser().getEmail();
+  return !!visitante && visitante === Session.getEffectiveUser().getEmail();
 }
+
+function exigirDueno_() {
+  if (!esDueno_()) throw new Error('Sin permiso');
+}
+
+function generarClaveApp() {
+  var ui = SpreadsheetApp.getUi();
+  var clave = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+  PropertiesService.getScriptProperties().setProperty('CLAVE_APP', clave);
+  ui.alert('Clave de la app Android', clave + '\n\nCópiala en la app. Si generas otra, esta deja de servir.', ui.ButtonSet.OK);
+}
+
+/** Entrada de la app Android. Solo responde con la clave correcta. */
+function doPost(e) {
+  var salida;
+  try {
+    var pedido = JSON.parse(e.postData.contents);
+    var clave = PropertiesService.getScriptProperties().getProperty('CLAVE_APP');
+    if (!clave || pedido.clave !== clave) throw new Error('Clave incorrecta');
+    if (!OPERACIONES_.hasOwnProperty(pedido.funcion)) throw new Error('Operación desconocida');
+    salida = { ok: OPERACIONES_[pedido.funcion](pedido.dato) };
+  } catch (err) {
+    salida = { error: err.message };
+  }
+  return ContentService.createTextOutput(JSON.stringify(salida)).setMimeType(ContentService.MimeType.JSON);
+}
+
+var OPERACIONES_ = {
+  apiDatos: function () {
+    return conBloqueo_(function () {
+      planificar_();
+      return datos_();
+    });
+  },
+  apiAgregar: function (d) { return agregarContacto_(d); },
+  apiRegistrar: function (d) {
+    return conBloqueo_(function () {
+      registrar_(d);
+      return datos_();
+    });
+  },
+  apiResumen: function () {
+    return conBloqueo_(function () {
+      generarResumen_(hoy_());
+      return datos_();
+    });
+  },
+  apiSugerir: function (id) { return sugerir_(id); }
+};
+
+// Las mismas operaciones para la versión web.
+function apiDatos() { exigirDueno_(); return OPERACIONES_.apiDatos(); }
+function apiAgregar(d) { exigirDueno_(); return OPERACIONES_.apiAgregar(d); }
+function apiRegistrar(d) { exigirDueno_(); return OPERACIONES_.apiRegistrar(d); }
+function apiResumen() { exigirDueno_(); return OPERACIONES_.apiResumen(); }
+function apiSugerir(id) { exigirDueno_(); return OPERACIONES_.apiSugerir(id); }
 
 function datos_() {
   var hoy = hoy_();
@@ -593,7 +650,7 @@ function datos_() {
   };
 }
 
-function apiAgregar(d) {
+function agregarContacto_(d) {
   return conBloqueo_(function () {
     var nombre = String(d.nombre || '').trim();
     var tel = String(d.telefono || '').replace(/[^\d+]/g, '');
@@ -612,21 +669,7 @@ function apiAgregar(d) {
   });
 }
 
-function apiRegistrar(d) {
-  return conBloqueo_(function () {
-    registrar_(d);
-    return datos_();
-  });
-}
-
-function apiResumen() {
-  return conBloqueo_(function () {
-    generarResumen_(hoy_());
-    return datos_();
-  });
-}
-
-function apiSugerir(id) {
+function sugerir_(id) {
   var c = contactos_().filter(function (x) { return x.ID === id; })[0];
   if (!c) throw new Error('Contacto no encontrado');
   var historial = leer_('Historial').filter(function (h) { return String(h.ID) === id; }).slice(-8)

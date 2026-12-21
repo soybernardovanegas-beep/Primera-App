@@ -2,7 +2,7 @@
 const assert = require('assert');
 const { crearEntorno } = require('./simulador');
 
-const { ctx, hojas, fecha } = crearEntorno();
+const { ctx, hojas, fecha, props, estado } = crearEntorno();
 ctx.instalar();
 hojas.Config.datos.forEach((f) => {
   if (f[0] === 'Prospectos por día') f[1] = '3';
@@ -77,5 +77,18 @@ fecha('2026-12-27');
 d = ctx.apiDatos();
 assert.strictEqual(d.laborable, false);
 assert.strictEqual(d.agenda.length, 0);
+
+// Publicada como "Cualquier persona": un extraño no ve nada.
+estado.visitante = '';
+assert.throws(() => ctx.apiDatos(), /Sin permiso/);
+assert.throws(() => ctx.apiRegistrar({}), /Sin permiso/);
+assert.match(ctx.doGet().texto, /Acceso privado/);
+const pedir = (clave, funcion) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ clave, funcion }) } }).texto);
+assert.strictEqual(pedir('', 'apiDatos').error, 'Clave incorrecta');
+props.CLAVE_APP = 'secreta';
+assert.strictEqual(pedir('mala', 'apiDatos').error, 'Clave incorrecta');
+assert.strictEqual(pedir('secreta', 'instalar').error, 'Operación desconocida');
+assert.strictEqual(pedir('secreta', 'constructor').error, 'Operación desconocida');
+assert.ok(pedir('secreta', 'apiDatos').ok.contactos.length);
 
 console.log('Todas las pruebas pasaron');

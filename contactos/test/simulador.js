@@ -6,7 +6,7 @@ const vm = require('vm');
 function crearEntorno() {
   const hojas = {};
   const props = {};
-  const estado = { ahora: new Date('2026-12-21T14:00:00Z') };
+  const estado = { visitante: 'yo@example.com', ahora: new Date('2026-12-21T14:00:00Z') };
   const hoja = () => {
     const d = [];
     const rango = (f, c, nf = 1, nc = 1) => {
@@ -42,6 +42,14 @@ function crearEntorno() {
     ScriptApp: { getProjectTriggers: () => [], newTrigger: () => disparador },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] || null }) },
+    Session: {
+      getActiveUser: () => ({ getEmail: () => estado.visitante }),
+      getEffectiveUser: () => ({ getEmail: () => 'yo@example.com' }),
+    },
+    ContentService: {
+      MimeType: { JSON: 'json' },
+      createTextOutput: (texto) => { const r = { texto, setMimeType: () => r }; return r; },
+    },
     Utilities: {
       getUuid: () => `id${String(++uuid).padStart(6, '0')}-x`,
       formatDate: (d, tz, f) => {
@@ -59,7 +67,7 @@ function crearEntorno() {
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Codigo.gs'), 'utf8'), ctx);
   return {
-    ctx, hojas,
+    ctx, hojas, props, estado,
     fecha: (f) => { estado.ahora = new Date(`${f}T14:00:00Z`); },
   };
 }
