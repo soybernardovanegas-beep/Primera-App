@@ -175,10 +175,21 @@ class SheetsApi {
         for (final c in list) SheetContact.fromJson(Map<String, dynamic>.from(c as Map)),
       ];
 
-  Future<List<SheetContact>> search(String query, {int limit = 50}) async {
-    final list = await _call('buscar', {'q': query, 'limite': limit}) as List;
-    if (query.trim().isEmpty) unawaited(_remember(_lastContactsKey, list));
-    return _contacts(list);
+  Future<List<SheetContact>> search(String query, {int limit = 50}) async =>
+      (await searchPage(query, limit: limit)).contacts;
+
+  /// Una página de resultados y cuántos coinciden en total.
+  Future<({List<SheetContact> contacts, int? total})> searchPage(String query,
+      {int limit = 50, int offset = 0}) async {
+    final data = await _call(
+        'buscar', {'q': query, 'limite': limit, 'desde': offset, 'conTotal': true});
+    // Un programa de la hoja anterior responde solo la lista.
+    final list = (data is Map ? data['contactos'] : data) as List;
+    final total = data is Map ? (data['total'] as num?)?.toInt() : null;
+    if (query.trim().isEmpty && offset == 0) {
+      unawaited(_remember(_lastContactsKey, list));
+    }
+    return (contacts: _contacts(list), total: total);
   }
 
   /// La última lista inicial de contactos guardada en el teléfono, o null.

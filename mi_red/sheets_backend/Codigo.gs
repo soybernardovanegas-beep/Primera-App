@@ -303,14 +303,20 @@ function normalizar(texto) {
   return String(texto || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
-function buscarEn(contactos, consulta, limite) {
+/** Todos los que coinciden, ordenados por prioridad. */
+function coincidencias(contactos, consulta) {
   var q = normalizar(consulta).trim();
   var digitos = q.replace(/\D/g, '');
   return contactos.filter(function (c) {
     if (!q) return true;
     if (digitos.length >= 4 && String(c.telefono).replace(/\D/g, '').indexOf(digitos) >= 0) return true;
     return normalizar(c.nombre + ' ' + c.ciudad + ' ' + c.segmento).indexOf(q) >= 0;
-  }).sort(compararCandidatos).slice(0, limite || 50);
+  }).sort(compararCandidatos);
+}
+
+function buscarEn(contactos, consulta, limite, desde) {
+  var inicio = Math.max(Number(desde) || 0, 0);
+  return coincidencias(contactos, consulta).slice(inicio, inicio + (limite || 50));
 }
 
 /** Teléfono con clave de Colombia: "+57 320 328 7498". */
@@ -763,7 +769,7 @@ function responder(datos) {
 function ejecutar(accion, d) {
   switch (accion) {
     case 'hoy': return accionHoy();
-    case 'buscar': return accionBuscar(d.q, d.limite);
+    case 'buscar': return accionBuscar(d.q, d.limite, d.desde, d.conTotal);
     case 'contacto': return accionContacto(d.sno, d.fila);
     case 'registrar': return conBloqueo(function () { return accionRegistrar(d); });
     case 'agregar': return conBloqueo(function () { return accionAgregar(d); });
@@ -812,10 +818,17 @@ function accionHoy() {
   };
 }
 
-function accionBuscar(q, limite) {
+/**
+ * Busca por páginas. Con conTotal devuelve {contactos, total}; sin él, la
+ * lista sola (así responde a las versiones anteriores de la app).
+ */
+function accionBuscar(q, limite, desde, conTotal) {
   var mensajes = mensajesPorSegmento();
-  return buscarEn(contactosRapidos(), q, Math.min(Number(limite) || 50, 200))
+  var todos = coincidencias(contactosRapidos(), q);
+  var inicio = Math.max(Number(desde) || 0, 0);
+  var pagina = todos.slice(inicio, inicio + Math.min(Number(limite) || 50, 200))
     .map(function (c) { return paraApp(c, mensajes); });
+  return conTotal ? { contactos: pagina, total: todos.length } : pagina;
 }
 
 function accionContacto(sno, fila) {

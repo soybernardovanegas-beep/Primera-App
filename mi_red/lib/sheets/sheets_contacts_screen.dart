@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../widgets/common.dart';
 import 'sheet_contact_screen.dart';
@@ -26,6 +27,10 @@ class _SheetsContactsScreenState extends State<SheetsContactsScreen> {
   String? _error;
   int _request = 0;
   bool _loading = false;
+  bool _loadingMore = false;
+  int? _total;
+  bool _mayHaveMore = false;
+  static const _pageSize = 50;
 
   @override
   void initState() {
@@ -47,10 +52,12 @@ class _SheetsContactsScreenState extends State<SheetsContactsScreen> {
     final id = ++_request;
     setState(() => _loading = true);
     try {
-      final results = await widget.api.search(_search.text);
+      final page = await widget.api.searchPage(_search.text, limit: _pageSize);
       if (!mounted || id != _request) return;
       setState(() {
-        _results = results;
+        _results = page.contacts;
+        _total = page.total;
+        _mayHaveMore = page.contacts.length == _pageSize;
         _error = null;
         _loading = false;
       });
@@ -62,6 +69,40 @@ class _SheetsContactsScreenState extends State<SheetsContactsScreen> {
         });
       }
     }
+  }
+
+  Future<void> _loadMore() async {
+    final current = _results;
+    if (current == null || _loadingMore) return;
+    final id = _request;
+    setState(() => _loadingMore = true);
+    try {
+      final page = await widget.api
+          .searchPage(_search.text, limit: _pageSize, offset: current.length);
+      if (!mounted || id != _request) return;
+      setState(() {
+        _results = [...current, ...page.contacts];
+        _total = page.total ?? _total;
+        _mayHaveMore = page.contacts.length == _pageSize;
+        _loadingMore = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loadingMore = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  String _countLabel(int shown) {
+    final total = _total;
+    final searching = _search.text.trim().isNotEmpty;
+    if (total == null) {
+      return searching ? '$shown resultados' : 'Primeros $shown por prioridad';
+    }
+    final of = NumberFormat.decimalPattern('es').format(total);
+    return searching
+        ? '$shown de $of resultados'
+        : 'Mostrando $shown de $of contactos, por prioridad';
   }
 
   void _onChanged(String _) {
@@ -128,9 +169,7 @@ class _SheetsContactsScreenState extends State<SheetsContactsScreen> {
                             padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
                             children: [
                               Text(
-                                _search.text.trim().isEmpty
-                                    ? 'Primeros ${results.length} por prioridad'
-                                    : '${results.length} resultados',
+                                _countLabel(results.length),
                                 style: TextStyle(
                                     color: Theme.of(context).colorScheme.outline),
                               ),
@@ -154,6 +193,22 @@ class _SheetsContactsScreenState extends State<SheetsContactsScreen> {
                                       _load();
                                     }
                                   },
+                                ),
+                              if (_mayHaveMore)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: Center(
+                                    child: _loadingMore
+                                        ? const Padding(
+                                            padding: EdgeInsets.all(12),
+                                            child: CircularProgressIndicator(),
+                                          )
+                                        : OutlinedButton.icon(
+                                            onPressed: _loadMore,
+                                            icon: const Icon(Icons.expand_more),
+                                            label: const Text('Ver 50 más'),
+                                          ),
+                                  ),
                                 ),
                             ],
                           ),

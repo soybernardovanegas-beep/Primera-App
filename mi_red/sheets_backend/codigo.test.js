@@ -168,6 +168,17 @@ test('búsqueda sin tildes y por teléfono', () => {
   assert.equal(g.buscarEn(lista, 'BOGOTA')[0].nombre, 'Gloria Bogotá');
 });
 
+test('búsqueda por páginas sin repetir contactos', () => {
+  const lista = [];
+  for (let i = 0; i < 120; i++) lista.push(contacto({ fila: i + 2, sno: String(i), prioridad: i, nombre: 'Ana ' + i }));
+  const p1 = g.buscarEn(lista, '', 50, 0);
+  const p3 = g.buscarEn(lista, '', 50, 100);
+  assert.equal(p1.length, 50);
+  assert.equal(p3.length, 20);
+  assert.equal(p1[0].nombre, 'Ana 0');
+  assert.equal(p3[0].nombre, 'Ana 100');
+});
+
 test('memoria rápida: ida y vuelta y trozos de menos de 100 KB', () => {
   const lista = [];
   for (let i = 0; i < 3000; i++) {
