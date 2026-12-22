@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'qualify_screen.dart';
 import 'sheets_api.dart';
 import 'sheets_contacts_screen.dart';
 import 'sheets_models.dart';
@@ -203,8 +204,9 @@ class _SheetsShellState extends State<SheetsShell> {
     final api = widget.api;
     final body = switch (_index) {
       0 => TodayScreen(key: const ValueKey('hoy'), api: api),
-      1 => SheetsContactsScreen(key: const ValueKey('contactos'), api: api),
-      2 => DailyLogScreen(key: const ValueKey('registro'), api: api),
+      1 => QualifyScreen(key: const ValueKey('calificar'), api: api),
+      2 => SheetsContactsScreen(key: const ValueKey('contactos'), api: api),
+      3 => DailyLogScreen(key: const ValueKey('registro'), api: api),
       _ => SheetsSettingsScreen(api: api, onDisconnect: widget.onDisconnect),
     };
     return Scaffold(
@@ -214,6 +216,7 @@ class _SheetsShellState extends State<SheetsShell> {
         onDestinationSelected: (i) => setState(() => _index = i),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.today_outlined), label: 'Hoy'),
+          NavigationDestination(icon: Icon(Icons.fact_check_outlined), label: 'Calificar'),
           NavigationDestination(icon: Icon(Icons.people_outline), label: 'Contactos'),
           NavigationDestination(icon: Icon(Icons.auto_awesome_outlined), label: 'Registro'),
           NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Ajustes'),
@@ -357,10 +360,14 @@ class SheetsSettingsScreen extends StatefulWidget {
 class _SheetsSettingsScreenState extends State<SheetsSettingsScreen> {
   SheetInfo? _info;
   String? _error;
+  WhatsappApp? _whatsapp;
 
   @override
   void initState() {
     super.initState();
+    WhatsappApp.load().then((app) {
+      if (mounted) setState(() => _whatsapp = app);
+    });
     widget.api.ping().then((info) {
       if (mounted) setState(() => _info = info);
     }).catchError((Object e) {
@@ -398,6 +405,32 @@ class _SheetsSettingsScreenState extends State<SheetsSettingsScreen> {
                     ),
                   ],
                 ),
+        ),
+        SectionCard(
+          title: 'Abrir chats con',
+          icon: Icons.chat_outlined,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SegmentedButton<WhatsappApp>(
+                showSelectedIcon: false,
+                segments: [
+                  for (final app in WhatsappApp.values)
+                    ButtonSegment(value: app, label: Text(app.label)),
+                ],
+                selected: {_whatsapp ?? WhatsappApp.normal},
+                onSelectionChanged: (v) async {
+                  setState(() => _whatsapp = v.first);
+                  await v.first.save();
+                },
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Si el elegido no está instalado, se abre el otro.',
+                style: TextStyle(color: Theme.of(context).colorScheme.outline),
+              ),
+            ],
+          ),
         ),
         Card(
           child: ListTile(

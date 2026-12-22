@@ -238,6 +238,35 @@ class SheetsApi {
     return SheetContact.fromJson(Map<String, dynamic>.from(d['contacto'] as Map));
   }
 
+  /// Contactos sin calificar (sin Acción), por prioridad, y cuántos faltan.
+  Future<({List<SheetContact> contacts, int total})> toQualify(
+      {int offset = 0, int limit = 30}) async {
+    final d = Map<String, dynamic>.from(
+        await _call('porCalificar', {'desde': offset, 'limite': limit}) as Map);
+    return (
+      contacts: _contacts(d['contactos'] as List? ?? const []),
+      total: (d['total'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  /// Califica: marca la Acción (Llamada o WhatsApp) y, si se pide, cambia la
+  /// calificación y lo agrega al bloque de hoy.
+  Future<SheetContact> qualify(
+    SheetContact c, {
+    required bool whatsapp,
+    String? grade,
+    bool addToToday = false,
+  }) async {
+    final d = Map<String, dynamic>.from(await _call('calificar', {
+      'sno': c.sno,
+      'fila': c.row,
+      'marca': whatsapp ? 'WhatsApp' : 'Llamada',
+      'calificacion': ?grade,
+      'alBloqueDeHoy': addToToday,
+    }) as Map);
+    return SheetContact.fromJson(Map<String, dynamic>.from(d['contacto'] as Map));
+  }
+
   Future<SheetContact> add({
     required String name,
     required String phone,

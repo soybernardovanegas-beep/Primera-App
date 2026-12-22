@@ -1,5 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/contact.dart';
@@ -236,13 +239,65 @@ Future<void> callPhone(BuildContext context, String phone) =>
     launchExternal(context, Uri(scheme: 'tel', path: digitsOnly(phone)));
 
 /// Abre WhatsApp con un número cualquiera y, si se da, un mensaje escrito.
-Future<void> whatsappPhone(BuildContext context, String phone, {String? text}) =>
-    launchExternal(
-      context,
-      Uri.https('wa.me', '/${whatsappNumber(phone)}', {
-        if (text != null && text.isNotEmpty) 'text': text,
-      }),
+/// Qué WhatsApp abrir: el normal (por defecto) o Business.
+enum WhatsappApp {
+  normal('com.whatsapp', 'WhatsApp'),
+  business('com.whatsapp.w4b', 'WhatsApp Business');
+
+  const WhatsappApp(this.package, this.label);
+  final String package;
+  final String label;
+
+  static const _prefKey = 'whatsapp_app';
+
+  static Future<WhatsappApp> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_prefKey) == business.name ? business : normal;
+  }
+
+  Future<void> save() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefKey, name);
+  }
+}
+
+const _appsChannel = MethodChannel('mi_red/apps');
+
+/// Abre el chat en el WhatsApp elegido; si no está instalado, en el otro, y
+/// si ninguno responde, con el enlace wa.me (Android elige).
+Future<void> whatsappPhone(BuildContext context, String phone, {String? text}) async {
+  final number = whatsappNumber(phone);
+  final messenger = ScaffoldMessenger.of(context);
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    final preferred = await WhatsappApp.load();
+    final url = Uri(scheme: 'whatsapp', host: 'send', queryParameters: {
+      'phone': number,
+      if (text != null && text.isNotEmpty) 'text': text,
+    }).toString();
+    for (final app in [preferred, ...WhatsappApp.values.where((a) => a != preferred)]) {
+      try {
+        final ok = await _appsChannel
+            .invokeMethod<bool>('openIn', {'url': url, 'package': app.package});
+        if (ok == true) return;
+      } on PlatformException {
+        break;
+      } on MissingPluginException {
+        break;
+      }
+    }
+  }
+  final ok = await launchUrl(
+    Uri.https('wa.me', '/$number', {
+      if (text != null && text.isNotEmpty) 'text': text,
+    }),
+    mode: LaunchMode.externalApplication,
+  );
+  if (!ok) {
+    messenger.showSnackBar(
+      const SnackBar(content: Text('No se pudo abrir WhatsApp.')),
     );
+  }
+}
 
 /// Abre un chat de WhatsApp con el contacto, opcionalmente con un mensaje
 /// ya escrito. A números locales se les agrega la clave de Colombia (57).

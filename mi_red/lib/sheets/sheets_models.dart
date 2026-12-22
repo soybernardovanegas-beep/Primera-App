@@ -34,6 +34,9 @@ class SheetContact {
     required this.wrongNumber,
     required this.nextStep,
     required this.message,
+    this.action = '',
+    this.signals = '',
+    this.suggestedAction = '',
   });
 
   factory SheetContact.fromJson(Map<String, dynamic> j) => SheetContact(
@@ -59,6 +62,9 @@ class SheetContact {
         wrongNumber: j['numeroEquivocado'] == true,
         nextStep: '${j['proximoPaso'] ?? ''}',
         message: '${j['mensaje'] ?? ''}',
+        action: '${j['accion'] ?? ''}',
+        signals: '${j['senales'] ?? ''}',
+        suggestedAction: '${j['siguienteAccion'] ?? ''}',
       );
 
   final int row;
@@ -85,6 +91,14 @@ class SheetContact {
 
   /// Mensaje de WhatsApp de la pestaña "Mensajes" según su segmento.
   final String message;
+
+  /// Acción marcada al calificar (columna P): "Llamada", "WhatsApp" o "".
+  final String action;
+
+  /// Señales detectadas y siguiente acción sugerida (columnas L y M); solo
+  /// llegan en la lista para calificar.
+  final String signals;
+  final String suggestedAction;
 
   bool contactedOn(DateTime day) {
     final c = lastContact;

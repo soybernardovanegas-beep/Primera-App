@@ -138,6 +138,31 @@ function asignarBloques(contactos, hoy, tamano) {
   return cambios;
 }
 
+/** Sin Acción, con teléfono y todavía por contactar, por prioridad. */
+function porCalificar(contactos) {
+  return contactos.filter(function (c) {
+    return !c.accion && !!c.nombre && tieneTelefono(c) && !c.numeroEquivocado &&
+      estaPorContactar(c.estado);
+  }).sort(compararCandidatos);
+}
+
+/**
+ * Califica un contacto: marca la Acción (Llamada o WhatsApp), llena la
+ * Fecha calificación si está vacía y, si se pide, cambia la calificación
+ * A-D y lo pone en el bloque de hoy.
+ */
+function calificar(c, d, hoy) {
+  var accion = d.marca === 'WhatsApp' ? 'WhatsApp' : d.marca === 'Llamada' ? 'Llamada' : '';
+  if (!accion) throw new Error('Elige Llamada o WhatsApp');
+  var cambios = { accion: accion };
+  if (!c.fechaAccion) cambios.fechaAccion = hoy;
+  if (['A', 'B', 'C', 'D'].indexOf(d.calificacion) >= 0 && d.calificacion !== c.calificacion) {
+    cambios.calificacion = d.calificacion;
+  }
+  if (d.alBloqueDeHoy && c.bloque !== hoy) cambios.bloque = hoy;
+  return { cambios: cambios };
+}
+
 function etiquetaCanal(canal) {
   return canal === 'whatsapp' ? 'WhatsApp' : 'Llamada';
 }
@@ -773,6 +798,8 @@ function ejecutar(accion, d) {
     case 'contacto': return accionContacto(d.sno, d.fila);
     case 'registrar': return conBloqueo(function () { return accionRegistrar(d); });
     case 'agregar': return conBloqueo(function () { return accionAgregar(d); });
+    case 'porCalificar': return accionPorCalificar(d.desde, d.limite);
+    case 'calificar': return conBloqueo(function () { return accionCalificar(d); });
     case 'diario': return accionDiario();
     case 'resumir': return conBloqueo(function () { return registrarHoy(); });
     case 'ping': return {
@@ -893,6 +920,46 @@ function accionAgregar(d) {
     noContesto: 0, fechasSinRespuesta: '', fechaContesto: '', numeroEquivocado: false, proximoPaso: ''
   }, extra);
   return { contacto: paraApp(nuevo, mensajesPorSegmento()) };
+}
+
+/**
+ * Contactos sin calificar (sin Acción en la columna P) que siguen por
+ * contactar, por prioridad. Calificar = marcar Llamada o WhatsApp, como al
+ * editar la columna P a mano (el onEdit de la hoja llena la Fecha).
+ */
+function accionPorCalificar(desde, limite) {
+  var lista = porCalificar(contactosRapidos());
+  var inicio = Math.max(Number(desde) || 0, 0);
+  var pagina = lista.slice(inicio, inicio + Math.min(Number(limite) || 30, 100));
+  // Señales y siguiente acción sugerida (L:M) solo de esta página.
+  var h = hojaContactos();
+  var extra = pagina.length
+    ? h.getRange(2, COL.senales, h.getLastRow() - 1, 2).getValues() : [];
+  var mensajes = mensajesPorSegmento();
+  return {
+    total: lista.length,
+    contactos: pagina.map(function (c) {
+      var o = paraApp(c, mensajes);
+      var fila = extra[c.fila - 2] || ['', ''];
+      o.senales = String(fila[0]).slice(0, 300);
+      o.siguienteAccion = String(fila[1]).slice(0, 200);
+      return o;
+    })
+  };
+}
+
+function accionCalificar(d) {
+  var c = buscarContacto(d.sno, d.fila);
+  if (!c) throw new Error('No se encontró el contacto');
+  var r = calificar(c, d, hoyISO());
+  if (r.cambios.calificacion !== undefined &&
+      hojaContactos().getRange(c.fila, COL.calificacion).getFormula()) {
+    delete r.cambios.calificacion; // la calificación es una fórmula: no se toca
+  }
+  escribirCambios(c.fila, r.cambios);
+  var actualizado = conCambios(c, r.cambios);
+  actualizarCache(actualizado);
+  return { contacto: paraApp(actualizado, mensajesPorSegmento()) };
 }
 
 function accionDiario() {
@@ -1050,6 +1117,6 @@ if (typeof module !== 'undefined') {
     estadisticasDelDia: estadisticasDelDia, resumenSinIA: resumenSinIA,
     primerNombre: primerNombre, buscarEn: buscarEn, formatearTelefono: formatearTelefono,
     promptResumen: promptResumen, esCandidato: esCandidato, conCambios: conCambios,
-    aCache: aCache, deCache: deCache, partirEnTrozos: partirEnTrozos, bytesUtf8: bytesUtf8
+    porCalificar: porCalificar, calificar: calificar, aCache: aCache, deCache: deCache, partirEnTrozos: partirEnTrozos, bytesUtf8: bytesUtf8
   };
 }

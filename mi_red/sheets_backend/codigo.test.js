@@ -168,6 +168,22 @@ test('búsqueda sin tildes y por teléfono', () => {
   assert.equal(g.buscarEn(lista, 'BOGOTA')[0].nombre, 'Gloria Bogotá');
 });
 
+test('calificar: solo los que no tienen Acción, y marca fecha y bloque', () => {
+  const lista = [
+    contacto({ fila: 2, sno: '1', accion: 'Llamada', prioridad: 1 }),
+    contacto({ fila: 3, sno: '2', prioridad: 5 }),
+    contacto({ fila: 4, sno: '3', prioridad: 2 }),
+    contacto({ fila: 5, sno: '4', estado: 'Interesado', prioridad: 0 }),
+    contacto({ fila: 6, sno: '5', numeroEquivocado: true }),
+  ];
+  assert.deepEqual(g.porCalificar(lista).map((c) => c.sno), ['3', '2']);
+  const r = g.calificar(lista[2], { marca: 'WhatsApp', calificacion: 'C', alBloqueDeHoy: true }, HOY);
+  assert.deepEqual(r.cambios, { accion: 'WhatsApp', fechaAccion: HOY, calificacion: 'C', bloque: HOY });
+  const r2 = g.calificar(contacto({ fechaAccion: '2026-12-03', calificacion: 'B' }), { marca: 'Llamada', calificacion: 'B' }, HOY);
+  assert.deepEqual(r2.cambios, { accion: 'Llamada' });
+  assert.throws(() => g.calificar(lista[1], { marca: 'Otro' }, HOY));
+});
+
 test('búsqueda por páginas sin repetir contactos', () => {
   const lista = [];
   for (let i = 0; i < 120; i++) lista.push(contacto({ fila: i + 2, sno: String(i), prioridad: i, nombre: 'Ana ' + i }));
