@@ -251,7 +251,10 @@ class SheetsApi {
 
   /// Califica: marca la Acción (Llamada o WhatsApp) y, si se pide, cambia la
   /// calificación y lo agrega al bloque de hoy.
-  Future<SheetContact> qualify(
+  ///
+  /// Devuelve el contacto actualizado y los valores anteriores, para
+  /// deshacer con [undoQualify].
+  Future<({SheetContact contact, Map<String, dynamic> before})> qualify(
     SheetContact c, {
     required bool whatsapp,
     String? grade,
@@ -264,6 +267,16 @@ class SheetsApi {
       'calificacion': ?grade,
       'alBloqueDeHoy': addToToday,
     }) as Map);
+    return (
+      contact: SheetContact.fromJson(Map<String, dynamic>.from(d['contacto'] as Map)),
+      before: Map<String, dynamic>.from(d['antes'] as Map? ?? const {}),
+    );
+  }
+
+  /// Deshace una calificación con los valores que devolvió [qualify].
+  Future<SheetContact> undoQualify(SheetContact c, Map<String, dynamic> before) async {
+    final d = Map<String, dynamic>.from(await _call(
+        'deshacerCalificacion', {'sno': c.sno, 'fila': c.row, 'antes': before}) as Map);
     return SheetContact.fromJson(Map<String, dynamic>.from(d['contacto'] as Map));
   }
 
@@ -271,6 +284,11 @@ class SheetsApi {
   /// Descartados; ya no sale en Calificar ni en los bloques.
   Future<void> discard(SheetContact c) =>
       _call('descartar', {'sno': c.sno, 'fila': c.row});
+
+  /// Borra el contacto de la hoja; antes se copia la fila completa a la
+  /// pestaña Borrados.
+  Future<void> delete(SheetContact c) =>
+      _call('borrar', {'sno': c.sno, 'fila': c.row});
 
   /// Deshace "No agregar".
   Future<void> restore(SheetContact c) =>

@@ -65,6 +65,25 @@ class _TodayScreenState extends State<TodayScreen> {
     if (updated != null) _load();
   }
 
+  Future<void> _delete(SheetContact c) async {
+    final ok = await confirm(
+      context,
+      title: '¿Borrar a ${c.name}?',
+      message: 'Se quita de "Contactos calificados". La fila completa queda '
+          'copiada en la pestaña "Borrados" de la hoja, por si la necesitas.',
+      action: 'Borrar',
+    );
+    if (!ok || !mounted) return;
+    try {
+      await widget.api.delete(c);
+      if (!mounted) return;
+      showSnack(context, '${c.name} borrado');
+      _load();
+    } catch (e) {
+      if (mounted) showSnack(context, '$e');
+    }
+  }
+
   Widget _card(SheetContact c, {bool followUp = false}) => SheetContactCard(
         contact: c,
         done: !followUp && _data != null && c.contactedOn(_data!.today),
@@ -72,6 +91,7 @@ class _TodayScreenState extends State<TodayScreen> {
         onTap: () => _open(c),
         onCall: () => _contact(c, whatsapp: false),
         onWhatsapp: () => _contact(c, whatsapp: true),
+        onDelete: () => _delete(c),
       );
 
   @override

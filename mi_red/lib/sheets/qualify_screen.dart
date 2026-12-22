@@ -6,9 +6,24 @@ import 'sheets_api.dart';
 import 'sheets_models.dart';
 import 'today_screen.dart' show sheetsErrorView;
 
+enum _Kind { qualified, discarded, skipped }
+
+/// Lo que se hizo con un contacto, para volver a él o deshacerlo.
+class _Step {
+  _Step(this.contact, this.kind, {this.before = const {}});
+
+  /// El contacto como quedó (o como estaba, si se saltó).
+  SheetContact contact;
+  _Kind kind;
+
+  /// Valores de la hoja antes de calificar (para deshacer).
+  Map<String, dynamic> before;
+}
+
 /// Calificar: uno por uno, los contactos sin Acción (columna P), por
 /// prioridad. Marcar Llamada o WhatsApp es calificarlo, igual que editar la
-/// columna P a mano; los calificados entran primero a los bloques.
+/// columna P a mano; los calificados entran primero a los bloques. Se puede
+/// volver al contacto anterior y deshacer lo último.
 class QualifyScreen extends StatefulWidget {
   const QualifyScreen({super.key, required this.api});
 
@@ -20,6 +35,12 @@ class QualifyScreen extends StatefulWidget {
 
 class _QualifyScreenState extends State<QualifyScreen> {
   final List<SheetContact> _queue = [];
+  final List<_Step> _history = [];
+
+  /// Pasos posteriores al que se está revisando (al volver con "Anterior").
+  final List<_Step> _forward = [];
+  _Step? _revisit;
+
   int _total = 0;
   int _skipped = 0; // siguen sin calificar delante en la lista de la hoja
   int _qualified = 0;
@@ -37,7 +58,8 @@ class _QualifyScreenState extends State<QualifyScreen> {
     _loadMore();
   }
 
-  SheetContact? get _current => _queue.isEmpty ? null : _queue.first;
+  SheetContact? get _current =>
+      _revisit?.contact ?? (_queue.isEmpty ? null : _queue.first);
 
   Future<void> _loadMore() async {
     setState(() {
@@ -48,7 +70,8 @@ class _QualifyScreenState extends State<QualifyScreen> {
       final page = await widget.api.toQualify(offset: _skipped);
       if (!mounted) return;
       setState(() {
-        _queue.addAll(page.contacts);
+        final known = {for (final c in _queue) c.sno};
+        _queue.addAll(page.contacts.where((c) => !known.contains(c.sno)));
         _total = page.total;
         _exhausted = page.contacts.isEmpty;
         _loading = false;
@@ -63,91 +86,178 @@ class _QualifyScreenState extends State<QualifyScreen> {
     }
   }
 
-  void _next() {
-    _queue.removeAt(0);
+  /// Después de decidir: sigue con los revisados pendientes o con la fila.
+  void _advance() {
+    _revisit = _forward.isEmpty ? null : _forward.removeLast();
     _grade = _current?.grade;
     if (_queue.length < 5 && !_exhausted && !_loading) _loadMore();
   }
 
-  void _skip() => setState(() {
-        _skipped++;
-        _next();
-      });
-
-  Future<void> _qualify({required bool whatsapp}) async {
-    final c = _current;
-    if (c == null) return;
-    setState(() => _saving = true);
-    try {
-      final grade = _grade;
-      await widget.api.qualify(
-        c,
-        whatsapp: whatsapp,
-        grade: grade != null && grade.isNotEmpty && grade != c.grade ? grade : null,
-        addToToday: _addToToday,
-      );
-      if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _qualified++;
-        _total = (_total - 1).clamp(0, 1 << 31);
-        _next();
-      });
-      showSnack(context,
-          '${c.name}: ${whatsapp ? 'WhatsApp' : 'Llamada'}${_addToToday ? ' · en el bloque de hoy' : ''}');
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      showSnack(context, '$e');
+  /// Saca el contacto actual de la fila (o del modo revisión) y deja el paso.
+  void _record(_Step step) {
+    final revisit = _revisit;
+    if (revisit != null) {
+      _history.add(step);
+    } else {
+      _queue.removeAt(0);
+      _history.add(step);
     }
   }
 
-  Future<void> _discard() async {
-    final c = _current;
-    if (c == null) return;
-    setState(() => _saving = true);
-    try {
-      await widget.api.discard(c);
-      if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _discarded++;
-        _total = (_total - 1).clamp(0, 1 << 31);
-        _next();
-      });
-      final messenger = ScaffoldMessenger.of(context);
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(SnackBar(
-        content: Text('${c.name}: no agregar (pestaña Descartados)'),
-        action: SnackBarAction(label: 'Deshacer', onPressed: () => _undoDiscard(c)),
-      ));
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      showSnack(context, '$e');
-    }
-  }
-
-  Future<void> _undoDiscard(SheetContact c) async {
-    try {
-      await widget.api.restore(c);
-      if (!mounted) return;
-      setState(() {
-        _queue.insert(0, c);
-        _grade = c.grade;
+  void _adjustFor(_Kind? from, _Kind to) {
+    if (from == to) return;
+    switch (from) {
+      case _Kind.qualified:
+        _qualified--;
+      case _Kind.discarded:
         _discarded--;
-        _total++;
-      });
+      case _Kind.skipped:
+        _skipped--;
+      case null:
+        break;
+    }
+    // Saltar no lo saca de la lista de la hoja; calificar o descartar sí.
+    final wasPending = from == null || from == _Kind.skipped;
+    switch (to) {
+      case _Kind.qualified:
+        _qualified++;
+        if (wasPending) _total--;
+      case _Kind.discarded:
+        _discarded++;
+        if (wasPending) _total--;
+      case _Kind.skipped:
+        _skipped++;
+        if (!wasPending) _total++;
+    }
+    if (_total < 0) _total = 0;
+  }
+
+  Future<void> _run(Future<void> Function() work) async {
+    setState(() => _saving = true);
+    try {
+      await work();
     } catch (e) {
       if (mounted) showSnack(context, '$e');
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
+
+  Future<void> _qualify({required bool whatsapp}) => _run(() async {
+        final c = _current!;
+        final prev = _revisit;
+        var before = <String, dynamic>{};
+        if (prev?.kind == _Kind.discarded) await widget.api.restore(c);
+        final grade = _grade;
+        final r = await widget.api.qualify(
+          c,
+          whatsapp: whatsapp,
+          grade: grade != null && grade.isNotEmpty && grade != c.grade ? grade : null,
+          addToToday: _addToToday,
+        );
+        // Al recalificar se conserva lo que había antes de la primera vez.
+        before = {...r.before, if (prev?.kind == _Kind.qualified) ...prev!.before};
+        if (!mounted) return;
+        setState(() {
+          _adjustFor(prev?.kind, _Kind.qualified);
+          _record(_Step(r.contact, _Kind.qualified, before: before));
+          _advance();
+        });
+        showSnack(context,
+            '${c.name}: ${whatsapp ? 'WhatsApp' : 'Llamada'}${_addToToday ? ' · en el bloque de hoy' : ''}');
+      });
+
+  Future<void> _discard() => _run(() async {
+        final c = _current!;
+        final prev = _revisit;
+        if (prev?.kind == _Kind.discarded) {
+          setState(() {
+            _record(prev!);
+            _advance();
+          });
+          return;
+        }
+        if (prev?.kind == _Kind.qualified) await widget.api.undoQualify(c, prev!.before);
+        await widget.api.discard(c);
+        if (!mounted) return;
+        setState(() {
+          _adjustFor(prev?.kind, _Kind.discarded);
+          _record(_Step(c, _Kind.discarded));
+          _advance();
+        });
+        showSnack(context, '${c.name}: no agregar (pestaña Descartados)');
+      });
+
+  void _skip() => setState(() {
+        final prev = _revisit;
+        if (prev != null) {
+          _record(prev); // se queda como estaba
+        } else {
+          final c = _queue.first;
+          _adjustFor(null, _Kind.skipped);
+          _record(_Step(c, _Kind.skipped));
+        }
+        _advance();
+      });
+
+  /// Vuelve al contacto anterior (para revisarlo o cambiar lo que se eligió).
+  void _previous() => setState(() {
+        if (_history.isEmpty) return;
+        final revisit = _revisit;
+        if (revisit != null) _forward.add(revisit);
+        _revisit = _history.removeLast();
+        _grade = _revisit!.contact.grade;
+      });
+
+  /// Deshace lo último (o lo que se está revisando) en la hoja.
+  Future<void> _undo() => _run(() async {
+        final step = _revisit ?? (_history.isEmpty ? null : _history.last);
+        if (step == null) return;
+        var contact = step.contact;
+        switch (step.kind) {
+          case _Kind.qualified:
+            contact = await widget.api.undoQualify(contact, step.before);
+          case _Kind.discarded:
+            await widget.api.restore(contact);
+          case _Kind.skipped:
+            break;
+        }
+        if (!mounted) return;
+        setState(() {
+          if (_revisit == null) _history.removeLast();
+          _revisit = null;
+          // Los pasos que venían después vuelven al historial, en orden.
+          _history.addAll(_forward.reversed);
+          _forward.clear();
+          switch (step.kind) {
+            case _Kind.qualified:
+              _qualified--;
+              _total++;
+            case _Kind.discarded:
+              _discarded--;
+              _total++;
+            case _Kind.skipped:
+              _skipped--;
+          }
+          _queue.insert(0, contact);
+          _grade = contact.grade;
+        });
+        showSnack(context, 'Deshecho: ${contact.name}');
+      });
+
+  String? _revisitLabel(_Step s) => switch (s.kind) {
+        _Kind.qualified => 'Ya calificado: ${s.contact.action}. Puedes cambiarlo.',
+        _Kind.discarded => 'Lo marcaste "No agregar". Puedes cambiarlo.',
+        _Kind.skipped => 'Lo saltaste.',
+      };
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final c = _current;
+    final revisit = _revisit;
     final pending = NumberFormat.decimalPattern('es').format(_total);
+    final canUndo = !_saving && (revisit != null || _history.isNotEmpty);
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
       children: [
@@ -164,7 +274,20 @@ class _QualifyScreenState extends State<QualifyScreen> {
           if (_qualified > 0) Pill(label: '✅ Calificaste $_qualified', dense: false),
           if (_discarded > 0) Pill(label: '🚫 Descartaste $_discarded', dense: false),
         ]),
-        const SizedBox(height: 12),
+        const SizedBox(height: 4),
+        Row(children: [
+          TextButton.icon(
+            onPressed: !_saving && _history.isNotEmpty ? _previous : null,
+            icon: const Icon(Icons.arrow_back),
+            label: const Text('Anterior'),
+          ),
+          const Spacer(),
+          TextButton.icon(
+            onPressed: canUndo ? _undo : null,
+            icon: const Icon(Icons.undo),
+            label: const Text('Deshacer'),
+          ),
+        ]),
         if (c == null)
           _loading
               ? const Padding(
@@ -178,6 +301,14 @@ class _QualifyScreenState extends State<QualifyScreen> {
                       message: '¡No quedan contactos por calificar!',
                     )
         else ...[
+          if (revisit != null)
+            Card(
+              color: theme.colorScheme.secondaryContainer,
+              child: ListTile(
+                leading: const Icon(Icons.history),
+                title: Text(_revisitLabel(revisit) ?? ''),
+              ),
+            ),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -266,7 +397,7 @@ class _QualifyScreenState extends State<QualifyScreen> {
                       TextButton.icon(
                         onPressed: _skip,
                         icon: const Icon(Icons.skip_next),
-                        label: const Text('Saltar'),
+                        label: Text(revisit == null ? 'Saltar' : 'Siguiente'),
                       ),
                     ],
                   ),

@@ -58,12 +58,16 @@ class SheetContactCard extends StatelessWidget {
     required this.onWhatsapp,
     this.done = false,
     this.showFollowUp = false,
+    this.onDelete,
   });
 
   final SheetContact contact;
   final VoidCallback onTap;
   final VoidCallback onCall;
   final VoidCallback onWhatsapp;
+
+  /// Si se da, el menú ⋮ de la tarjeta ofrece "Borrar contacto".
+  final VoidCallback? onDelete;
   final bool done;
   final bool showFollowUp;
 
@@ -161,7 +165,23 @@ class SheetContactCard extends StatelessWidget {
                       label: const Text('WhatsApp', style: TextStyle(color: green)),
                     ),
                     const Spacer(),
-                    const Icon(Icons.chevron_right),
+                    if (onDelete != null)
+                      PopupMenuButton<String>(
+                        tooltip: 'Más opciones',
+                        onSelected: (_) => onDelete!(),
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(
+                            value: 'borrar',
+                            child: ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: Icon(Icons.delete_outline),
+                              title: Text('Borrar contacto'),
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      const Icon(Icons.chevron_right),
                   ],
                 ),
               ],

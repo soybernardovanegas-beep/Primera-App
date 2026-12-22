@@ -182,6 +182,17 @@ function calificar(c, d, hoy) {
   return { cambios: cambios };
 }
 
+/** Solo los campos que toca calificar, con valores válidos. */
+function valoresParaDeshacer(antes) {
+  var cambios = {};
+  var a = antes || {};
+  if ('accion' in a) cambios.accion = ['Llamada', 'WhatsApp'].indexOf(a.accion) >= 0 ? a.accion : '';
+  if ('fechaAccion' in a) cambios.fechaAccion = /^\d{4}-\d{2}-\d{2}$/.test(a.fechaAccion) ? a.fechaAccion : '';
+  if ('calificacion' in a) cambios.calificacion = ['A', 'B', 'C', 'D'].indexOf(a.calificacion) >= 0 ? a.calificacion : '';
+  if ('bloque' in a) cambios.bloque = /^\d{4}-\d{2}-\d{2}$/.test(a.bloque) ? a.bloque : '';
+  return cambios;
+}
+
 function etiquetaCanal(canal) {
   return canal === 'whatsapp' ? 'WhatsApp' : 'Llamada';
 }
@@ -826,6 +837,8 @@ function ejecutar(accion, d) {
     case 'agregar': return conBloqueo(function () { return accionAgregar(d); });
     case 'porCalificar': return accionPorCalificar(d.desde, d.limite);
     case 'calificar': return conBloqueo(function () { return accionCalificar(d); });
+    case 'deshacerCalificacion': return conBloqueo(function () { return accionDeshacerCalificacion(d); });
+    case 'borrar': return conBloqueo(function () { return accionBorrar(d); });
     case 'descartar': return conBloqueo(function () { return accionDescartar(d); });
     case 'restaurar': return conBloqueo(function () { return accionRestaurar(d); });
     case 'diario': return accionDiario();
@@ -989,6 +1002,24 @@ function accionCalificar(d) {
   escribirCambios(c.fila, r.cambios);
   var actualizado = conCambios(c, r.cambios);
   actualizarCache(actualizado);
+  // Lo que había antes, para que la app pueda deshacer.
+  var antes = {};
+  Object.keys(r.cambios).forEach(function (k) { antes[k] = c[k] === undefined ? '' : c[k]; });
+  return { contacto: paraApp(actualizado, mensajesPorSegmento()), antes: antes };
+}
+
+/** Deshace una calificación: devuelve P, Q, B y el bloque a como estaban. */
+function accionDeshacerCalificacion(d) {
+  var c = buscarContacto(d.sno, d.fila);
+  if (!c) throw new Error('No se encontró el contacto');
+  var cambios = valoresParaDeshacer(d.antes);
+  if (cambios.calificacion !== undefined &&
+      hojaContactos().getRange(c.fila, COL.calificacion).getFormula()) {
+    delete cambios.calificacion;
+  }
+  escribirCambios(c.fila, cambios);
+  var actualizado = conCambios(c, cambios);
+  actualizarCache(actualizado);
   return { contacto: paraApp(actualizado, mensajesPorSegmento()) };
 }
 
@@ -1017,6 +1048,35 @@ function accionDescartar(d) {
   var actualizado = conCambios(c, { descartado: true });
   actualizarCache(actualizado);
   return { contacto: paraApp(actualizado, mensajesPorSegmento()) };
+}
+
+var HOJA_BORRADOS = 'Borrados';
+
+/**
+ * Borra un contacto de "Contactos calificados". Antes copia la fila completa
+ * (con la fecha) a la pestaña Borrados, para poder recuperarla.
+ */
+function accionBorrar(d) {
+  var c = buscarContacto(d.sno, d.fila);
+  if (!c) throw new Error('No se encontró el contacto');
+  var h = hojaContactos();
+  var columnas = columnasALeer(h);
+  var borrados = libro().getSheetByName(HOJA_BORRADOS);
+  if (!borrados) {
+    var encabezado = h.getRange(1, 1, 1, columnas).getValues()[0];
+    borrados = crearHoja(HOJA_BORRADOS, ['Fecha borrado'].concat(encabezado), '#d9d9d9');
+  }
+  var fila = h.getRange(c.fila, 1, 1, columnas).getValues()[0];
+  borrados.appendRow([aFechaHoja(hoyISO())].concat(fila.map(function (v, i) {
+    return i === COL.nivel - 1 ? '' : v; // el nivel es una fórmula: no se copia
+  })));
+  // La fórmula del nivel (ARRAYFORMULA) vive en V2: si se borra la fila 2,
+  // se vuelve a poner en la nueva fila 2.
+  var formulaNivel = c.fila === 2 ? h.getRange(2, COL.nivel).getFormula() : '';
+  h.deleteRow(c.fila);
+  if (formulaNivel && h.getLastRow() >= 2) h.getRange(2, COL.nivel).setFormula(formulaNivel);
+  olvidarCache(); // las filas de abajo cambiaron de número
+  return { borrado: c.sno };
 }
 
 /** Deshace "No agregar": borra la marca y su fila en Descartados. */
@@ -1191,6 +1251,6 @@ if (typeof module !== 'undefined') {
     estadisticasDelDia: estadisticasDelDia, resumenSinIA: resumenSinIA,
     primerNombre: primerNombre, buscarEn: buscarEn, formatearTelefono: formatearTelefono,
     promptResumen: promptResumen, esCandidato: esCandidato, conCambios: conCambios,
-    porCalificar: porCalificar, esDelNegocio: esDelNegocio, calificar: calificar, aCache: aCache, deCache: deCache, partirEnTrozos: partirEnTrozos, bytesUtf8: bytesUtf8
+    porCalificar: porCalificar, valoresParaDeshacer: valoresParaDeshacer, esDelNegocio: esDelNegocio, calificar: calificar, aCache: aCache, deCache: deCache, partirEnTrozos: partirEnTrozos, bytesUtf8: bytesUtf8
   };
 }

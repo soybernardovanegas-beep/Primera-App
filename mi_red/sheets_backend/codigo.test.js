@@ -212,6 +212,13 @@ test('los descartados ("No agregar") no salen en bloques ni en calificar', () =>
   assert.equal(g.conCambios(lista[1], { descartado: 'Sí' }).descartado, true);
 });
 
+test('deshacer calificación solo devuelve campos válidos', () => {
+  assert.deepEqual(g.valoresParaDeshacer({ accion: '', fechaAccion: '', calificacion: 'B', bloque: '2026-12-20' }),
+    { accion: '', fechaAccion: '', calificacion: 'B', bloque: '2026-12-20' });
+  assert.deepEqual(g.valoresParaDeshacer({ accion: '=BORRAR()', notas: 'x', estado: 'Inscrito' }), { accion: '' });
+  assert.deepEqual(g.valoresParaDeshacer(null), {});
+});
+
 test('búsqueda por páginas sin repetir contactos', () => {
   const lista = [];
   for (let i = 0; i < 120; i++) lista.push(contacto({ fila: i + 2, sno: String(i), prioridad: i, nombre: 'Ana ' + i }));
