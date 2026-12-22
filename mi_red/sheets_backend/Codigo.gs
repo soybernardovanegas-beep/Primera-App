@@ -24,6 +24,9 @@ var HOJA_DIARIO = 'Registro diario IA';
 var HOJA_CONFIG = 'App Mi Red';
 var HOJA_MENSAJES = 'Mensajes';
 var HOJA_EMBUDO = 'Embudo';
+var HOJA_DESCARTADOS = 'Descartados';
+var ENCABEZADO_DESCARTADOS = ['Fecha', 'SNo', 'Nombre', 'Teléfono', 'Segmento',
+  'Ciudad', 'Calificación', 'Fila en Contactos calificados'];
 
 // Columnas de "Contactos calificados" (1 = A). Las de la W en adelante las
 // agrega configurarHoja(); las anteriores ya existían en la hoja.
@@ -35,13 +38,13 @@ var COL = {
   proximoSeguimiento: 20, notas: 21, nivel: 22,
   bloque: 23, ultimoCanal: 24, llamadas: 25, whatsapps: 26, noContesto: 27,
   fechasSinRespuesta: 28, fechaContesto: 29, numeroEquivocado: 30,
-  proximoPaso: 31
+  proximoPaso: 31, descartado: 32
 };
-var TOTAL_COLUMNAS = 31;
+var TOTAL_COLUMNAS = 32;
 var NUEVAS_COLUMNAS = [
   'Bloque (fecha)', 'Último canal', 'Llamadas', 'WhatsApps',
   'No contestó (veces)', 'Fechas sin respuesta', 'Fecha contestó',
-  'Número equivocado', 'Próximo paso'
+  'Número equivocado', 'Próximo paso', 'Descartado (no agregar)'
 ];
 // Campos de fecha: se guardan como fecha de la hoja (dd/mm/aaaa).
 var CAMPOS_FECHA = ['fechaAccion', 'ultimoContacto', 'proximoSeguimiento',
@@ -96,7 +99,7 @@ function contactadoDesde(c, fecha) {
 }
 
 function esCandidato(c, hoy) {
-  return !!c.nombre && tieneTelefono(c) && !c.numeroEquivocado &&
+  return !!c.nombre && tieneTelefono(c) && !c.numeroEquivocado && !c.descartado &&
     estaPorContactar(c.estado) && !c.bloque && !contactadoDesde(c, hoy);
 }
 
@@ -121,7 +124,7 @@ function asignarBloques(contactos, hoy, tamano) {
   var enBloque = 0;
   contactos.forEach(function (c) {
     if (c.bloque && c.bloque < hoy && !contactadoDesde(c, c.bloque) &&
-        estaPorContactar(c.estado) && !c.numeroEquivocado) {
+        estaPorContactar(c.estado) && !c.numeroEquivocado && !c.descartado) {
       cambios.push({ fila: c.fila, bloque: hoy });
       enBloque++;
     } else if (c.bloque === hoy) {
@@ -158,7 +161,7 @@ function porCalificar(contactos, senales) {
   var leer = senales || function () { return ''; };
   return contactos.filter(function (c) {
     return !c.accion && !!c.nombre && tieneTelefono(c) && !c.numeroEquivocado &&
-      estaPorContactar(c.estado) && !esDelNegocio(c, leer(c));
+      !c.descartado && estaPorContactar(c.estado) && !esDelNegocio(c, leer(c));
   }).sort(compararCandidatos);
 }
 
@@ -375,7 +378,8 @@ function formatearTelefono(telefono) {
 var CAMPOS_CACHE = ['fila', 'prioridad', 'calificacion', 'segmento', 'nombre',
   'telefono', 'ciudad', 'sno', 'accion', 'fechaAccion', 'estado', 'ultimoContacto',
   'proximoSeguimiento', 'notas', 'bloque', 'ultimoCanal', 'llamadas', 'whatsapps',
-  'noContesto', 'fechasSinRespuesta', 'fechaContesto', 'numeroEquivocado', 'proximoPaso'];
+  'noContesto', 'fechasSinRespuesta', 'fechaContesto', 'numeroEquivocado', 'proximoPaso',
+  'descartado'];
 var CACHE_SEGUNDOS = 300;
 var CACHE_MAX_BYTES = 90000;
 
@@ -445,6 +449,9 @@ function aFechaHoja(iso) {
   return p[2] + '/' + p[1] + '/' + p[0];
 }
 
+/** Las columnas que existen (la AF se agrega al descartar el primero). */
+function columnasALeer(h) { return Math.min(TOTAL_COLUMNAS, h.getMaxColumns()); }
+
 function hojaContactos() {
   var h = libro().getSheetByName(HOJA_CONTACTOS);
   if (!h) throw new Error('No existe la pestaña "' + HOJA_CONTACTOS + '"');
@@ -479,7 +486,8 @@ function filaAContacto(fila, v) {
     fechaContesto: aISO(g('fechaContesto')),
     numeroEquivocado: String(g('numeroEquivocado')).toLowerCase() === 'sí' ||
       String(g('estado')) === ESTADO_EQUIVOCADO,
-    proximoPaso: String(g('proximoPaso'))
+    proximoPaso: String(g('proximoPaso')),
+    descartado: String(g('descartado') || '').trim().toLowerCase() === 'sí'
   };
 }
 
@@ -487,7 +495,7 @@ function leerContactos() {
   var h = hojaContactos();
   var ultima = h.getLastRow();
   if (ultima < 2) return [];
-  var valores = h.getRange(2, 1, ultima - 1, TOTAL_COLUMNAS).getValues();
+  var valores = h.getRange(2, 1, ultima - 1, columnasALeer(h)).getValues();
   var contactos = [];
   for (var i = 0; i < valores.length; i++) {
     var c = filaAContacto(i + 2, valores[i]);
@@ -590,6 +598,7 @@ function conCambios(c, cambios) {
   Object.keys(c).forEach(function (k) { nuevo[k] = c[k]; });
   Object.keys(cambios).forEach(function (k) { nuevo[k] = cambios[k]; });
   nuevo.numeroEquivocado = c.numeroEquivocado || cambios.numeroEquivocado === 'Sí';
+  if ('descartado' in cambios) nuevo.descartado = cambios.descartado === true || cambios.descartado === 'Sí';
   return nuevo;
 }
 
@@ -597,7 +606,7 @@ function conCambios(c, cambios) {
 function leerFila(fila) {
   var h = hojaContactos();
   if (!(fila >= 2 && fila <= h.getLastRow())) return null;
-  return filaAContacto(fila, h.getRange(fila, 1, 1, TOTAL_COLUMNAS).getValues()[0]);
+  return filaAContacto(fila, h.getRange(fila, 1, 1, columnasALeer(h)).getValues()[0]);
 }
 
 function buscarContacto(sno, fila) {
@@ -684,6 +693,7 @@ function paraApp(c, mensajes) {
     whatsapps: c.whatsapps, noContesto: c.noContesto,
     fechasSinRespuesta: c.fechasSinRespuesta, fechaContesto: c.fechaContesto,
     numeroEquivocado: c.numeroEquivocado, proximoPaso: c.proximoPaso,
+    descartado: !!c.descartado,
     mensaje: mensajes ? mensajePara(c, mensajes) : ''
   };
 }
@@ -816,6 +826,8 @@ function ejecutar(accion, d) {
     case 'agregar': return conBloqueo(function () { return accionAgregar(d); });
     case 'porCalificar': return accionPorCalificar(d.desde, d.limite);
     case 'calificar': return conBloqueo(function () { return accionCalificar(d); });
+    case 'descartar': return conBloqueo(function () { return accionDescartar(d); });
+    case 'restaurar': return conBloqueo(function () { return accionRestaurar(d); });
     case 'diario': return accionDiario();
     case 'resumir': return conBloqueo(function () { return registrarHoy(); });
     case 'ping': return {
@@ -838,7 +850,7 @@ function accionHoy() {
   var hoy = hoyISO();
   var contactos = contactosRapidos();
   var mensajes = mensajesPorSegmento();
-  var bloque = contactos.filter(function (c) { return c.bloque === hoy; })
+  var bloque = contactos.filter(function (c) { return c.bloque === hoy && !c.descartado; })
     .sort(function (a, b) {
       var ah = contactadoDesde(a, hoy) ? 1 : 0;
       var bh = contactadoDesde(b, hoy) ? 1 : 0;
@@ -976,6 +988,50 @@ function accionCalificar(d) {
   }
   escribirCambios(c.fila, r.cambios);
   var actualizado = conCambios(c, r.cambios);
+  actualizarCache(actualizado);
+  return { contacto: paraApp(actualizado, mensajesPorSegmento()) };
+}
+
+/** Asegura la columna AF y la pestaña Descartados (hojas ya configuradas). */
+function prepararDescartados() {
+  var h = hojaContactos();
+  if (h.getMaxColumns() < COL.descartado) {
+    h.insertColumnsAfter(h.getMaxColumns(), COL.descartado - h.getMaxColumns());
+  }
+  var celda = h.getRange(1, COL.descartado);
+  if (!celda.getValue()) {
+    celda.setValue(NUEVAS_COLUMNAS[NUEVAS_COLUMNAS.length - 1])
+      .setFontWeight('bold').setBackground('#f4cccc');
+  }
+  return crearHoja(HOJA_DESCARTADOS, ENCABEZADO_DESCARTADOS, '#f4cccc');
+}
+
+/** "No agregar": lo marca como descartado y lo copia a la pestaña Descartados. */
+function accionDescartar(d) {
+  var c = buscarContacto(d.sno, d.fila);
+  if (!c) throw new Error('No se encontró el contacto');
+  var hoja = prepararDescartados();
+  escribirCambios(c.fila, { descartado: 'Sí' });
+  hoja.appendRow([aFechaHoja(hoyISO()), c.sno, c.nombre, c.telefono, c.segmento,
+    c.ciudad, c.calificacion, c.fila]);
+  var actualizado = conCambios(c, { descartado: true });
+  actualizarCache(actualizado);
+  return { contacto: paraApp(actualizado, mensajesPorSegmento()) };
+}
+
+/** Deshace "No agregar": borra la marca y su fila en Descartados. */
+function accionRestaurar(d) {
+  var c = buscarContacto(d.sno, d.fila);
+  if (!c) throw new Error('No se encontró el contacto');
+  var hoja = prepararDescartados();
+  escribirCambios(c.fila, { descartado: '' });
+  if (hoja.getLastRow() >= 2) {
+    var snos = hoja.getRange(2, 2, hoja.getLastRow() - 1, 1).getValues();
+    for (var i = snos.length - 1; i >= 0; i--) {
+      if (String(snos[i][0]) === String(c.sno)) { hoja.deleteRow(i + 2); break; }
+    }
+  }
+  var actualizado = conCambios(c, { descartado: false });
   actualizarCache(actualizado);
   return { contacto: paraApp(actualizado, mensajesPorSegmento()) };
 }

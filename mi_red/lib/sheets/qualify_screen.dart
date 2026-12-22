@@ -23,6 +23,7 @@ class _QualifyScreenState extends State<QualifyScreen> {
   int _total = 0;
   int _skipped = 0; // siguen sin calificar delante en la lista de la hoja
   int _qualified = 0;
+  int _discarded = 0;
   bool _loading = true;
   bool _saving = false;
   bool _exhausted = false;
@@ -101,6 +102,47 @@ class _QualifyScreenState extends State<QualifyScreen> {
     }
   }
 
+  Future<void> _discard() async {
+    final c = _current;
+    if (c == null) return;
+    setState(() => _saving = true);
+    try {
+      await widget.api.discard(c);
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _discarded++;
+        _total = (_total - 1).clamp(0, 1 << 31);
+        _next();
+      });
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(SnackBar(
+        content: Text('${c.name}: no agregar (pestaña Descartados)'),
+        action: SnackBarAction(label: 'Deshacer', onPressed: () => _undoDiscard(c)),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showSnack(context, '$e');
+    }
+  }
+
+  Future<void> _undoDiscard(SheetContact c) async {
+    try {
+      await widget.api.restore(c);
+      if (!mounted) return;
+      setState(() {
+        _queue.insert(0, c);
+        _grade = c.grade;
+        _discarded--;
+        _total++;
+      });
+    } catch (e) {
+      if (mounted) showSnack(context, '$e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -111,14 +153,16 @@ class _QualifyScreenState extends State<QualifyScreen> {
       children: [
         const ScreenHeader(title: 'Calificar'),
         Text(
-          'Marca Llamada o WhatsApp para calificar a cada prospecto. Los '
-          'calificados entran primero a los bloques.',
+          'Marca Llamada o WhatsApp para calificar a cada prospecto; los '
+          'calificados entran primero a los bloques. "No agregar" lo pasa a '
+          'la pestaña Descartados. No salen quienes ya están en el negocio.',
           style: TextStyle(color: theme.colorScheme.outline),
         ),
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 8, children: [
           Pill(label: '📋 Faltan $pending', dense: false),
           if (_qualified > 0) Pill(label: '✅ Calificaste $_qualified', dense: false),
+          if (_discarded > 0) Pill(label: '🚫 Descartaste $_discarded', dense: false),
         ]),
         const SizedBox(height: 12),
         if (c == null)
@@ -208,10 +252,23 @@ class _QualifyScreenState extends State<QualifyScreen> {
                     child: SizedBox(
                         width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
                   )
-                : TextButton.icon(
-                    onPressed: _skip,
-                    icon: const Icon(Icons.skip_next),
-                    label: const Text('Saltar'),
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      TextButton.icon(
+                        onPressed: _discard,
+                        style: TextButton.styleFrom(
+                            foregroundColor: theme.colorScheme.error),
+                        icon: const Icon(Icons.block),
+                        label: const Text('No agregar'),
+                      ),
+                      const SizedBox(width: 16),
+                      TextButton.icon(
+                        onPressed: _skip,
+                        icon: const Icon(Icons.skip_next),
+                        label: const Text('Saltar'),
+                      ),
+                    ],
                   ),
           ),
         ],

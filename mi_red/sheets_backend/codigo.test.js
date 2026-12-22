@@ -203,6 +203,15 @@ test('calificar excluye a quienes ya están en el negocio', () => {
   assert.deepEqual(g.porCalificar(lista).map((c) => c.nombre), ['Marta Ruiz']);
 });
 
+test('los descartados ("No agregar") no salen en bloques ni en calificar', () => {
+  const lista = [contacto({ fila: 2, descartado: true, prioridad: 1 }), contacto({ fila: 3, prioridad: 2 })];
+  assert.deepEqual(g.asignarBloques(lista, HOY, 5).map((x) => x.fila), [3]);
+  assert.deepEqual(g.porCalificar(lista).map((c) => c.fila), [3]);
+  const ayer = [contacto({ fila: 4, bloque: '2026-12-21', descartado: true })];
+  assert.deepEqual(g.asignarBloques(ayer, HOY, 0), []);
+  assert.equal(g.conCambios(lista[1], { descartado: 'Sí' }).descartado, true);
+});
+
 test('búsqueda por páginas sin repetir contactos', () => {
   const lista = [];
   for (let i = 0; i < 120; i++) lista.push(contacto({ fila: i + 2, sno: String(i), prioridad: i, nombre: 'Ana ' + i }));

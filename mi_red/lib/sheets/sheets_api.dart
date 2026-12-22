@@ -267,6 +267,15 @@ class SheetsApi {
     return SheetContact.fromJson(Map<String, dynamic>.from(d['contacto'] as Map));
   }
 
+  /// "No agregar": lo marca como descartado y lo copia a la pestaña
+  /// Descartados; ya no sale en Calificar ni en los bloques.
+  Future<void> discard(SheetContact c) =>
+      _call('descartar', {'sno': c.sno, 'fila': c.row});
+
+  /// Deshace "No agregar".
+  Future<void> restore(SheetContact c) =>
+      _call('restaurar', {'sno': c.sno, 'fila': c.row});
+
   Future<SheetContact> add({
     required String name,
     required String phone,

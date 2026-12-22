@@ -105,6 +105,18 @@ como una contraseña larga.
 
 Así la dirección y el token de la app no cambian.
 
+## Calificar y descartar
+
+En la pestaña **Calificar** de la app, marcar Llamada o WhatsApp llena la
+columna **Acción** (P) y la **Fecha calificación** (Q) si está vacía, igual
+que hacerlo a mano. No aparecen quienes ya están en el negocio (segmentos de
+líder o socio de Gano, señales "rango", "socio/Gano" o "línea directa", o
+nombres con Diamante, Platino, Directo, Gano, GE o Socio).
+
+**No agregar** marca "Sí" en la columna **AF** y copia a la persona a la
+pestaña **Descartados**; no se borra de la hoja y ya no sale en Calificar ni
+en los bloques. Para devolverla, borra el "Sí" de su columna AF.
+
 ## Velocidad
 
 Para responder rápido, el programa guarda los contactos en la memoria
