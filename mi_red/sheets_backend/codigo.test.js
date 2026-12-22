@@ -219,6 +219,18 @@ test('deshacer calificación solo devuelve campos válidos', () => {
   assert.deepEqual(g.valoresParaDeshacer(null), {});
 });
 
+test('no interesado: estado, sin seguimiento y fuera del bloque', () => {
+  const c = contacto({ notas: 'vieja', proximoSeguimiento: HOY, proximoPaso: 'Llamar', bloque: HOY });
+  const ch = g.marcarNoInteresado(c, HOY);
+  assert.equal(ch.estado, 'No interesado');
+  assert.equal(ch.proximoSeguimiento, '');
+  assert.equal(ch.bloque, '');
+  assert.equal(ch.notas, 'vieja\n22/12 Marcado: No interesado');
+  const n = g.conCambios(c, ch);
+  assert.equal(g.esCandidato({ ...n, bloque: '' }, HOY), false);
+  assert.deepEqual(g.asignarBloques([{ ...n, bloque: '2026-12-21' }], HOY, 0), []);
+});
+
 test('búsqueda por páginas sin repetir contactos', () => {
   const lista = [];
   for (let i = 0; i < 120; i++) lista.push(contacto({ fila: i + 2, sno: String(i), prioridad: i, nombre: 'Ana ' + i }));

@@ -84,6 +84,25 @@ class _TodayScreenState extends State<TodayScreen> {
     }
   }
 
+  Future<void> _notInterested(SheetContact c) async {
+    final ok = await confirm(
+      context,
+      title: '¿${c.name} no está interesado?',
+      message: 'Queda con estado "No interesado", sin seguimiento, y ya no '
+          'sale en Hoy ni en los bloques.',
+      action: 'No está interesado',
+    );
+    if (!ok || !mounted) return;
+    try {
+      await widget.api.notInterested(c);
+      if (!mounted) return;
+      showSnack(context, '${c.name}: no interesado');
+      _load();
+    } catch (e) {
+      if (mounted) showSnack(context, '$e');
+    }
+  }
+
   Widget _card(SheetContact c, {bool followUp = false}) => SheetContactCard(
         contact: c,
         done: !followUp && _data != null && c.contactedOn(_data!.today),
@@ -92,6 +111,7 @@ class _TodayScreenState extends State<TodayScreen> {
         onCall: () => _contact(c, whatsapp: false),
         onWhatsapp: () => _contact(c, whatsapp: true),
         onDelete: () => _delete(c),
+        onNotInterested: () => _notInterested(c),
       );
 
   @override

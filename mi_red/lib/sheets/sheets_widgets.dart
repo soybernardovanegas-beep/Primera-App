@@ -59,6 +59,7 @@ class SheetContactCard extends StatelessWidget {
     this.done = false,
     this.showFollowUp = false,
     this.onDelete,
+    this.onNotInterested,
   });
 
   final SheetContact contact;
@@ -66,8 +67,10 @@ class SheetContactCard extends StatelessWidget {
   final VoidCallback onCall;
   final VoidCallback onWhatsapp;
 
-  /// Si se da, el menú ⋮ de la tarjeta ofrece "Borrar contacto".
+  /// Si se dan, el menú ⋮ de la tarjeta ofrece "No está interesado" y
+  /// "Borrar contacto".
   final VoidCallback? onDelete;
+  final VoidCallback? onNotInterested;
   final bool done;
   final bool showFollowUp;
 
@@ -165,12 +168,23 @@ class SheetContactCard extends StatelessWidget {
                       label: const Text('WhatsApp', style: TextStyle(color: green)),
                     ),
                     const Spacer(),
-                    if (onDelete != null)
+                    if (onDelete != null || onNotInterested != null)
                       PopupMenuButton<String>(
                         tooltip: 'Más opciones',
-                        onSelected: (_) => onDelete!(),
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(
+                        onSelected: (v) =>
+                            v == 'borrar' ? onDelete?.call() : onNotInterested?.call(),
+                        itemBuilder: (_) => [
+                          if (onNotInterested != null)
+                            const PopupMenuItem(
+                              value: 'no_interesado',
+                              child: ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: Icon(Icons.thumb_down_alt_outlined),
+                                title: Text('No está interesado'),
+                              ),
+                            ),
+                          if (onDelete != null)
+                            const PopupMenuItem(
                             value: 'borrar',
                             child: ListTile(
                               contentPadding: EdgeInsets.zero,

@@ -285,6 +285,10 @@ class SheetsApi {
   Future<void> discard(SheetContact c) =>
       _call('descartar', {'sno': c.sno, 'fila': c.row});
 
+  /// Marca "No interesado" sin registrar una llamada.
+  Future<void> notInterested(SheetContact c) =>
+      _call('noInteresado', {'sno': c.sno, 'fila': c.row});
+
   /// Borra el contacto de la hoja; antes se copia la fila completa a la
   /// pestaña Borrados.
   Future<void> delete(SheetContact c) =>

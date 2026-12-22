@@ -182,6 +182,18 @@ function calificar(c, d, hoy) {
   return { cambios: cambios };
 }
 
+/** "No está interesado" desde la app, sin registrar una llamada. */
+function marcarNoInteresado(c, hoy) {
+  var linea = ddmm(hoy) + ' Marcado: No interesado';
+  return {
+    estado: 'No interesado',
+    bloque: '',
+    proximoSeguimiento: '',
+    proximoPaso: '',
+    notas: c.notas ? c.notas + '\n' + linea : linea
+  };
+}
+
 /** Solo los campos que toca calificar, con valores válidos. */
 function valoresParaDeshacer(antes) {
   var cambios = {};
@@ -838,6 +850,7 @@ function ejecutar(accion, d) {
     case 'porCalificar': return accionPorCalificar(d.desde, d.limite);
     case 'calificar': return conBloqueo(function () { return accionCalificar(d); });
     case 'deshacerCalificacion': return conBloqueo(function () { return accionDeshacerCalificacion(d); });
+    case 'noInteresado': return conBloqueo(function () { return accionNoInteresado(d); });
     case 'borrar': return conBloqueo(function () { return accionBorrar(d); });
     case 'descartar': return conBloqueo(function () { return accionDescartar(d); });
     case 'restaurar': return conBloqueo(function () { return accionRestaurar(d); });
@@ -1050,6 +1063,16 @@ function accionDescartar(d) {
   return { contacto: paraApp(actualizado, mensajesPorSegmento()) };
 }
 
+function accionNoInteresado(d) {
+  var c = buscarContacto(d.sno, d.fila);
+  if (!c) throw new Error('No se encontró el contacto');
+  var cambios = marcarNoInteresado(c, hoyISO());
+  escribirCambios(c.fila, cambios);
+  var actualizado = conCambios(c, cambios);
+  actualizarCache(actualizado);
+  return { contacto: paraApp(actualizado, mensajesPorSegmento()) };
+}
+
 var HOJA_BORRADOS = 'Borrados';
 
 /**
@@ -1251,6 +1274,6 @@ if (typeof module !== 'undefined') {
     estadisticasDelDia: estadisticasDelDia, resumenSinIA: resumenSinIA,
     primerNombre: primerNombre, buscarEn: buscarEn, formatearTelefono: formatearTelefono,
     promptResumen: promptResumen, esCandidato: esCandidato, conCambios: conCambios,
-    porCalificar: porCalificar, valoresParaDeshacer: valoresParaDeshacer, esDelNegocio: esDelNegocio, calificar: calificar, aCache: aCache, deCache: deCache, partirEnTrozos: partirEnTrozos, bytesUtf8: bytesUtf8
+    porCalificar: porCalificar, marcarNoInteresado: marcarNoInteresado, valoresParaDeshacer: valoresParaDeshacer, esDelNegocio: esDelNegocio, calificar: calificar, aCache: aCache, deCache: deCache, partirEnTrozos: partirEnTrozos, bytesUtf8: bytesUtf8
   };
 }
