@@ -60,16 +60,15 @@ android {
     // Dos apps del mismo código, instalables a la vez:
     //   supabase → "Mi Red" (lib/main.dart)
     //   sheets   → "Mi Red Sheets" (lib/main_sheets.dart), conectada a Google Sheets
+    // El nombre de cada una está en src/<variante>/res/values/strings.xml.
     flavorDimensions += "backend"
     productFlavors {
         create("supabase") {
             dimension = "backend"
-            resValue("string", "app_name", "Mi Red")
         }
         create("sheets") {
             dimension = "backend"
             applicationIdSuffix = ".sheets"
-            resValue("string", "app_name", "Mi Red Sheets")
         }
     }
 
