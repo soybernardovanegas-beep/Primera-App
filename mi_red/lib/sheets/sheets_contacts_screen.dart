@@ -25,10 +25,14 @@ class _SheetsContactsScreenState extends State<SheetsContactsScreen> {
   List<SheetContact>? _results;
   String? _error;
   int _request = 0;
+  bool _loading = false;
 
   @override
   void initState() {
     super.initState();
+    widget.api.lastContacts().then((last) {
+      if (mounted && last != null && _results == null) setState(() => _results = last);
+    });
     _load();
   }
 
@@ -41,15 +45,22 @@ class _SheetsContactsScreenState extends State<SheetsContactsScreen> {
 
   Future<void> _load() async {
     final id = ++_request;
+    setState(() => _loading = true);
     try {
       final results = await widget.api.search(_search.text);
       if (!mounted || id != _request) return;
       setState(() {
         _results = results;
         _error = null;
+        _loading = false;
       });
     } catch (e) {
-      if (mounted && id == _request) setState(() => _error = '$e');
+      if (mounted && id == _request) {
+        setState(() {
+          _error = '$e';
+          _loading = false;
+        });
+      }
     }
   }
 
@@ -99,6 +110,7 @@ class _SheetsContactsScreenState extends State<SheetsContactsScreen> {
               ),
             ),
           ),
+          if (_loading && results != null) const LinearProgressIndicator(minHeight: 2),
           Expanded(
             child: results == null
                 ? (_error == null

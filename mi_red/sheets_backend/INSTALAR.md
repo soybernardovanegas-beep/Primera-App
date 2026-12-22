@@ -98,8 +98,16 @@ como una contraseña larga.
 
 ## Cuando haya una versión nueva del programa
 
-1. Pega el código nuevo en **MiRedApp.gs** y guarda.
+1. Pega el código nuevo en el archivo que tiene el programa (el que
+   empieza con `/** Mi Red Sheets`), reemplazando todo, y guarda.
 2. **Implementar → Gestionar implementaciones** → lápiz ✏️ → **Versión:
    Nueva versión** → **Implementar**.
 
-Así la dirección de la app no cambia.
+Así la dirección y el token de la app no cambian.
+
+## Velocidad
+
+Para responder rápido, el programa guarda los contactos en la memoria
+rápida de Google durante 5 minutos. Lo que registras desde la app se ve al
+instante; lo que cambias **a mano en la hoja** aparece en la app en máximo
+5 minutos.

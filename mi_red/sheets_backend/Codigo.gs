@@ -323,17 +323,68 @@ function formatearTelefono(telefono) {
   return String(telefono || '').trim();
 }
 
+// Memoria rápida (CacheService) de los contactos para "Hoy" y la búsqueda.
+// Cada contacto se guarda como lista corta; se parte en trozos de < 100 KB.
+var CAMPOS_CACHE = ['fila', 'prioridad', 'calificacion', 'segmento', 'nombre',
+  'telefono', 'ciudad', 'sno', 'accion', 'fechaAccion', 'estado', 'ultimoContacto',
+  'proximoSeguimiento', 'notas', 'bloque', 'ultimoCanal', 'llamadas', 'whatsapps',
+  'noContesto', 'fechasSinRespuesta', 'fechaContesto', 'numeroEquivocado', 'proximoPaso'];
+var CACHE_SEGUNDOS = 300;
+var CACHE_MAX_BYTES = 90000;
+
+function aCache(c) {
+  return CAMPOS_CACHE.map(function (k) {
+    // En las listas solo se muestran las últimas notas; la ficha lee la fila.
+    return k === 'notas' ? String(c.notas || '').slice(-300) : c[k];
+  });
+}
+
+function deCache(a) {
+  var c = {};
+  CAMPOS_CACHE.forEach(function (k, i) { c[k] = a[i]; });
+  return c;
+}
+
+function bytesUtf8(texto) { return unescape(encodeURIComponent(texto)).length; }
+
+/** Parte los contactos en trozos [{desde, hasta, json}] de < maxBytes. */
+function partirEnTrozos(contactos, maxBytes) {
+  var trozos = [];
+  var actual = null;
+  contactos.forEach(function (c) {
+    var fila = JSON.stringify(aCache(c));
+    var bytes = bytesUtf8(fila) + 1;
+    if (!actual || actual.bytes + bytes > maxBytes) {
+      actual = { desde: c.fila, hasta: c.fila, filas: [], bytes: 2 };
+      trozos.push(actual);
+    }
+    actual.filas.push(fila);
+    actual.bytes += bytes;
+    actual.hasta = c.fila;
+  });
+  return trozos.map(function (t) {
+    return { desde: t.desde, hasta: t.hasta, json: '[' + t.filas.join(',') + ']' };
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Acceso a la hoja
 // ---------------------------------------------------------------------------
 
 function libro() { return SpreadsheetApp.getActiveSpreadsheet(); }
-function zona() { return libro().getSpreadsheetTimeZone(); }
+// La zona y las fechas convertidas se guardan durante la consulta: pedirlas
+// a Google por cada celda hacía lenta la lectura de miles de filas.
+var _zona = null;
+var _fechasISO = {};
+function zona() { return _zona || (_zona = libro().getSpreadsheetTimeZone()); }
 function hoyISO() { return Utilities.formatDate(new Date(), zona(), 'yyyy-MM-dd'); }
 function horaActual() { return Utilities.formatDate(new Date(), zona(), 'HH:mm'); }
 
 function aISO(valor) {
-  if (valor instanceof Date) return Utilities.formatDate(valor, zona(), 'yyyy-MM-dd');
+  if (valor instanceof Date) {
+    var k = valor.getTime();
+    return _fechasISO[k] || (_fechasISO[k] = Utilities.formatDate(valor, zona(), 'yyyy-MM-dd'));
+  }
   var t = String(valor || '').trim();
   var m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
@@ -398,6 +449,82 @@ function leerContactos() {
   return contactos;
 }
 
+/**
+ * Contactos para "Hoy" y la búsqueda: de la memoria rápida si está (los
+ * cambios hechos a mano en la hoja aparecen en máximo 5 minutos); si no,
+ * se leen de la hoja y se guardan.
+ */
+function contactosRapidos() {
+  try {
+    var cache = CacheService.getScriptCache();
+    var meta = cache.get('contactos:meta');
+    if (meta) {
+      meta = JSON.parse(meta);
+      var claves = meta.trozos.map(function (t, i) { return 'contactos:' + meta.v + ':' + i; });
+      var datos = cache.getAll(claves);
+      if (claves.every(function (k) { return datos[k]; })) {
+        var lista = [];
+        claves.forEach(function (k) {
+          JSON.parse(datos[k]).forEach(function (a) { lista.push(deCache(a)); });
+        });
+        return lista;
+      }
+    }
+  } catch (e) {
+    console.warn('Memoria rápida no disponible: ' + e);
+  }
+  var contactos = leerContactos();
+  guardarCache(contactos);
+  return contactos;
+}
+
+function guardarCache(contactos) {
+  try {
+    var trozos = partirEnTrozos(contactos, CACHE_MAX_BYTES);
+    var v = String(Date.now());
+    var valores = {};
+    trozos.forEach(function (t, i) { valores['contactos:' + v + ':' + i] = t.json; });
+    var cache = CacheService.getScriptCache();
+    cache.putAll(valores, CACHE_SEGUNDOS);
+    cache.put('contactos:meta', JSON.stringify({
+      v: v, trozos: trozos.map(function (t) { return [t.desde, t.hasta]; })
+    }), CACHE_SEGUNDOS);
+  } catch (e) {
+    console.warn('No se pudo guardar la memoria rápida: ' + e);
+    olvidarCache();
+  }
+}
+
+function olvidarCache() {
+  try { CacheService.getScriptCache().remove('contactos:meta'); } catch (e) { /* nada */ }
+}
+
+/** Actualiza en la memoria rápida un contacto que la app acaba de cambiar. */
+function actualizarCache(c) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var meta = cache.get('contactos:meta');
+    if (!meta) return;
+    meta = JSON.parse(meta);
+    for (var i = 0; i < meta.trozos.length; i++) {
+      if (c.fila < meta.trozos[i][0] || c.fila > meta.trozos[i][1]) continue;
+      var clave = 'contactos:' + meta.v + ':' + i;
+      var json = cache.get(clave);
+      if (!json) { olvidarCache(); return; }
+      var filas = JSON.parse(json);
+      for (var j = 0; j < filas.length; j++) {
+        if (filas[j][0] === c.fila) { filas[j] = aCache(c); break; }
+      }
+      var nuevo = JSON.stringify(filas);
+      if (bytesUtf8(nuevo) > 99000) { olvidarCache(); return; }
+      cache.put(clave, nuevo, CACHE_SEGUNDOS);
+      return;
+    }
+  } catch (e) {
+    olvidarCache();
+  }
+}
+
 /** Escribe solo los campos cambiados, sin tocar la columna V (fórmula). */
 function escribirCambios(fila, cambios) {
   var h = hojaContactos();
@@ -419,13 +546,34 @@ function conCambios(c, cambios) {
   return nuevo;
 }
 
+/** Lee solo la fila del contacto (rápido); si se movió, la busca por SNo. */
+function leerFila(fila) {
+  var h = hojaContactos();
+  if (!(fila >= 2 && fila <= h.getLastRow())) return null;
+  return filaAContacto(fila, h.getRange(fila, 1, 1, TOTAL_COLUMNAS).getValues()[0]);
+}
+
+function buscarContacto(sno, fila) {
+  var c = leerFila(Number(fila));
+  if (c && c.sno === String(sno)) return c;
+  var h = hojaContactos();
+  if (h.getLastRow() < 2) return null;
+  var snos = h.getRange(2, COL.sno, h.getLastRow() - 1, 1).getValues();
+  for (var i = 0; i < snos.length; i++) {
+    if (String(snos[i][0]) === String(sno)) return leerFila(i + 2);
+  }
+  return null;
+}
+
 function buscarPorSno(contactos, sno, fila) {
   var porFila = contactos.filter(function (c) { return c.fila === Number(fila); })[0];
   if (porFila && porFila.sno === String(sno)) return porFila;
   return contactos.filter(function (c) { return c.sno === String(sno); })[0];
 }
 
+var _config = null;
 function leerConfig() {
+  if (_config) return _config;
   var config = {};
   Object.keys(CONFIG_POR_DEFECTO).forEach(function (k) { config[k] = CONFIG_POR_DEFECTO[k]; });
   var h = libro().getSheetByName(HOJA_CONFIG);
@@ -434,6 +582,7 @@ function leerConfig() {
       if (r[0] !== '' && r[1] !== '') config[String(r[0])] = r[1];
     });
   }
+  _config = config;
   return config;
 }
 
@@ -457,13 +606,17 @@ function leerRegistros(desde) {
     .filter(function (r) { return !desde || r.fecha >= desde; });
 }
 
+var _mensajes = null;
 function mensajesPorSegmento() {
+  if (_mensajes) return _mensajes;
   var h = libro().getSheetByName(HOJA_MENSAJES);
   var mapa = {};
-  if (!h || h.getLastRow() < 4) return mapa;
-  h.getRange(4, 1, h.getLastRow() - 3, 2).getValues().forEach(function (r) {
-    if (r[0]) mapa[String(r[0])] = String(r[1]);
-  });
+  if (h && h.getLastRow() >= 4) {
+    h.getRange(4, 1, h.getLastRow() - 3, 2).getValues().forEach(function (r) {
+      if (r[0]) mapa[String(r[0])] = String(r[1]);
+    });
+  }
+  _mensajes = mapa;
   return mapa;
 }
 
@@ -508,7 +661,11 @@ function prepararDia() {
       var columna = h.getRange(2, COL.bloque, h.getLastRow() - 1, 1).getValues();
       cambios.forEach(function (x) { columna[x.fila - 2][0] = aFechaHoja(x.bloque); });
       h.getRange(2, COL.bloque, columna.length, 1).setValues(columna);
+      var porFila = {};
+      cambios.forEach(function (x) { porFila[x.fila] = x.bloque; });
+      contactos.forEach(function (c) { if (porFila[c.fila]) c.bloque = porFila[c.fila]; });
     }
+    guardarCache(contactos);
     PropertiesService.getScriptProperties().setProperty('ULTIMA_PREPARACION', hoy);
     return cambios.length;
   } finally {
@@ -630,7 +787,7 @@ function conBloqueo(fn) {
 function accionHoy() {
   asegurarDiaPreparado();
   var hoy = hoyISO();
-  var contactos = leerContactos();
+  var contactos = contactosRapidos();
   var mensajes = mensajesPorSegmento();
   var bloque = contactos.filter(function (c) { return c.bloque === hoy; })
     .sort(function (a, b) {
@@ -657,19 +814,19 @@ function accionHoy() {
 
 function accionBuscar(q, limite) {
   var mensajes = mensajesPorSegmento();
-  return buscarEn(leerContactos(), q, Math.min(Number(limite) || 50, 200))
+  return buscarEn(contactosRapidos(), q, Math.min(Number(limite) || 50, 200))
     .map(function (c) { return paraApp(c, mensajes); });
 }
 
 function accionContacto(sno, fila) {
-  var c = buscarPorSno(leerContactos(), sno, fila);
+  var c = buscarContacto(sno, fila);
   if (!c) throw new Error('No se encontró el contacto');
   var historial = leerRegistros().filter(function (r) { return r.sno === String(sno); }).reverse();
   return { contacto: paraApp(c, mensajesPorSegmento()), historial: historial };
 }
 
 function accionRegistrar(d) {
-  var c = buscarPorSno(leerContactos(), d.sno, d.fila);
+  var c = buscarContacto(d.sno, d.fila);
   if (!c) throw new Error('No se encontró el contacto');
   var r = aplicarAccion(c, {
     canal: d.canal, resultado: d.resultado, estado: d.estado, nota: d.nota,
@@ -680,25 +837,32 @@ function accionRegistrar(d) {
   libro().getSheetByName(HOJA_REGISTRO).appendRow([aFechaHoja(g.fecha), g.hora, g.sno,
     g.nombre, g.telefono, g.canal, g.resultado, g.estado, g.nota, g.proximoPaso,
     aFechaHoja(g.proximaFecha)]);
-  return { contacto: paraApp(conCambios(c, r.cambios), mensajesPorSegmento()), registro: g };
+  var actualizado = conCambios(c, r.cambios);
+  actualizarCache(actualizado);
+  return { contacto: paraApp(actualizado, mensajesPorSegmento()), registro: g };
 }
 
 function accionAgregar(d) {
   var nombre = String(d.nombre || '').trim();
   if (!nombre) throw new Error('Falta el nombre');
-  var contactos = leerContactos();
+  var h = hojaContactos();
+  // Solo se leen nombre y teléfono (E:F) y SNo (O), no las filas completas.
+  var total = Math.max(h.getLastRow() - 1, 0);
+  var nombresTel = total ? h.getRange(2, COL.nombre, total, 2).getValues() : [];
+  var snos = total ? h.getRange(2, COL.sno, total, 1).getValues() : [];
   var telefono = formatearTelefono(d.telefono);
   var digitos = telefono.replace(/\D/g, '');
-  if (digitos.length >= 7) {
-    var repetido = contactos.filter(function (c) {
-      return String(c.telefono).replace(/\D/g, '').slice(-10) === digitos.slice(-10);
-    })[0];
-    if (repetido && !d.forzar) throw new Error('Ya existe: ' + repetido.nombre + ' (' + repetido.telefono + ')');
+  if (digitos.length >= 7 && !d.forzar) {
+    for (var i = 0; i < nombresTel.length; i++) {
+      var tel = String(nombresTel[i][1]);
+      if (tel && tel.replace(/\D/g, '').slice(-10) === digitos.slice(-10)) {
+        throw new Error('Ya existe: ' + String(nombresTel[i][0]).trim() + ' (' + tel + ')');
+      }
+    }
   }
-  var maxSno = contactos.reduce(function (m, c) { return Math.max(m, Number(c.sno) || 0); }, 0);
+  var maxSno = snos.reduce(function (m, r) { return Math.max(m, Number(r[0]) || 0); }, 0);
   var sno = String(maxSno + 1);
   var hoy = hoyISO();
-  var h = hojaContactos();
   // A..U (sin tocar la V, que es una fórmula), luego W..AE.
   h.appendRow(['', '', '', String(d.segmento || 'Nuevo (por clasificar)'), nombre, telefono,
     '', 'Colombia', String(d.ciudad || ''), '', '', 'agregado desde la app',
@@ -707,6 +871,7 @@ function accionAgregar(d) {
   var fila = h.getLastRow();
   var extra = { bloque: d.alBloqueDeHoy ? hoy : '', proximoPaso: 'Primer contacto' };
   escribirCambios(fila, extra);
+  olvidarCache();
   var nuevo = conCambios({
     fila: fila, prioridad: '', calificacion: '', segmento: String(d.segmento || 'Nuevo (por clasificar)'),
     nombre: nombre, telefono: telefono, ciudad: String(d.ciudad || ''), linkWa: '', sno: sno,
@@ -778,6 +943,7 @@ function configurarHoja() {
     ]);
   }
   agregarEstadoEquivocado();
+  olvidarCache();
 
   var props = PropertiesService.getScriptProperties();
   if (!props.getProperty('APP_TOKEN')) {
@@ -870,6 +1036,7 @@ if (typeof module !== 'undefined') {
     sumarDias: sumarDias, asignarBloques: asignarBloques, aplicarAccion: aplicarAccion,
     estadisticasDelDia: estadisticasDelDia, resumenSinIA: resumenSinIA,
     primerNombre: primerNombre, buscarEn: buscarEn, formatearTelefono: formatearTelefono,
-    promptResumen: promptResumen, esCandidato: esCandidato, conCambios: conCambios
+    promptResumen: promptResumen, esCandidato: esCandidato, conCambios: conCambios,
+    aCache: aCache, deCache: deCache, partirEnTrozos: partirEnTrozos, bytesUtf8: bytesUtf8
   };
 }

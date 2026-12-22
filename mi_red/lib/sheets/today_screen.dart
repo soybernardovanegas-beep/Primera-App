@@ -25,7 +25,14 @@ class _TodayScreenState extends State<TodayScreen> {
   @override
   void initState() {
     super.initState();
+    _showLast();
     _load();
+  }
+
+  /// Muestra al instante lo último guardado mientras responde la hoja.
+  Future<void> _showLast() async {
+    final last = await widget.api.lastToday();
+    if (mounted && last != null && _data == null) setState(() => _data = last);
   }
 
   Future<void> _load() async {
@@ -84,6 +91,11 @@ class _TodayScreenState extends State<TodayScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: LinearProgressIndicator(minHeight: 2),
+            ),
           Text(appointmentLabel(data.today, withTime: false),
               style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
           if (_error != null)

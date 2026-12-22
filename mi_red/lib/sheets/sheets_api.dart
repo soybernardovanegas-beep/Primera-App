@@ -35,6 +35,8 @@ class SheetsConnection {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_urlKey);
     await prefs.remove(_tokenKey);
+    await prefs.remove(SheetsApi._lastTodayKey);
+    await prefs.remove(SheetsApi._lastContactsKey);
   }
 
   /// Valida que la dirección sea una aplicación web de Apps Script.
@@ -128,14 +130,66 @@ class SheetsApi {
   Future<SheetInfo> ping() async =>
       SheetInfo.fromJson(Map<String, dynamic>.from(await _call('ping') as Map));
 
-  Future<TodayData> today() async =>
-      TodayData.fromJson(Map<String, dynamic>.from(await _call('hoy') as Map));
+  // Lo último que respondió la hoja se guarda en el teléfono para mostrarlo
+  // al instante la próxima vez, mientras llegan los datos nuevos.
+  static const _lastTodayKey = 'sheets_ultimo_hoy';
+  static const _lastContactsKey = 'sheets_ultimos_contactos';
+
+  Future<void> _remember(String key, Object? data) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(key, jsonEncode(data));
+    } catch (_) {
+      // Guardar la copia es opcional.
+    }
+  }
+
+  static Future<Object?> _recall(String key) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(key);
+      return raw == null ? null : jsonDecode(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<TodayData> today() async {
+    final data = await _call('hoy');
+    unawaited(_remember(_lastTodayKey, data));
+    return TodayData.fromJson(Map<String, dynamic>.from(data as Map));
+  }
+
+  /// El último "Hoy" guardado en el teléfono, o null.
+  Future<TodayData?> lastToday() async {
+    final data = await _recall(_lastTodayKey);
+    if (data is! Map) return null;
+    try {
+      return TodayData.fromJson(Map<String, dynamic>.from(data));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static List<SheetContact> _contacts(List list) => [
+        for (final c in list) SheetContact.fromJson(Map<String, dynamic>.from(c as Map)),
+      ];
 
   Future<List<SheetContact>> search(String query, {int limit = 50}) async {
     final list = await _call('buscar', {'q': query, 'limite': limit}) as List;
-    return [
-      for (final c in list) SheetContact.fromJson(Map<String, dynamic>.from(c as Map)),
-    ];
+    if (query.trim().isEmpty) unawaited(_remember(_lastContactsKey, list));
+    return _contacts(list);
+  }
+
+  /// La última lista inicial de contactos guardada en el teléfono, o null.
+  Future<List<SheetContact>?> lastContacts() async {
+    final data = await _recall(_lastContactsKey);
+    if (data is! List) return null;
+    try {
+      return _contacts(data);
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<(SheetContact, List<ContactLogEntry>)> contact(SheetContact c) async {

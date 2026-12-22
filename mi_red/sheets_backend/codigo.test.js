@@ -167,3 +167,24 @@ test('búsqueda sin tildes y por teléfono', () => {
   assert.equal(g.buscarEn(lista, '4297918')[0].nombre, 'Martín Pereira');
   assert.equal(g.buscarEn(lista, 'BOGOTA')[0].nombre, 'Gloria Bogotá');
 });
+
+test('memoria rápida: ida y vuelta y trozos de menos de 100 KB', () => {
+  const lista = [];
+  for (let i = 0; i < 3000; i++) {
+    lista.push(contacto({ fila: i + 2, sno: String(i), nombre: 'Señora Peña ' + i,
+      notas: 'ñ'.repeat(1000), numeroEquivocado: i % 7 === 0, prioridad: i }));
+  }
+  const trozos = g.partirEnTrozos(lista, 90000);
+  assert.ok(trozos.length > 1);
+  const vuelta = [];
+  trozos.forEach((t) => {
+    assert.ok(g.bytesUtf8(t.json) <= 90000);
+    JSON.parse(t.json).forEach((a) => vuelta.push(g.deCache(a)));
+    assert.equal(t.desde <= t.hasta, true);
+  });
+  assert.equal(vuelta.length, 3000);
+  assert.equal(vuelta[10].nombre, 'Señora Peña 10');
+  assert.equal(vuelta[7].numeroEquivocado, true);
+  assert.equal(vuelta[5].fila, 7);
+  assert.equal(vuelta[5].notas.length, 300); // en listas solo las últimas notas
+});
