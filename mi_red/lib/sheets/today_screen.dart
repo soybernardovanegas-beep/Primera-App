@@ -6,6 +6,7 @@ import '../widgets/common.dart';
 import 'call_session_screen.dart';
 import 'progress_screen.dart' show GoalsStore;
 import 'sheet_contact_screen.dart';
+import 'sheets_contacts_screen.dart' show AddSheetContactScreen;
 import 'sheets_api.dart';
 import 'sheets_models.dart';
 import 'sheets_reminders.dart';
@@ -182,7 +183,18 @@ class _TodayScreenState extends State<TodayScreen> {
                 ? 'No hay contactos pendientes'
                 : 'Empezar sesión de llamadas ($sessionCount)'),
           ),
-          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () async {
+                final created = await Navigator.of(context).push<SheetContact>(
+                    MaterialPageRoute(builder: (_) => AddSheetContactScreen(api: widget.api)));
+                if (created != null) _load();
+              },
+              icon: const Icon(Icons.person_add_alt),
+              label: const Text('Nuevo contacto'),
+            ),
+          ),
           Card(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),

@@ -1265,19 +1265,22 @@ function accionAgregar(d) {
   var maxSno = snos.reduce(function (m, r) { return Math.max(m, Number(r[0]) || 0); }, 0);
   var sno = String(maxSno + 1);
   var hoy = hoyISO();
+  // Calificación (B) y Acción (P) opcionales; con Acción se llena la Fecha (Q).
+  var calificacion = ['A', 'B', 'C', 'D'].indexOf(d.calificacion) >= 0 ? d.calificacion : '';
+  var accion = d.marca === 'Llamada' || d.marca === 'WhatsApp' ? d.marca : '';
   // A..U (sin tocar la V, que es una fórmula), luego W..AE.
-  h.appendRow(['', '', '', String(d.segmento || 'Nuevo (por clasificar)'), nombre, telefono,
+  h.appendRow(['', calificacion, '', String(d.segmento || 'Nuevo (por clasificar)'), nombre, telefono,
     '', 'Colombia', String(d.ciudad || ''), '', '', 'agregado desde la app',
     'Calificar y contactar', digitos.length >= 7 ? 'https://wa.me/' + digitos : '', sno,
-    '', '', 'Pendiente', '', '', String(d.notas || '')]);
+    accion, accion ? aFechaHoja(hoy) : '', 'Pendiente', '', '', String(d.notas || '')]);
   var fila = h.getLastRow();
   var extra = { bloque: d.alBloqueDeHoy ? hoy : '', proximoPaso: 'Primer contacto' };
   escribirCambios(fila, extra);
   olvidarCache();
   var nuevo = conCambios({
-    fila: fila, prioridad: '', calificacion: '', segmento: String(d.segmento || 'Nuevo (por clasificar)'),
+    fila: fila, prioridad: '', calificacion: calificacion, segmento: String(d.segmento || 'Nuevo (por clasificar)'),
     nombre: nombre, telefono: telefono, ciudad: String(d.ciudad || ''), linkWa: '', sno: sno,
-    accion: '', fechaAccion: '', estado: 'Pendiente', ultimoContacto: '', proximoSeguimiento: '',
+    accion: accion, fechaAccion: accion ? hoy : '', estado: 'Pendiente', ultimoContacto: '', proximoSeguimiento: '',
     notas: String(d.notas || ''), bloque: '', ultimoCanal: '', llamadas: 0, whatsapps: 0,
     noContesto: 0, fechasSinRespuesta: '', fechaContesto: '', numeroEquivocado: false, proximoPaso: ''
   }, extra);

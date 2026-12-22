@@ -344,10 +344,14 @@ class SheetsApi {
     String city = '',
     String segment = '',
     String notes = '',
+    String grade = '',
+    String action = '',
     bool addToTodayBlock = true,
     bool force = false,
   }) async {
     final d = Map<String, dynamic>.from(await _call('agregar', {
+      if (grade.isNotEmpty) 'calificacion': grade,
+      if (action.isNotEmpty) 'marca': action,
       'nombre': name,
       'telefono': phone,
       'ciudad': city,

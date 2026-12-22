@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../widgets/common.dart';
@@ -240,6 +242,24 @@ class _AddSheetContactScreenState extends State<AddSheetContactScreen> {
   String? _segment;
   bool _toTodayBlock = true;
   bool _saving = false;
+  String _grade = '';
+  String _action = '';
+
+  static const _channel = MethodChannel('mi_red/apps');
+
+  /// Elige a alguien de los contactos del teléfono y llena nombre y número.
+  Future<void> _pickFromPhone() async {
+    try {
+      final r = await _channel.invokeMapMethod<String, dynamic>('pickContact');
+      if (r == null || !mounted) return;
+      setState(() {
+        _name.text = '${r['name'] ?? ''}';
+        _phone.text = '${r['phone'] ?? ''}';
+      });
+    } catch (_) {
+      if (mounted) showSnack(context, 'No se pudo abrir tus contactos');
+    }
+  }
 
   @override
   void initState() {
@@ -267,6 +287,8 @@ class _AddSheetContactScreenState extends State<AddSheetContactScreen> {
         city: _city.text.trim(),
         segment: _segment ?? '',
         notes: _notes.text.trim(),
+        grade: _grade,
+        action: _action,
         addToTodayBlock: _toTodayBlock,
         force: force,
       );
@@ -297,6 +319,15 @@ class _AddSheetContactScreenState extends State<AddSheetContactScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (!kIsWeb)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: OutlinedButton.icon(
+                  onPressed: _pickFromPhone,
+                  icon: const Icon(Icons.contacts_outlined),
+                  label: const Text('Elegir de mis contactos del teléfono'),
+                ),
+              ),
             TextFormField(
               controller: _name,
               textCapitalization: TextCapitalization.words,
@@ -337,6 +368,28 @@ class _AddSheetContactScreenState extends State<AddSheetContactScreen> {
               textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(labelText: 'Notas'),
             ),
+            const SizedBox(height: 16),
+            Text('Calificación (opcional)', style: Theme.of(context).textTheme.labelLarge),
+            const SizedBox(height: 6),
+            Wrap(spacing: 8, children: [
+              for (final g in const ['A', 'B', 'C', 'D'])
+                ChoiceChip(
+                  label: Text(g),
+                  selected: _grade == g,
+                  onSelected: (sel) => setState(() => _grade = sel ? g : ''),
+                ),
+            ]),
+            const SizedBox(height: 12),
+            Text('Acción (opcional)', style: Theme.of(context).textTheme.labelLarge),
+            const SizedBox(height: 6),
+            Wrap(spacing: 8, children: [
+              for (final a in const ['Llamada', 'WhatsApp'])
+                ChoiceChip(
+                  label: Text(a),
+                  selected: _action == a,
+                  onSelected: (sel) => setState(() => _action = sel ? a : ''),
+                ),
+            ]),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Agregar al bloque de hoy'),
