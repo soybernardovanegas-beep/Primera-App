@@ -67,8 +67,16 @@ test('no contestó: suma intento, guarda la fecha y queda para mañana', () => {
   assert.match(r.cambios.proximoPaso, /Volver a llamar/);
   assert.equal(r.cambios.llamadas, 1);
   assert.equal(r.cambios.accion, 'Llamada');
+  assert.equal(r.cambios.fechaAccion, HOY); // Q vacía: se llena
   assert.equal(r.cambios.ultimoContacto, HOY);
   assert.equal(r.registro.resultado, 'No contestó');
+});
+
+test('Fecha calificación (Q) no se sobrescribe si ya tenía fecha', () => {
+  const c = contacto({ accion: 'WhatsApp', fechaAccion: '2026-12-03' });
+  const r = g.aplicarAccion(c, { canal: 'llamada', resultado: 'no_contesto' }, HOY);
+  assert.equal('fechaAccion' in r.cambios, false);
+  assert.equal(r.cambios.accion, 'Llamada');
 });
 
 test('WhatsApp enviado: mañana confirmar si respondió y si no llamar', () => {

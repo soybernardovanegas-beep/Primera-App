@@ -19,10 +19,11 @@ El programa **no borra ni reordena** tus datos. Solo agrega:
   nivel -1, para que no cuente en el embudo ni salga en las tandas).
 
 Cuando registras un contacto desde la app, también se actualizan tus
-columnas de siempre: **Acción** (Llamada/WhatsApp), **Fecha calificación**
-(la fecha del contacto, así tu pestaña *Histórico* sigue contando cada día),
-**Estado**, **Fecha último contacto**, **Próximo seguimiento** y **Notas**
-(se agrega una línea, no se borra lo que tenías). Por eso tus pestañas
+columnas de siempre: **Acción** (Llamada/WhatsApp), **Estado**, **Fecha
+último contacto**, **Próximo seguimiento** y **Notas** (se agrega una
+línea, no se borra lo que tenías). **Fecha calificación** solo se llena si
+estaba vacía, con la misma regla de tu script que fecha la columna Acción,
+así tu pestaña *Histórico* sigue contando igual. Por eso tus pestañas
 *Seguimientos*, *Imprimir llamadas*, *Envío WhatsApp*, *Embudo* y *Mas
 interesados* siguen funcionando igual.
 
@@ -30,11 +31,14 @@ interesados* siguen funcionando igual.
 
 1. Abre tu hoja **lista mia diciembre 2026** en el computador.
 2. Menú **Extensiones → Apps Script**. Se abre el editor en otra pestaña.
-3. Abre el archivo del programa en GitHub y toca **Copy raw file** (el
-   ícono de dos cuadritos):
+3. **No borres tu script actual** (el que fecha la columna Acción): el
+   programa va en un archivo aparte. Junto a *Archivos*, toca **+ →
+   Secuencia de comandos** y llámalo `MiRedApp`.
+4. Abre el programa en GitHub y toca **Copy raw file** (el ícono de dos
+   cuadritos):
    https://github.com/soybernardovanegas-beep/Primera-App/blob/claude/crm-network-marketing-app-ycmzfa/mi_red/sheets_backend/Codigo.gs
-4. En el editor de Apps Script, borra todo lo que hay en **Código.gs** y
-   pega. Guarda con **Ctrl + S**.
+   Borra el contenido de ejemplo de **MiRedApp.gs**, pega y guarda con
+   **Ctrl + S**.
 5. Toca el engranaje **⚙️ Configuración del proyecto** (menú izquierdo) y
    en **Zona horaria** elige **(GMT-05:00) Bogotá**. Así los bloques se
    arman a la madrugada de Colombia.
@@ -94,7 +98,7 @@ como una contraseña larga.
 
 ## Cuando haya una versión nueva del programa
 
-1. Pega el código nuevo en **Código.gs** y guarda.
+1. Pega el código nuevo en **MiRedApp.gs** y guarda.
 2. **Implementar → Gestionar implementaciones** → lápiz ✏️ → **Versión:
    Nueva versión** → **Implementar**.
 

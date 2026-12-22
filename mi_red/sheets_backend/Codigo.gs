@@ -10,6 +10,8 @@
  *   - Cada noche escribe el registro del día con un resumen de Gemini.
  *
  * Instalación: ver mi_red/sheets_backend/INSTALAR.md en el repositorio.
+ * Va en su propio archivo del proyecto (MiRedApp.gs): convive con otros
+ * scripts de la hoja, como el onEdit que fecha la columna Acción.
  */
 
 // ---------------------------------------------------------------------------
@@ -174,10 +176,13 @@ function aplicarAccion(c, accion, hoy, hora) {
   var manana = sumarDias(hoy, 1);
   var cambios = {
     accion: etiquetaCanal(canal),
-    fechaAccion: hoy,
     ultimoContacto: hoy,
     ultimoCanal: etiquetaCanal(canal)
   };
+  // "Fecha calificación" (Q) es el día en que se marcó la Acción por primera
+  // vez (así la usa el Histórico): solo se llena si está vacía, igual que el
+  // onEdit del usuario.
+  if (!c.fechaAccion) cambios.fechaAccion = hoy;
   if (canal === 'llamada') cambios.llamadas = (Number(c.llamadas) || 0) + 1;
   else cambios.whatsapps = (Number(c.whatsapps) || 0) + 1;
 
