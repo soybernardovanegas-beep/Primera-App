@@ -113,11 +113,39 @@ class _SheetContactScreenState extends State<SheetContactScreen> {
                 ),
               ],
             ),
-            TextButton.icon(
-              onPressed: () => _act(whatsapp: false, justLog: true),
-              icon: const Icon(Icons.edit_note),
-              label: const Text('Solo registrar un resultado'),
-            ),
+            Wrap(spacing: 4, children: [
+              TextButton.icon(
+                onPressed: () => _act(whatsapp: false, justLog: true),
+                icon: const Icon(Icons.edit_note),
+                label: const Text('Solo registrar un resultado'),
+              ),
+              TextButton.icon(
+                onPressed: () async {
+                  final updated = await scheduleAppointment(context, widget.api, _contact);
+                  if (updated != null && mounted) {
+                    setState(() => _contact = updated);
+                    _load();
+                  }
+                },
+                icon: const Icon(Icons.event_available_outlined),
+                label: Text(c.appointment == null ? 'Agendar cita' : 'Cambiar cita'),
+              ),
+            ]),
+            if (c.appointment != null)
+              Card(
+                color: const Color(0xFFAB47BC).withValues(alpha: 0.15),
+                child: ListTile(
+                  leading: const Icon(Icons.event, color: Color(0xFFAB47BC)),
+                  title: Text('Cita: ${appointmentLabel(c.appointment!)}'),
+                ),
+              ),
+            if (c.suggestion.isNotEmpty)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.lightbulb_outline, color: Color(0xFF42A5F5)),
+                  title: Text(c.suggestion),
+                ),
+              ),
             if (_error != null)
               Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
             if (c.nextStep.isNotEmpty || c.nextFollowUp != null)

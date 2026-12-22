@@ -154,18 +154,58 @@ class SheetsApi {
     }
   }
 
+  /// Mensajes por situación de la última carga de "Hoy" (para elegir
+  /// mensaje al abrir WhatsApp desde cualquier pantalla).
+  static Map<String, String> situations = const {};
+
   Future<TodayData> today() async {
     final data = await _call('hoy');
     unawaited(_remember(_lastTodayKey, data));
-    return TodayData.fromJson(Map<String, dynamic>.from(data as Map));
+    final today = TodayData.fromJson(Map<String, dynamic>.from(data as Map));
+    situations = today.situations;
+    return today;
   }
+
+  /// Embudo, conversión, horario y actividad de los últimos días.
+  Future<ProgressData> progress() async =>
+      ProgressData.fromJson(Map<String, dynamic>.from(await _call('avance') as Map));
+
+  /// Agenda una cita: queda en la hoja (estado Agendado) y en Google Calendar.
+  Future<({SheetContact contact, bool inCalendar, String calendarError})> schedule(
+    SheetContact c,
+    DateTime at, {
+    String note = '',
+    int minutes = 60,
+  }) async {
+    String two(int n) => n.toString().padLeft(2, '0');
+    final d = Map<String, dynamic>.from(await _call('agendar', {
+      'sno': c.sno,
+      'fila': c.row,
+      'fecha': isoDate(at),
+      'hora': '${two(at.hour)}:${two(at.minute)}',
+      'minutos': minutes,
+      if (note.trim().isNotEmpty) 'nota': note.trim(),
+    }) as Map);
+    return (
+      contact: SheetContact.fromJson(Map<String, dynamic>.from(d['contacto'] as Map)),
+      inCalendar: d['calendario'] == true,
+      calendarError: '${d['errorCalendario'] ?? ''}',
+    );
+  }
+
+  /// Sugerencia de Gemini para calificar (la hoja no le envía teléfonos).
+  Future<QualifySuggestion> suggestQualification(SheetContact c) async =>
+      QualifySuggestion.fromJson(Map<String, dynamic>.from(
+          await _call('sugerirCalificacion', {'sno': c.sno, 'fila': c.row}) as Map));
 
   /// El último "Hoy" guardado en el teléfono, o null.
   Future<TodayData?> lastToday() async {
     final data = await _recall(_lastTodayKey);
     if (data is! Map) return null;
     try {
-      return TodayData.fromJson(Map<String, dynamic>.from(data));
+      final today = TodayData.fromJson(Map<String, dynamic>.from(data));
+      if (situations.isEmpty) situations = today.situations;
+      return today;
     } catch (_) {
       return null;
     }

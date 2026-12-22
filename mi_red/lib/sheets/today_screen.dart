@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../widgets/common.dart';
+import 'call_session_screen.dart';
+import 'progress_screen.dart' show GoalsStore;
 import 'sheet_contact_screen.dart';
 import 'sheets_api.dart';
 import 'sheets_models.dart';
+import 'sheets_reminders.dart';
 import 'sheets_widgets.dart';
 
 /// Hoy: seguimientos que vencen y el bloque de prospectos del día. La hoja
@@ -19,6 +24,7 @@ class TodayScreen extends StatefulWidget {
 
 class _TodayScreenState extends State<TodayScreen> {
   TodayData? _data;
+  DailyGoals _goals = const DailyGoals();
   String? _error;
   bool _loading = true;
 
@@ -26,6 +32,17 @@ class _TodayScreenState extends State<TodayScreen> {
   void initState() {
     super.initState();
     _showLast();
+    _load();
+  }
+
+  /// Sesión de llamadas: primero los seguimientos, luego el bloque pendiente.
+  Future<void> _startSession(TodayData data) async {
+    final list = [
+      ...data.followUps,
+      ...data.block.where((c) => !c.contactedOn(data.today)),
+    ];
+    await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => CallSessionScreen(api: widget.api, contacts: list)));
     _load();
   }
 
@@ -39,8 +56,11 @@ class _TodayScreenState extends State<TodayScreen> {
     setState(() => _loading = true);
     try {
       final data = await widget.api.today();
+      final goals = await GoalsStore.load();
+      unawaited(SheetsReminders.sync(data));
       if (!mounted) return;
       setState(() {
+        _goals = goals;
         _data = data;
         _error = null;
         _loading = false;
@@ -126,6 +146,10 @@ class _TodayScreenState extends State<TodayScreen> {
     final s = data.stats;
     final done = data.doneInBlock;
     final total = data.block.length;
+    final sessionCount =
+        data.followUps.length + data.block.where((c) => !c.contactedOn(data.today)).length;
+    final best = data.bestHours;
+    final contactsToday = s.calls + s.whatsapps;
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -143,7 +167,46 @@ class _TodayScreenState extends State<TodayScreen> {
               padding: const EdgeInsets.only(top: 8),
               child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
             ),
+          if (best != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('⏰ Tus mejores horas son de ${best.label}',
+                  style: const TextStyle(color: Color(0xFF42A5F5))),
+            ),
           const SizedBox(height: 12),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+            onPressed: sessionCount == 0 ? null : () => _startSession(data),
+            icon: const Icon(Icons.play_arrow),
+            label: Text(sessionCount == 0
+                ? 'No hay contactos pendientes'
+                : 'Empezar sesión de llamadas ($sessionCount)'),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: Row(children: [
+                Expanded(
+                  child: _GoalBar(
+                      label: 'Contactos', value: contactsToday, goal: _goals.contacts, color: gold),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: _GoalBar(
+                      label: 'Conversaciones',
+                      value: s.answered,
+                      goal: _goals.conversations,
+                      color: const Color(0xFF2EBD85)),
+                ),
+              ]),
+            ),
+          ),
+          if (data.appointments.isNotEmpty) ...[
+            _Header('Próximas citas', data.appointments.length, null),
+            for (final c in data.appointments) _card(c, followUp: true),
+          ],
+          const SizedBox(height: 4),
           SectionCard(
             title: 'Bloque del día',
             icon: Icons.view_agenda_outlined,
@@ -210,6 +273,34 @@ class _TodayScreenState extends State<TodayScreen> {
       ),
     );
   }
+}
+
+class _GoalBar extends StatelessWidget {
+  const _GoalBar({required this.label, required this.value, required this.goal, required this.color});
+
+  final String label;
+  final int value;
+  final int goal;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('$label: $value/$goal${value >= goal ? ' ✅' : ''}',
+              style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 4),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: goal == 0 ? 1 : (value / goal).clamp(0, 1).toDouble(),
+              minHeight: 8,
+              color: color,
+              backgroundColor: Theme.of(context).colorScheme.outlineVariant,
+            ),
+          ),
+        ],
+      );
 }
 
 class _Header extends StatelessWidget {

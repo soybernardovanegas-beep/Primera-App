@@ -37,6 +37,10 @@ class SheetContact {
     this.action = '',
     this.signals = '',
     this.suggestedAction = '',
+    this.appointment,
+    this.firstName = '',
+    this.suggestion = '',
+    this.answersAtThisHour = false,
   });
 
   factory SheetContact.fromJson(Map<String, dynamic> j) => SheetContact(
@@ -65,6 +69,10 @@ class SheetContact {
         action: '${j['accion'] ?? ''}',
         signals: '${j['senales'] ?? ''}',
         suggestedAction: '${j['siguienteAccion'] ?? ''}',
+        appointment: _date(j['cita']),
+        firstName: '${j['primerNombre'] ?? ''}',
+        suggestion: '${j['sugerencia'] ?? ''}',
+        answersAtThisHour: j['contestaAEstaHora'] == true,
       );
 
   final int row;
@@ -99,6 +107,16 @@ class SheetContact {
   /// llegan en la lista para calificar.
   final String signals;
   final String suggestedAction;
+
+  /// Cita agendada (fecha y hora), si tiene.
+  final DateTime? appointment;
+  final String firstName;
+
+  /// Consejo de la hoja (p. ej. "3 llamadas sin respuesta: prueba por WhatsApp").
+  final String suggestion;
+
+  /// Ya contestó antes a esta hora del día.
+  final bool answersAtThisHour;
 
   bool contactedOn(DateTime day) {
     final c = lastContact;
@@ -151,6 +169,9 @@ class TodayData {
     required this.block,
     required this.followUps,
     required this.stats,
+    this.appointments = const [],
+    this.situations = const {},
+    this.bestHours,
   });
 
   factory TodayData.fromJson(Map<String, dynamic> j) => TodayData(
@@ -166,8 +187,24 @@ class TodayData {
         ],
         stats: DayStats.fromJson(
             Map<String, dynamic>.from(j['estadisticas'] as Map? ?? const {})),
+        appointments: [
+          for (final c in (j['citas'] as List? ?? const []))
+            SheetContact.fromJson(Map<String, dynamic>.from(c as Map)),
+        ],
+        situations: {
+          for (final e in (j['mensajesSituacion'] as Map? ?? const {}).entries)
+            '${e.key}': '${e.value}',
+        },
+        bestHours: j['mejorHorario'] is Map
+            ? BestHours.fromJson(Map<String, dynamic>.from(j['mejorHorario'] as Map))
+            : null,
       );
 
+  final List<SheetContact> appointments;
+
+  /// Mensajes de WhatsApp por situación: {etiqueta: plantilla}.
+  final Map<String, String> situations;
+  final BestHours? bestHours;
   final DateTime today;
   final int blockSize;
   final List<SheetContact> block;
@@ -265,4 +302,161 @@ class SheetInfo {
   final int blockSize;
   final bool hasGemini;
   final List<String> segments;
+}
+
+/// La franja de 2 horas en que más contestan las llamadas.
+class BestHours {
+  const BestHours({required this.from, required this.to, required this.rate, required this.calls});
+
+  factory BestHours.fromJson(Map<String, dynamic> j) => BestHours(
+        from: _int(j['desde']),
+        to: _int(j['hasta']),
+        rate: (j['tasa'] as num?)?.toDouble() ?? 0,
+        calls: _int(j['llamadas']),
+      );
+
+  final int from;
+  final int to;
+  final double rate;
+  final int calls;
+
+  static String hourLabel(int h) {
+    final h12 = h % 12 == 0 ? 12 : h % 12;
+    return '$h12';
+  }
+
+  static String period(int h) => h < 12 ? 'a. m.' : 'p. m.';
+
+  /// "6 a 8 p. m." o "11 a. m. a 1 p. m.".
+  String get label => period(from) == period(to % 24)
+      ? '${hourLabel(from)} a ${hourLabel(to)} ${period(from)}'
+      : '${hourLabel(from)} ${period(from)} a ${hourLabel(to)} ${period(to % 24)}';
+}
+
+/// Una etapa del embudo y cuántos llegaron a ella.
+class FunnelStage {
+  const FunnelStage(this.name, this.count);
+
+  final String name;
+  final int count;
+}
+
+/// Lo que muestra la pantalla Avance.
+class ProgressData {
+  const ProgressData({
+    required this.pending,
+    required this.stages,
+    required this.calls,
+    required this.answered,
+    required this.interestedByCall,
+    required this.whatsapps,
+    required this.replied,
+    required this.interestedByWhatsapp,
+    required this.callsByHour,
+    required this.bestHours,
+    required this.days,
+  });
+
+  factory ProgressData.fromJson(Map<String, dynamic> j) {
+    final funnel = Map<String, dynamic>.from(j['embudo'] as Map? ?? const {});
+    final conv = Map<String, dynamic>.from(j['conversion'] as Map? ?? const {});
+    final hours = Map<String, dynamic>.from(j['horario'] as Map? ?? const {});
+    return ProgressData(
+      pending: _int(funnel['pendientes']),
+      stages: [
+        for (final e in (funnel['etapas'] as List? ?? const []))
+          FunnelStage('${(e as Map)['etapa']}', _int(e['contactos'])),
+      ],
+      calls: _int(conv['llamadas']),
+      answered: _int(conv['contestaron']),
+      interestedByCall: _int(conv['interesadosLlamada']),
+      whatsapps: _int(conv['whatsapps']),
+      replied: _int(conv['respondieron']),
+      interestedByWhatsapp: _int(conv['interesadosWhatsapp']),
+      callsByHour: [
+        for (final e in (hours['porHora'] as List? ?? const []))
+          (hour: _int((e as Map)['hora']), calls: _int(e['llamadas']), answered: _int(e['contestaron'])),
+      ],
+      bestHours: hours['mejor'] is Map
+          ? BestHours.fromJson(Map<String, dynamic>.from(hours['mejor'] as Map))
+          : null,
+      days: [
+        for (final e in (j['dias'] as List? ?? const []))
+          DayCount(
+            DateTime.parse('${(e as Map)['fecha']}'),
+            _int(e['contactos']),
+            _int(e['conversaciones']),
+          ),
+      ],
+    );
+  }
+
+  final int pending;
+  final List<FunnelStage> stages;
+  final int calls;
+  final int answered;
+  final int interestedByCall;
+  final int whatsapps;
+  final int replied;
+  final int interestedByWhatsapp;
+  final List<({int hour, int calls, int answered})> callsByHour;
+  final BestHours? bestHours;
+
+  /// De hoy hacia atrás.
+  final List<DayCount> days;
+}
+
+/// Contactos y conversaciones de un día.
+class DayCount {
+  const DayCount(this.date, this.contacts, this.conversations);
+
+  final DateTime? date;
+  final int contacts;
+  final int conversations;
+}
+
+/// Metas diarias (se guardan en el teléfono).
+class DailyGoals {
+  const DailyGoals({this.contacts = 25, this.conversations = 5});
+
+  final int contacts;
+  final int conversations;
+
+  bool metBy(int contacts, int conversations) =>
+      contacts >= this.contacts && conversations >= this.conversations;
+
+  /// Días seguidos cumpliendo la meta. Si hoy aún no se cumple, cuenta
+  /// desde ayer (el día no ha terminado).
+  int streak(List<DayCount> days) {
+    var i = 0;
+    if (days.isNotEmpty && !metBy(days.first.contacts, days.first.conversations)) i = 1;
+    var n = 0;
+    for (; i < days.length; i++) {
+      if (!metBy(days[i].contacts, days[i].conversations)) break;
+      n++;
+    }
+    return n;
+  }
+}
+
+/// Lo que sugiere Gemini al calificar.
+class QualifySuggestion {
+  const QualifySuggestion({
+    required this.grade,
+    required this.whatsapp,
+    required this.message,
+    required this.reason,
+  });
+
+  factory QualifySuggestion.fromJson(Map<String, dynamic> j) => QualifySuggestion(
+        grade: '${j['calificacion'] ?? ''}',
+        whatsapp: j['canal'] == 'WhatsApp',
+        message: '${j['mensaje'] ?? ''}',
+        reason: '${j['razon'] ?? ''}',
+      );
+
+  final String grade;
+  final bool whatsapp;
+  final String message;
+  final String reason;
 }

@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:mi_red/sheets/sheets_api.dart';
 import 'package:mi_red/sheets/sheets_models.dart';
+import 'package:mi_red/sheets/sheets_widgets.dart';
 
 Map<String, dynamic> _contacto([Map<String, dynamic> extra = const {}]) => {
       'fila': 15,
@@ -95,5 +97,76 @@ void main() {
 
   test('fecha en formato de la hoja', () {
     expect(isoDate(DateTime(2026, 1, 5)), '2026-01-05');
+  });
+
+  group('mejoras', () {
+    setUpAll(() => initializeDateFormatting('es'));
+    test('racha: días seguidos cumpliendo la meta; hoy aún no cuenta en contra', () {
+      const g = DailyGoals(contacts: 10, conversations: 2);
+      DayCount d(int i, int c, int t) => DayCount(DateTime(2026, 12, 22 - i), c, t);
+      expect(g.streak([d(0, 3, 0), d(1, 12, 2), d(2, 10, 3), d(3, 5, 5)]), 2);
+      expect(g.streak([d(0, 10, 2), d(1, 12, 2), d(2, 0, 0)]), 2);
+      expect(g.streak([d(0, 0, 0), d(1, 0, 0)]), 0);
+    });
+
+    test('mejores horas en texto', () {
+      expect(const BestHours(from: 18, to: 20, rate: 0.5, calls: 10).label, '6 a 8 p. m.');
+      expect(const BestHours(from: 11, to: 13, rate: 0.5, calls: 10).label, '11 a. m. a 1 p. m.');
+      expect(const BestHours(from: 9, to: 11, rate: 0.5, calls: 10).label, '9 a 11 a. m.');
+    });
+
+    test('avance desde la hoja', () {
+      final p = ProgressData.fromJson({
+        'embudo': {
+          'pendientes': 7,
+          'etapas': [
+            {'etapa': 'Contactados', 'contactos': 20},
+            {'etapa': 'Respondieron', 'contactos': 6},
+          ],
+        },
+        'conversion': {'llamadas': 100, 'contestaron': 30, 'interesadosLlamada': 4},
+        'horario': {
+          'porHora': [
+            {'hora': 18, 'llamadas': 10, 'contestaron': 5},
+          ],
+          'mejor': {'desde': 18, 'hasta': 20, 'tasa': 0.5, 'llamadas': 10},
+        },
+        'dias': [
+          {'fecha': '2026-12-22', 'contactos': 3, 'conversaciones': 1},
+        ],
+      });
+      expect(p.pending, 7);
+      expect(p.stages.map((s) => s.count), [20, 6]);
+      expect(p.answered, 30);
+      expect(p.bestHours!.label, '6 a 8 p. m.');
+      expect(p.callsByHour.single.answered, 5);
+      expect(p.days.single.contacts, 3);
+    });
+
+    test('contacto con cita, sugerencia y hora', () {
+      final c = SheetContact.fromJson({
+        'fila': 5, 'sno': '9', 'nombre': 'Ana Ruiz', 'cita': '2026-12-24 18:30',
+        'primerNombre': 'Ana', 'sugerencia': '3 llamadas sin respuesta: prueba por WhatsApp.',
+        'contestaAEstaHora': true,
+      });
+      expect(c.appointment, DateTime(2026, 12, 24, 18, 30));
+      expect(c.answersAtThisHour, isTrue);
+      expect(fillMessage('Hola {nombre}, ¿seguimos el {cita}?', c), startsWith('Hola Ana, ¿seguimos el '));
+      expect(fillMessage('{cita}', SheetContact.fromJson({'nombre': 'Luis'})), 'la fecha que acordamos');
+    });
+
+    test('Hoy trae citas, mensajes por situación y mejores horas', () {
+      final t = TodayData.fromJson({
+        'hoy': '2026-12-22',
+        'citas': [
+          {'nombre': 'Ana', 'cita': '2026-12-24 18:30'},
+        ],
+        'mensajesSituacion': {'No contestó': 'Hola {nombre}'},
+        'mejorHorario': {'desde': 18, 'hasta': 20, 'tasa': 0.4, 'llamadas': 8},
+      });
+      expect(t.appointments.single.name, 'Ana');
+      expect(t.situations['No contestó'], 'Hola {nombre}');
+      expect(t.bestHours!.from, 18);
+    });
   });
 }

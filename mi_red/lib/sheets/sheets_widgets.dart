@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../services/calendar_links.dart';
 import '../widgets/common.dart';
 import 'sheets_api.dart';
 import 'sheets_models.dart';
+import 'sheets_reminders.dart';
 
 /// Color de cada estado de la columna "Estado" de la hoja.
 Color statusColor(String status) => switch (status) {
@@ -127,6 +132,10 @@ class SheetContactCard extends StatelessWidget {
                       label: c.status.isEmpty ? 'Pendiente' : c.status,
                       color: statusColor(c.status),
                     ),
+                    if (c.answersAtThisHour)
+                      const Pill(label: '⏰ Suele contestar a esta hora', color: Color(0xFF42A5F5)),
+                    if (c.appointment != null)
+                      Pill(label: '📅 ${appointmentLabel(c.appointment!)}', color: const Color(0xFFAB47BC)),
                     if (c.lastChannel.isNotEmpty && c.lastContact != null)
                       Pill(
                         label: '${c.lastChannel == 'WhatsApp' ? '💬' : '📞'} '
@@ -139,6 +148,12 @@ class SheetContactCard extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(attempts, style: theme.textTheme.bodySmall),
+                  ),
+                if (c.suggestion.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text('💡 ${c.suggestion}',
+                        style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF42A5F5))),
                   ),
                 if (c.nextStep.isNotEmpty || (showFollowUp && followUp != null))
                   Padding(
@@ -453,12 +468,14 @@ Future<SheetContact?> contactAndLog(
   required bool whatsapp,
 }) async {
   if (whatsapp) {
-    await whatsappPhone(context, contact.phone, text: contact.message);
+    final text = await pickWhatsappMessage(context, contact);
+    if (text == null || !context.mounted) return null;
+    await whatsappPhone(context, contact.phone, text: text.isEmpty ? null : text);
   } else {
     await callPhone(context, contact.phone);
   }
   if (!context.mounted) return null;
-  final updated = await showLogResultSheet(context, api, contact, whatsapp: whatsapp);
+  var updated = await showLogResultSheet(context, api, contact, whatsapp: whatsapp);
   if (updated != null && context.mounted) {
     final next = [
       if (updated.nextStep.isNotEmpty) updated.nextStep,
@@ -466,6 +483,134 @@ Future<SheetContact?> contactAndLog(
         appointmentLabel(updated.nextFollowUp!, withTime: false),
     ].join(' · ');
     showSnack(context, next.isEmpty ? 'Guardado ✅' : 'Guardado ✅ Siguiente: $next');
+    // Quedó agendado: ofrece poner la cita con fecha y hora.
+    final appointment = updated.appointment;
+    if (updated.status == 'Agendado' &&
+        (appointment == null || appointment.isBefore(DateTime.now()))) {
+      final ok = await confirm(
+        context,
+        title: '¿Agendar la cita?',
+        message: 'Elige día y hora: queda en la hoja y en tu Google Calendar.',
+        action: 'Elegir fecha',
+      );
+      if (ok && context.mounted) {
+        updated = await scheduleAppointment(context, api, updated) ?? updated;
+      }
+    }
   }
   return updated;
+}
+
+/// Rellena {nombre} y {cita} de una plantilla de mensaje.
+String fillMessage(String template, SheetContact c) {
+  final first = c.firstName.isNotEmpty ? c.firstName : c.name.split(' ').first;
+  final at = c.appointment;
+  return template
+      .replaceAll('{nombre}', first)
+      .replaceAll('{cita}', at == null ? 'la fecha que acordamos' : appointmentLabel(at));
+}
+
+/// Elige el mensaje de WhatsApp según la situación (pestaña Mensajes de la
+/// hoja). Devuelve el texto, '' para abrir sin mensaje, o null si se cancela.
+Future<String?> pickWhatsappMessage(BuildContext context, SheetContact c) async {
+  final situations = SheetsApi.situations;
+  if (situations.isEmpty) return c.message;
+  final options = <(String, String)>[
+    ('Primer contacto', c.message),
+    for (final e in situations.entries) (e.key, fillMessage(e.value, c)),
+  ];
+  return showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    builder: (context) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text('¿Qué mensaje le envías a ${c.firstName.isEmpty ? c.name : c.firstName}?',
+                style: Theme.of(context).textTheme.titleMedium),
+          ),
+          for (final (label, text) in options)
+            ListTile(
+              leading: const Icon(Icons.chat_outlined, color: gold),
+              title: Text(label),
+              subtitle: Text(text, maxLines: 3, overflow: TextOverflow.ellipsis),
+              onTap: () => Navigator.of(context).pop(text),
+            ),
+          ListTile(
+            leading: const Icon(Icons.edit_outlined),
+            title: const Text('Sin mensaje (lo escribo yo)'),
+            onTap: () => Navigator.of(context).pop(''),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Text('Los textos se cambian en la pestaña Mensajes de la hoja '
+                '(filas que empiezan por "Situación:").',
+                style: TextStyle(fontSize: 12)),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Pide fecha y hora y agenda la cita (hoja + Google Calendar + aviso).
+Future<SheetContact?> scheduleAppointment(
+  BuildContext context,
+  SheetsApi api,
+  SheetContact c,
+) async {
+  final now = DateTime.now();
+  final current = c.appointment;
+  final date = await showDatePicker(
+    context: context,
+    initialDate: current != null && current.isAfter(now) ? current : now.add(const Duration(days: 1)),
+    firstDate: DateTime(now.year, now.month, now.day),
+    lastDate: DateTime(now.year + 1, now.month, now.day),
+    helpText: 'Día de la cita con ${c.firstName.isEmpty ? c.name : c.firstName}',
+  );
+  if (date == null || !context.mounted) return null;
+  final time = await showTimePicker(
+    context: context,
+    initialTime: current != null ? TimeOfDay.fromDateTime(current) : const TimeOfDay(hour: 19, minute: 0),
+    helpText: 'Hora de la cita',
+  );
+  if (time == null || !context.mounted) return null;
+  final at = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+  showSnack(context, 'Agendando…');
+  try {
+    final r = await api.schedule(c, at);
+    unawaited(SheetsReminders.appointmentAdded(r.contact));
+    if (!context.mounted) return r.contact;
+    if (r.inCalendar) {
+      showSnack(context, 'Cita guardada en la hoja y en tu Google Calendar ✅');
+    } else {
+      final open = await confirm(
+        context,
+        title: 'Falta Google Calendar',
+        message: 'La cita quedó en la hoja, pero no se pudo crear en tu Google '
+            'Calendar. Para que se cree sola, en la hoja usa una vez el menú '
+            '"Mi Red App → 1. Configurar la hoja" y acepta el permiso del '
+            'calendario.\n\n¿La abro ahora en Google Calendar para guardarla?',
+        action: 'Abrir Calendar',
+      );
+      if (open) {
+        await launchUrl(
+          googleCalendarUrl(
+            title: 'Cita: ${c.name}',
+            details: 'Teléfono: ${c.phone}\n(Agendada desde Mi Red)',
+            start: at,
+            duration: const Duration(hours: 1),
+          ),
+          mode: LaunchMode.externalApplication,
+        );
+      }
+    }
+    return r.contact;
+  } catch (e) {
+    if (context.mounted) showSnack(context, '$e');
+    return null;
+  }
 }

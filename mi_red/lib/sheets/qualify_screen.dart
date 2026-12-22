@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../widgets/common.dart';
@@ -51,6 +52,28 @@ class _QualifyScreenState extends State<QualifyScreen> {
   bool _addToToday = false;
   String? _grade;
   String? _error;
+
+  /// Sugerencias de Gemini ya pedidas, por SNo.
+  final Map<String, QualifySuggestion> _suggestions = {};
+  bool _asking = false;
+
+  Future<void> _askGemini() async {
+    final c = _current;
+    if (c == null) return;
+    setState(() => _asking = true);
+    try {
+      final s = await widget.api.suggestQualification(c);
+      if (!mounted) return;
+      setState(() {
+        _suggestions[c.sno] = s;
+        if (s.grade.isNotEmpty && _current?.sno == c.sno) _grade = s.grade;
+      });
+    } catch (e) {
+      if (mounted) showSnack(context, '$e');
+    } finally {
+      if (mounted) setState(() => _asking = false);
+    }
+  }
 
   @override
   void initState() {
@@ -258,7 +281,10 @@ class _QualifyScreenState extends State<QualifyScreen> {
     final revisit = _revisit;
     final pending = NumberFormat.decimalPattern('es').format(_total);
     final canUndo = !_saving && (revisit != null || _history.isNotEmpty);
+    final suggestion = c == null ? null : _suggestions[c.sno];
     return ListView(
+      // Sin rebote: si todo cabe en pantalla, deslizar hacia arriba salta.
+      physics: const ClampingScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
       children: [
         const ScreenHeader(title: 'Calificar'),
@@ -309,7 +335,13 @@ class _QualifyScreenState extends State<QualifyScreen> {
                 title: Text(_revisitLabel(revisit) ?? ''),
               ),
             ),
-          Card(
+          _SwipeCard(
+            key: ValueKey('swipe-${c.sno}'),
+            enabled: !_saving,
+            onRight: () => _qualify(whatsapp: false),
+            onLeft: () => _qualify(whatsapp: true),
+            onUp: _skip,
+            child: Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -347,9 +379,36 @@ class _QualifyScreenState extends State<QualifyScreen> {
                         onSelected: _saving ? null : (_) => setState(() => _grade = g),
                       ),
                   ]),
+                  const SizedBox(height: 12),
+                  if (suggestion == null)
+                    OutlinedButton.icon(
+                      onPressed: _asking || _saving ? null : _askGemini,
+                      icon: _asking
+                          ? const SizedBox(
+                              width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.auto_awesome, color: gold),
+                      label: Text(_asking ? 'Gemini está pensando…' : 'Sugerencia de Gemini'),
+                    )
+                  else
+                    _SuggestionBox(
+                      suggestion: suggestion,
+                      onUse: _saving
+                          ? null
+                          : () {
+                              if (suggestion.grade.isNotEmpty) setState(() => _grade = suggestion.grade);
+                              _qualify(whatsapp: suggestion.whatsapp);
+                            },
+                    ),
                 ],
               ),
             ),
+          ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('Desliza la tarjeta: → Llamada · ← WhatsApp · ↑ Saltar',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline)),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -404,6 +463,137 @@ class _QualifyScreenState extends State<QualifyScreen> {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Lo que sugiere Gemini, con el mensaje listo para copiar.
+class _SuggestionBox extends StatelessWidget {
+  const _SuggestionBox({required this.suggestion, required this.onUse});
+
+  final QualifySuggestion suggestion;
+  final VoidCallback? onUse;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = suggestion;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: gold.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '✨ Gemini sugiere: ${s.grade.isEmpty ? '' : '${s.grade} · '}${s.whatsapp ? 'WhatsApp' : 'Llamada'}',
+            style: theme.textTheme.titleSmall,
+          ),
+          if (s.reason.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(s.reason, style: theme.textTheme.bodySmall),
+          ],
+          if (s.message.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('"${s.message}"', style: const TextStyle(fontStyle: FontStyle.italic)),
+          ],
+          const SizedBox(height: 4),
+          Wrap(spacing: 8, children: [
+            if (s.message.isNotEmpty)
+              TextButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: s.message));
+                  if (context.mounted) showSnack(context, 'Mensaje copiado');
+                },
+                icon: const Icon(Icons.copy, size: 18),
+                label: const Text('Copiar mensaje'),
+              ),
+            FilledButton.tonal(onPressed: onUse, child: const Text('Usar sugerencia')),
+          ]),
+        ],
+      ),
+    );
+  }
+}
+
+/// Tarjeta que se desliza: derecha, izquierda o arriba.
+class _SwipeCard extends StatefulWidget {
+  const _SwipeCard({
+    super.key,
+    required this.child,
+    required this.enabled,
+    required this.onRight,
+    required this.onLeft,
+    required this.onUp,
+  });
+
+  final Widget child;
+  final bool enabled;
+  final VoidCallback onRight;
+  final VoidCallback onLeft;
+  final VoidCallback onUp;
+
+  @override
+  State<_SwipeCard> createState() => _SwipeCardState();
+}
+
+class _SwipeCardState extends State<_SwipeCard> {
+  static const _threshold = 110.0;
+  Offset _offset = Offset.zero;
+
+  String? get _hint {
+    if (_offset.dy < -_threshold / 2 && _offset.dy.abs() > _offset.dx.abs()) return '⏭ Saltar';
+    if (_offset.dx > _threshold / 2) return '📞 Llamada';
+    if (_offset.dx < -_threshold / 2) return '💬 WhatsApp';
+    return null;
+  }
+
+  void _end(DragEndDetails _) {
+    final o = _offset;
+    setState(() => _offset = Offset.zero);
+    if (o.dy < -_threshold && o.dy.abs() > o.dx.abs()) {
+      widget.onUp();
+    } else if (o.dx > _threshold) {
+      widget.onRight();
+    } else if (o.dx < -_threshold) {
+      widget.onLeft();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hint = _hint;
+    return GestureDetector(
+      onPanUpdate: widget.enabled
+          ? (d) => setState(() => _offset += d.delta)
+          : null,
+      onPanEnd: widget.enabled ? _end : null,
+      child: Stack(
+        children: [
+          Transform.translate(
+            offset: _offset,
+            child: Transform.rotate(angle: _offset.dx / 1500, child: widget.child),
+          ),
+          if (hint != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.7),
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: Text(hint,
+                        style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

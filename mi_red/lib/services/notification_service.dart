@@ -26,7 +26,9 @@ class NotificationService {
     iOS: DarwinNotificationDetails(),
   );
 
-  Future<void> init() async {
+  /// [askPermission] en false deja el permiso para cuando se active un aviso
+  /// (Mi Red Sheets lo pide al encender los recordatorios).
+  Future<void> init({bool askPermission = true}) async {
     try {
       tz_data.initializeTimeZones();
       final local = await FlutterTimezone.getLocalTimezone();
@@ -37,15 +39,65 @@ class NotificationService {
           iOS: DarwinInitializationSettings(),
         ),
       );
-      await _plugin
-          .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>()
-          ?.requestNotificationsPermission();
+      if (askPermission) await requestPermission();
       _ready = true;
     } catch (e) {
       // Sin avisos la app sigue funcionando; solo se pierde la alarma.
       debugPrint('No se pudieron activar las notificaciones: $e');
     }
+  }
+
+  Future<void> requestPermission() async {
+    try {
+      await _plugin
+          .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin>()
+          ?.requestNotificationsPermission();
+    } catch (e) {
+      debugPrint('Permiso de notificaciones no concedido: $e');
+    }
+  }
+
+  /// Un aviso a una hora concreta (si ya pasó, no se programa).
+  Future<void> scheduleAt({
+    required int id,
+    required String title,
+    required String body,
+    required DateTime when,
+  }) async {
+    if (!_ready || !when.isAfter(DateTime.now())) return;
+    await _safely(() => _plugin.zonedSchedule(
+          id: id,
+          title: title,
+          body: body,
+          scheduledDate: tz.TZDateTime.from(when, tz.local),
+          notificationDetails: _details,
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        ));
+  }
+
+  /// Un aviso que se repite todos los días a la hora de [first].
+  Future<void> scheduleDaily({
+    required int id,
+    required String title,
+    required String body,
+    required DateTime first,
+  }) async {
+    if (!_ready) return;
+    await _safely(() => _plugin.zonedSchedule(
+          id: id,
+          title: title,
+          body: body,
+          scheduledDate: tz.TZDateTime.from(first, tz.local),
+          notificationDetails: _details,
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          matchDateTimeComponents: DateTimeComponents.time,
+        ));
+  }
+
+  Future<void> cancelId(int id) async {
+    if (!_ready) return;
+    await _safely(() => _plugin.cancel(id: id));
   }
 
   /// Identificador numérico estable a partir del uuid del recordatorio.

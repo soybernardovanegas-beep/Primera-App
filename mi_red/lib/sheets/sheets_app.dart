@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'progress_screen.dart';
 import 'qualify_screen.dart';
 import 'sheets_api.dart';
 import 'sheets_contacts_screen.dart';
 import 'sheets_models.dart';
+import 'sheets_reminders.dart';
 import 'today_screen.dart';
 
 /// Mi Red Sheets: la versión de Mi Red conectada a la hoja de Google Sheets.
@@ -206,7 +208,15 @@ class _SheetsShellState extends State<SheetsShell> {
       0 => TodayScreen(key: const ValueKey('hoy'), api: api),
       1 => QualifyScreen(key: const ValueKey('calificar'), api: api),
       2 => SheetsContactsScreen(key: const ValueKey('contactos'), api: api),
-      3 => DailyLogScreen(key: const ValueKey('registro'), api: api),
+      3 => ProgressScreen(
+          key: const ValueKey('avance'),
+          api: api,
+          onOpenLog: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => Scaffold(
+                    appBar: AppBar(),
+                    body: DailyLogScreen(api: api),
+                  ))),
+        ),
       _ => SheetsSettingsScreen(api: api, onDisconnect: widget.onDisconnect),
     };
     return Scaffold(
@@ -218,7 +228,7 @@ class _SheetsShellState extends State<SheetsShell> {
           NavigationDestination(icon: Icon(Icons.today_outlined), label: 'Hoy'),
           NavigationDestination(icon: Icon(Icons.fact_check_outlined), label: 'Calificar'),
           NavigationDestination(icon: Icon(Icons.people_outline), label: 'Contactos'),
-          NavigationDestination(icon: Icon(Icons.auto_awesome_outlined), label: 'Registro'),
+          NavigationDestination(icon: Icon(Icons.insights_outlined), label: 'Avance'),
           NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Ajustes'),
         ],
       ),
@@ -289,7 +299,7 @@ class _DailyLogScreenState extends State<DailyLogScreen> {
         children: [
           const ScreenHeader(
             title: 'Registro diario',
-            subtitle: 'Cada noche la hoja resume tu día con Gemini.',
+            subtitle: 'Cada noche la hoja resume tu día y tu semana con Gemini.',
           ),
           FilledButton.icon(
             onPressed: _generating ? null : _generate,
@@ -361,10 +371,14 @@ class _SheetsSettingsScreenState extends State<SheetsSettingsScreen> {
   SheetInfo? _info;
   String? _error;
   WhatsappApp? _whatsapp;
+  ({bool daily, TimeOfDay time, bool appointments})? _reminders;
 
   @override
   void initState() {
     super.initState();
+    SheetsReminders.load().then((r) {
+      if (mounted) setState(() => _reminders = r);
+    });
     WhatsappApp.load().then((app) {
       if (mounted) setState(() => _whatsapp = app);
     });
@@ -373,6 +387,12 @@ class _SheetsSettingsScreenState extends State<SheetsSettingsScreen> {
     }).catchError((Object e) {
       if (mounted) setState(() => _error = '$e');
     });
+  }
+
+  /// Reprograma los avisos con el último "Hoy" guardado.
+  Future<void> _resync() async {
+    final last = await widget.api.lastToday();
+    if (last != null) await SheetsReminders.sync(last);
   }
 
   @override
@@ -432,6 +452,52 @@ class _SheetsSettingsScreenState extends State<SheetsSettingsScreen> {
             ],
           ),
         ),
+        if (_reminders case final r?)
+          SectionCard(
+            title: 'Recordatorios en el celular',
+            icon: Icons.notifications_outlined,
+            child: Column(
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Recordatorio diario'),
+                  subtitle: Text('Cuántos tienes en el bloque y en seguimientos · '
+                      '${r.time.format(context)}'),
+                  value: r.daily,
+                  onChanged: (v) async {
+                    await SheetsReminders.save(daily: v);
+                    setState(() => _reminders = (daily: v, time: r.time, appointments: r.appointments));
+                    _resync();
+                  },
+                ),
+                if (r.daily)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.schedule),
+                      label: Text('Hora: ${r.time.format(context)}'),
+                      onPressed: () async {
+                        final t = await showTimePicker(context: context, initialTime: r.time);
+                        if (t == null) return;
+                        await SheetsReminders.save(time: t);
+                        setState(() => _reminders = (daily: r.daily, time: t, appointments: r.appointments));
+                        _resync();
+                      },
+                    ),
+                  ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Avisarme 1 hora antes de cada cita'),
+                  value: r.appointments,
+                  onChanged: (v) async {
+                    await SheetsReminders.save(appointments: v);
+                    setState(() => _reminders = (daily: r.daily, time: r.time, appointments: v));
+                    _resync();
+                  },
+                ),
+              ],
+            ),
+          ),
         Card(
           child: ListTile(
             leading: const Icon(Icons.link_off),

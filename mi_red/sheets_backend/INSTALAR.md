@@ -105,6 +105,30 @@ como una contraseña larga.
 
 Así la dirección y el token de la app no cambian.
 
+## Permiso del calendario (una vez)
+
+Para que las citas se creen solas en tu Google Calendar, después de pegar el
+código nuevo y publicar la nueva versión, usa una vez en la hoja el menú
+**Mi Red App → 1. Configurar la hoja** y acepta el permiso nuevo
+("Ver, editar, compartir y borrar tus calendarios"). Si no lo aceptas, la cita
+igual queda en la hoja (columna **AG**) y la app te ofrece abrirla en Google
+Calendar para guardarla a mano.
+
+## Mensajes por situación
+
+En la pestaña **Mensajes** aparecen filas que empiezan por **"Situación: "**
+(No contestó, ¿Viste lo que te envié?, Confirmar cita). Cambia los textos a tu
+gusto: `{nombre}` es el primer nombre y `{cita}` la fecha y hora de la cita.
+Puedes agregar más filas con el mismo comienzo. Al abrir WhatsApp, la app te
+deja elegir entre el mensaje del segmento (primer contacto) y estos.
+
+## Reglas para los que no contestan
+
+- Después de **3 llamadas** sin respuesta, el siguiente paso pasa a ser
+  "Escribir por WhatsApp".
+- Después de **5 intentos** sin respuesta, queda en pausa: el próximo
+  seguimiento se pone a 30 días y no entra a los bloques hasta esa fecha.
+
 ## Calificar y descartar
 
 En la pestaña **Calificar** de la app, marcar Llamada o WhatsApp llena la

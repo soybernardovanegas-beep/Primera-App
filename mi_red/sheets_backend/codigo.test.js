@@ -231,6 +231,82 @@ test('no interesado: estado, sin seguimiento y fuera del bloque', () => {
   assert.deepEqual(g.asignarBloques([{ ...n, bloque: '2026-12-21' }], HOY, 0), []);
 });
 
+test('reglas para los que no contestan: WhatsApp a las 3 llamadas, pausa a las 5', () => {
+  const r3 = g.aplicarAccion(contacto({ estado: 'No contesta', noContesto: 2 }), { canal: 'llamada', resultado: 'no_contesto' }, HOY, '10:00');
+  assert.match(r3.cambios.proximoPaso, /^Escribir por WhatsApp \(3/);
+  assert.equal(r3.cambios.proximoSeguimiento, '2026-12-23');
+  const r5 = g.aplicarAccion(contacto({ estado: 'No contesta', noContesto: 4 }), { canal: 'whatsapp', resultado: 'no_contesto' }, HOY, '10:00');
+  assert.match(r5.cambios.proximoPaso, /^Pausa/);
+  assert.equal(r5.cambios.proximoSeguimiento, '2027-01-21');
+  const pausado = g.conCambios(contacto({ estado: 'No contesta', noContesto: 4 }), r5.cambios);
+  assert.equal(g.enPausa(pausado, HOY), true);
+  assert.equal(g.esCandidato({ ...pausado, bloque: '', ultimoContacto: '2026-12-01' }, '2027-01-02'), false);
+  assert.equal(g.esCandidato({ ...pausado, bloque: '', ultimoContacto: '2026-12-01' }, '2027-01-22'), true);
+  assert.match(g.sugerenciaPara(contacto({ estado: 'No contesta', noContesto: 3 }), HOY), /WhatsApp/);
+  assert.equal(g.sugerenciaPara(contacto({ estado: 'No contesta', noContesto: 3, whatsapps: 1 }), HOY), '');
+});
+
+test('horario: mejor franja de 2 horas con al menos 5 llamadas', () => {
+  const reg = (hora, resultado, sno = '1') => ({ canal: 'Llamada', hora, resultado, sno, fecha: HOY });
+  const lista = [
+    ...['09:10', '09:20', '10:05', '10:30', '10:45'].map((h) => reg(h, 'No contestó')),
+    reg('18:05', 'Contestó', '7'), reg('18:40', 'Contestó'), reg('19:10', 'No contestó'),
+    reg('19:20', 'Contestó'), reg('19:50', 'Contestó'),
+  ];
+  const h = g.horario(lista);
+  assert.equal(h.mejor.desde, 18);
+  assert.equal(h.mejor.hasta, 20);
+  assert.equal(h.porHora[9].llamadas, 2);
+  assert.equal(g.horario(lista.slice(0, 3)).mejor, null);
+  assert.deepEqual(g.horasQueContesta(lista)['7'], [18]);
+  assert.equal(g.contestaCerca([18], 19), true);
+  assert.equal(g.contestaCerca([18], 21), false);
+});
+
+test('embudo, conversión, avance por día y semana', () => {
+  const cs = [contacto({ estado: '', accion: 'Llamada' }), contacto({ estado: 'No contesta' }),
+    contacto({ estado: 'Interesado' }), contacto({ estado: 'Inscrito' }), contacto({ estado: 'Número equivocado' })];
+  const e = g.embudo(cs);
+  assert.equal(e.pendientes, 1);
+  assert.deepEqual(e.etapas.map((x) => x.contactos), [3, 2, 2, 1, 1]);
+  const reg = [
+    { fecha: HOY, canal: 'Llamada', resultado: 'Contestó', estado: 'Interesado' },
+    { fecha: HOY, canal: 'Llamada', resultado: 'No contestó', estado: 'No contesta' },
+    { fecha: '2026-12-21', canal: 'WhatsApp', resultado: 'Respondió', estado: 'Respondió' },
+    { fecha: '2026-12-10', canal: 'Llamada', resultado: 'Contestó', estado: 'Respondió' },
+  ];
+  const c = g.conversion(reg);
+  assert.deepEqual([c.llamadas, c.contestaron, c.interesadosLlamada, c.whatsapps, c.respondieron], [3, 2, 1, 1, 1]);
+  const d = g.porDia(reg, HOY, 3);
+  assert.deepEqual(d.map((x) => [x.fecha, x.contactos, x.conversaciones]),
+    [[HOY, 2, 1], ['2026-12-21', 1, 1], ['2026-12-20', 0, 0]]);
+  const w = g.resumenSemana(reg, HOY);
+  assert.deepEqual([w.diasActivos, w.llamadas, w.whatsapps, w.contestaron, w.interesados], [2, 2, 1, 2, 1]);
+  assert.match(g.promptResumen({ ...g.estadisticasDelDia(reg, cs, HOY), semana: w }), /Semana \(2026-12-16 a 2026-12-22\)/);
+});
+
+test('citas: valida y deja el contacto agendado', () => {
+  const ch = g.agendar(contacto({ notas: '' }), '2026-12-24', '18:30', HOY);
+  assert.equal(ch.cita, '2026-12-24 18:30');
+  assert.equal(ch.estado, 'Agendado');
+  assert.equal(ch.proximoSeguimiento, '2026-12-24');
+  assert.equal(ch.proximoPaso, 'Cita 24/12 18:30');
+  assert.throws(() => g.validarCita('24/12/2026', '18:30'));
+  assert.throws(() => g.validarCita('2026-12-24', '25:00'));
+});
+
+test('Gemini para calificar: sin teléfonos y respuesta validada', () => {
+  const p = g.promptCalificar(contacto({ nombre: 'Ana María Ruiz', notas: 'Llamar al +57 310 123 4567 o 3101234567' }), 'interés explícito', '');
+  assert.match(p, /Primer nombre: Ana/);
+  assert.doesNotMatch(p, /310/);
+  assert.doesNotMatch(p, /Ruiz/);
+  assert.deepEqual(g.leerSugerencia('```json\n{"calificacion":"b","canal":"whatsapp","mensaje":"Hola Ana","razon":"x"}\n```'),
+    { calificacion: 'B', canal: 'WhatsApp', mensaje: 'Hola Ana', razon: 'x' });
+  assert.equal(g.leerSugerencia('{"calificacion":"Z"}').calificacion, '');
+  assert.throws(() => g.leerSugerencia('no es json'));
+  assert.deepEqual(g.mensajesPorSituacion({ 'Otro': 'x', 'Situación: No contestó': 'y' }), { 'No contestó': 'y' });
+});
+
 test('búsqueda por páginas sin repetir contactos', () => {
   const lista = [];
   for (let i = 0; i < 120; i++) lista.push(contacto({ fila: i + 2, sno: String(i), prioridad: i, nombre: 'Ana ' + i }));
