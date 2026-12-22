@@ -184,6 +184,25 @@ test('calificar: solo los que no tienen Acción, y marca fecha y bloque', () => 
   assert.throws(() => g.calificar(lista[1], { marca: 'Otro' }, HOY));
 });
 
+test('calificar excluye a quienes ya están en el negocio', () => {
+  const n = (nombre, extra) => contacto({ nombre, segmento: 'Amigo / conocido', ...extra });
+  assert.equal(g.esDelNegocio(n('Ana'), ''), false);
+  assert.equal(g.esDelNegocio(n('Ana', { segmento: 'Líder / rango alto Gano' }), ''), true);
+  assert.equal(g.esDelNegocio(n('Ana', { segmento: 'Socio / Red Gano Excel' }), ''), true);
+  assert.equal(g.esDelNegocio(n('Ana'), 'rango; referido'), true);
+  assert.equal(g.esDelNegocio(n('Ana'), 'socio/Gano; invitado'), true);
+  assert.equal(g.esDelNegocio(n('Ana'), 'invitado; línea directa'), true);
+  for (const nombre of ['Diamante Alba Vélez', 'Rosalba Platino Tulua', 'Osman GE Directo',
+    'Laura Socia Manizales', 'Ganó Jorge Uriel', 'Michell Gano Directa Franci', 'Juan Correa Directo']) {
+    assert.equal(g.esDelNegocio(n(nombre), ''), true, nombre);
+  }
+  for (const nombre of ['Gerardo Gómez', 'Socorro Pérez', 'Geraldine Ruiz', 'Germán Ganoza']) {
+    assert.equal(g.esDelNegocio(n(nombre), 'invitado; interés explícito'), false, nombre);
+  }
+  const lista = [n('Diamante Pedro', { fila: 2 }), n('Marta Ruiz', { fila: 3 })];
+  assert.deepEqual(g.porCalificar(lista).map((c) => c.nombre), ['Marta Ruiz']);
+});
+
 test('búsqueda por páginas sin repetir contactos', () => {
   const lista = [];
   for (let i = 0; i < 120; i++) lista.push(contacto({ fila: i + 2, sno: String(i), prioridad: i, nombre: 'Ana ' + i }));

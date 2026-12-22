@@ -138,11 +138,27 @@ function asignarBloques(contactos, hoy, tamano) {
   return cambios;
 }
 
-/** Sin Acción, con teléfono y todavía por contactar, por prioridad. */
-function porCalificar(contactos) {
+// Quienes ya hacen parte del negocio (líderes, Diamantes, Platinos, socios,
+// líneas directas de Gano Excel) no se califican como prospectos.
+var SEGMENTOS_DEL_NEGOCIO = ['Líder / rango alto Gano', 'Socio / Red Gano Excel'];
+var SENALES_DEL_NEGOCIO = /\b(rango|socio\/gano|linea directa)\b/;
+var NOMBRES_DEL_NEGOCIO = /\b(diamantes?|platinos?|directos?|directas?|gano|ge|socios?|socias?)\b/;
+
+function esDelNegocio(c, senales) {
+  if (SEGMENTOS_DEL_NEGOCIO.indexOf(String(c.segmento || '').trim()) >= 0) return true;
+  if (SENALES_DEL_NEGOCIO.test(normalizar(senales))) return true;
+  return NOMBRES_DEL_NEGOCIO.test(normalizar(c.nombre));
+}
+
+/**
+ * Sin Acción, con teléfono, todavía por contactar y que no sean del negocio,
+ * por prioridad. senales(c) devuelve las señales detectadas (columna L).
+ */
+function porCalificar(contactos, senales) {
+  var leer = senales || function () { return ''; };
   return contactos.filter(function (c) {
     return !c.accion && !!c.nombre && tieneTelefono(c) && !c.numeroEquivocado &&
-      estaPorContactar(c.estado);
+      estaPorContactar(c.estado) && !esDelNegocio(c, leer(c));
   }).sort(compararCandidatos);
 }
 
@@ -928,13 +944,15 @@ function accionAgregar(d) {
  * editar la columna P a mano (el onEdit de la hoja llena la Fecha).
  */
 function accionPorCalificar(desde, limite) {
-  var lista = porCalificar(contactosRapidos());
+  // Señales y siguiente acción sugerida (L:M): dos columnas, una lectura.
+  var h = hojaContactos();
+  var extra = h.getLastRow() >= 2
+    ? h.getRange(2, COL.senales, h.getLastRow() - 1, 2).getValues() : [];
+  var lista = porCalificar(contactosRapidos(), function (c) {
+    return (extra[c.fila - 2] || [''])[0];
+  });
   var inicio = Math.max(Number(desde) || 0, 0);
   var pagina = lista.slice(inicio, inicio + Math.min(Number(limite) || 30, 100));
-  // Señales y siguiente acción sugerida (L:M) solo de esta página.
-  var h = hojaContactos();
-  var extra = pagina.length
-    ? h.getRange(2, COL.senales, h.getLastRow() - 1, 2).getValues() : [];
   var mensajes = mensajesPorSegmento();
   return {
     total: lista.length,
@@ -1117,6 +1135,6 @@ if (typeof module !== 'undefined') {
     estadisticasDelDia: estadisticasDelDia, resumenSinIA: resumenSinIA,
     primerNombre: primerNombre, buscarEn: buscarEn, formatearTelefono: formatearTelefono,
     promptResumen: promptResumen, esCandidato: esCandidato, conCambios: conCambios,
-    porCalificar: porCalificar, calificar: calificar, aCache: aCache, deCache: deCache, partirEnTrozos: partirEnTrozos, bytesUtf8: bytesUtf8
+    porCalificar: porCalificar, esDelNegocio: esDelNegocio, calificar: calificar, aCache: aCache, deCache: deCache, partirEnTrozos: partirEnTrozos, bytesUtf8: bytesUtf8
   };
 }
