@@ -1,0 +1,437 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../widgets/common.dart';
+import 'sheets_api.dart';
+import 'sheets_models.dart';
+
+/// Color de cada estado de la columna "Estado" de la hoja.
+Color statusColor(String status) => switch (status) {
+      'Contactado' => const Color(0xFF42A5F5),
+      'No contesta' => const Color(0xFFFFA726),
+      'Respondió' => const Color(0xFF26C6DA),
+      'Interesado' => const Color(0xFF66BB6A),
+      'Agendado' => const Color(0xFFAB47BC),
+      'Inscrito' => const Color(0xFF26A69A),
+      'No interesado' => const Color(0xFFEF5350),
+      'Número equivocado' => const Color(0xFFEF5350),
+      _ => const Color(0xFF90A4AE),
+    };
+
+String shortDate(DateTime d) => DateFormat('d MMM', 'es').format(d);
+
+/// "1 llamada", "3 llamadas".
+String plural(int n, String one, String many) => '$n ${n == 1 ? one : many}';
+
+/// true si la fecha ya pasó (antes de hoy).
+bool isOverdue(DateTime d) {
+  final now = DateTime.now();
+  return d.isBefore(DateTime(now.year, now.month, now.day));
+}
+
+/// Fecha de seguimiento: "Viernes 18 dic" o "Vencido · Viernes 18 dic".
+String followUpLabel(DateTime d) =>
+    '${isOverdue(d) ? 'Vencido · ' : ''}${appointmentLabel(d, withTime: false)}';
+
+/// Resumen de intentos: "No contestó 2 veces (20/12, 21/12)".
+String? attemptsLabel(SheetContact c) {
+  final parts = <String>[
+    if (c.calls > 0) plural(c.calls, 'llamada', 'llamadas'),
+    if (c.whatsapps > 0) '${c.whatsapps} WhatsApp',
+    if (c.noAnswerCount > 0)
+      'no contestó ${c.noAnswerCount} ${c.noAnswerCount == 1 ? 'vez' : 'veces'}'
+          '${c.noAnswerDates.isEmpty ? '' : ' (${c.noAnswerDates})'}',
+    if (c.answeredOn != null) 'contestó el ${shortDate(c.answeredOn!)}',
+  ];
+  if (parts.isEmpty) return null;
+  final text = parts.join(' · ');
+  return text[0].toUpperCase() + text.substring(1);
+}
+
+/// Tarjeta de un contacto en "Hoy" y en la búsqueda.
+class SheetContactCard extends StatelessWidget {
+  const SheetContactCard({
+    super.key,
+    required this.contact,
+    required this.onTap,
+    required this.onCall,
+    required this.onWhatsapp,
+    this.done = false,
+    this.showFollowUp = false,
+  });
+
+  final SheetContact contact;
+  final VoidCallback onTap;
+  final VoidCallback onCall;
+  final VoidCallback onWhatsapp;
+  final bool done;
+  final bool showFollowUp;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final c = contact;
+    final attempts = attemptsLabel(c);
+    final followUp = c.nextFollowUp;
+    const green = Color(0xFF2EBD85);
+    return Opacity(
+      opacity: done ? 0.55 : 1,
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    if (done) ...[
+                      const Icon(Icons.check_circle, color: green, size: 20),
+                      const SizedBox(width: 6),
+                    ],
+                    Expanded(
+                      child: Text(
+                        c.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    if (c.grade.isNotEmpty)
+                      Pill(label: c.grade, color: gold),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  [c.segment, c.city].where((s) => s.isNotEmpty).join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: theme.colorScheme.outline),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    Pill(
+                      label: c.status.isEmpty ? 'Pendiente' : c.status,
+                      color: statusColor(c.status),
+                    ),
+                    if (c.lastChannel.isNotEmpty && c.lastContact != null)
+                      Pill(
+                        label: '${c.lastChannel == 'WhatsApp' ? '💬' : '📞'} '
+                            '${shortDate(c.lastContact!)}',
+                        color: theme.colorScheme.outline,
+                      ),
+                  ],
+                ),
+                if (attempts != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(attempts, style: theme.textTheme.bodySmall),
+                  ),
+                if (c.nextStep.isNotEmpty || (showFollowUp && followUp != null))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      '➡️ ${[
+                        if (c.nextStep.isNotEmpty) c.nextStep,
+                        if (showFollowUp && followUp != null) followUpLabel(followUp),
+                      ].join(' · ')}',
+                      style: TextStyle(
+                        color: showFollowUp && followUp != null && isOverdue(followUp)
+                            ? theme.colorScheme.error
+                            : gold,
+                      ),
+                    ),
+                  ),
+                Row(
+                  children: [
+                    TextButton.icon(
+                      onPressed: c.phone.isEmpty ? null : onCall,
+                      icon: const Icon(Icons.call_outlined, color: green, size: 20),
+                      label: const Text('Llamar', style: TextStyle(color: green)),
+                    ),
+                    TextButton.icon(
+                      onPressed: c.phone.isEmpty ? null : onWhatsapp,
+                      icon: const Icon(Icons.chat_outlined, color: green, size: 20),
+                      label: const Text('WhatsApp', style: TextStyle(color: green)),
+                    ),
+                    const Spacer(),
+                    const Icon(Icons.chevron_right),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Pide el resultado de una llamada o un WhatsApp y lo guarda en la hoja.
+/// Devuelve el contacto actualizado, o null si se canceló.
+Future<SheetContact?> showLogResultSheet(
+  BuildContext context,
+  SheetsApi api,
+  SheetContact contact, {
+  required bool whatsapp,
+}) {
+  return showModalBottomSheet<SheetContact>(
+    context: context,
+    isScrollControlled: true,
+    builder: (_) => _LogResultSheet(api: api, contact: contact, whatsapp: whatsapp),
+  );
+}
+
+class _LogResultSheet extends StatefulWidget {
+  const _LogResultSheet({
+    required this.api,
+    required this.contact,
+    required this.whatsapp,
+  });
+
+  final SheetsApi api;
+  final SheetContact contact;
+  final bool whatsapp;
+
+  @override
+  State<_LogResultSheet> createState() => _LogResultSheetState();
+}
+
+class _LogResultSheetState extends State<_LogResultSheet> {
+  final _noteController = TextEditingController();
+  final _stepController = TextEditingController();
+  late bool _whatsapp = widget.whatsapp;
+  ContactResult? _result;
+  String _status = 'Respondió';
+  DateTime? _nextDate;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    _stepController.dispose();
+    super.dispose();
+  }
+
+  bool get _answered =>
+      _result == ContactResult.answered || _result == ContactResult.replied;
+
+  List<(ContactResult, String, IconData)> get _options => _whatsapp
+      ? const [
+          (ContactResult.sent, 'Mensaje enviado', Icons.send_outlined),
+          (ContactResult.replied, 'Respondió', Icons.mark_chat_read_outlined),
+          (ContactResult.noAnswer, 'No respondió', Icons.schedule_outlined),
+          (ContactResult.wrongNumber, 'Número equivocado', Icons.phonelink_erase_outlined),
+        ]
+      : const [
+          (ContactResult.noAnswer, 'No contestó', Icons.phone_missed_outlined),
+          (ContactResult.answered, 'Contestó', Icons.phone_in_talk_outlined),
+          (ContactResult.wrongNumber, 'Número equivocado', Icons.phonelink_erase_outlined),
+        ];
+
+  /// Qué pasará después, para que se vea antes de guardar.
+  String get _preview {
+    if (_nextDate != null || _stepController.text.trim().isNotEmpty) {
+      return [
+        if (_stepController.text.trim().isNotEmpty) _stepController.text.trim(),
+        if (_nextDate != null) appointmentLabel(_nextDate!, withTime: false),
+      ].join(' · ');
+    }
+    return switch (_result) {
+      ContactResult.noAnswer => _whatsapp
+          ? 'Mañana: llamar'
+          : 'Mañana: volver a llamar o escribir por WhatsApp',
+      ContactResult.sent => 'Mañana: confirmar si respondió; si no, llamar',
+      ContactResult.wrongNumber => 'Sale de los bloques: buscar el número correcto',
+      ContactResult.answered || ContactResult.replied => switch (_status) {
+          'Interesado' => 'En 2 días: enviar información y agendar',
+          'Agendado' => 'Mañana: confirmar la cita',
+          'No interesado' => 'Sin seguimiento',
+          'Inscrito' => 'Acompañar el arranque',
+          _ => 'En 3 días: hacer seguimiento',
+        },
+      null => '',
+    };
+  }
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _nextDate ?? now.add(const Duration(days: 1)),
+      firstDate: DateTime(now.year, now.month, now.day),
+      lastDate: DateTime(now.year + 2),
+      helpText: 'Próximo seguimiento',
+    );
+    if (picked != null) setState(() => _nextDate = picked);
+  }
+
+  Future<void> _save() async {
+    final result = _result;
+    if (result == null) return;
+    setState(() => _saving = true);
+    try {
+      final updated = await widget.api.log(
+        widget.contact,
+        whatsapp: _whatsapp,
+        result: result,
+        status: _answered ? _status : null,
+        note: _noteController.text,
+        nextDate: _nextDate,
+        nextStep: _stepController.text,
+      );
+      if (mounted) Navigator.of(context).pop(updated);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showSnack(context, '$e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+          16, 16, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('¿Cómo te fue con ${widget.contact.name}?',
+                style: theme.textTheme.titleLarge),
+            const SizedBox(height: 12),
+            SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: false, label: Text('📞 Llamada')),
+                ButtonSegment(value: true, label: Text('💬 WhatsApp')),
+              ],
+              selected: {_whatsapp},
+              onSelectionChanged: (v) => setState(() {
+                _whatsapp = v.first;
+                _result = null;
+              }),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final (result, label, icon) in _options)
+                  ChoiceChip(
+                    avatar: Icon(icon, size: 18),
+                    label: Text(label),
+                    selected: _result == result,
+                    onSelected: (_) => setState(() => _result = result),
+                  ),
+              ],
+            ),
+            if (_answered) ...[
+              const SizedBox(height: 16),
+              Text('¿Cómo quedó?', style: theme.textTheme.labelLarge),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final s in answeredStatuses)
+                    ChoiceChip(
+                      label: Text(s),
+                      selected: _status == s,
+                      selectedColor: statusColor(s).withValues(alpha: 0.3),
+                      onSelected: (_) => setState(() => _status = s),
+                    ),
+                ],
+              ),
+            ],
+            if (_result != null) ...[
+              const SizedBox(height: 16),
+              TextField(
+                controller: _noteController,
+                minLines: 2,
+                maxLines: 5,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  hintText: 'Nota (opcional): qué dijo, qué quedó pendiente...',
+                ),
+              ),
+              const SizedBox(height: 12),
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: const Text('Cambiar el siguiente paso'),
+                subtitle: Text(_preview, style: const TextStyle(color: gold)),
+                children: [
+                  TextField(
+                    controller: _stepController,
+                    textCapitalization: TextCapitalization.sentences,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      hintText: 'Ej: Llamarlo después de las 6 p. m.',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: _pickDate,
+                      icon: const Icon(Icons.event_outlined),
+                      label: Text(_nextDate == null
+                          ? 'Elegir fecha del seguimiento'
+                          : appointmentLabel(_nextDate!, withTime: false)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: _saving ? null : _save,
+                child: _saving
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Guardar en la hoja'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Abre la llamada o el WhatsApp y enseguida pide el resultado, para que
+/// al volver a la app solo haya que tocar cómo fue.
+Future<SheetContact?> contactAndLog(
+  BuildContext context,
+  SheetsApi api,
+  SheetContact contact, {
+  required bool whatsapp,
+}) async {
+  if (whatsapp) {
+    await whatsappPhone(context, contact.phone, text: contact.message);
+  } else {
+    await callPhone(context, contact.phone);
+  }
+  if (!context.mounted) return null;
+  final updated = await showLogResultSheet(context, api, contact, whatsapp: whatsapp);
+  if (updated != null && context.mounted) {
+    final next = [
+      if (updated.nextStep.isNotEmpty) updated.nextStep,
+      if (updated.nextFollowUp != null)
+        appointmentLabel(updated.nextFollowUp!, withTime: false),
+    ].join(' · ');
+    showSnack(context, next.isEmpty ? 'Guardado ✅' : 'Guardado ✅ Siguiente: $next');
+  }
+  return updated;
+}

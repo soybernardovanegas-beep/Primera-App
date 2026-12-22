@@ -1,0 +1,420 @@
+import 'package:flutter/material.dart';
+
+import '../theme.dart';
+import '../widgets/common.dart';
+import 'sheets_api.dart';
+import 'sheets_contacts_screen.dart';
+import 'sheets_models.dart';
+import 'today_screen.dart';
+
+/// Mi Red Sheets: la versión de Mi Red conectada a la hoja de Google Sheets.
+class MiRedSheetsApp extends StatelessWidget {
+  const MiRedSheetsApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Mi Red Sheets',
+      debugShowCheckedModeBanner: false,
+      theme: buildMiRedTheme(),
+      home: const _SheetsGate(),
+    );
+  }
+}
+
+/// Muestra la conexión con la hoja si aún no está configurada.
+class _SheetsGate extends StatefulWidget {
+  const _SheetsGate();
+
+  @override
+  State<_SheetsGate> createState() => _SheetsGateState();
+}
+
+class _SheetsGateState extends State<_SheetsGate> {
+  SheetsConnection? _connection;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    SheetsConnection.load().then((c) {
+      if (mounted) {
+        setState(() {
+          _connection = c;
+          _loading = false;
+        });
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    final connection = _connection;
+    if (connection == null) {
+      return SheetsSetupScreen(
+        onConnected: (c) => setState(() => _connection = c),
+      );
+    }
+    return SheetsShell(
+      api: SheetsApi(connection),
+      onDisconnect: () async {
+        await SheetsConnection.clear();
+        if (mounted) setState(() => _connection = null);
+      },
+    );
+  }
+}
+
+/// Pegar la dirección de la aplicación web y el token de la hoja.
+class SheetsSetupScreen extends StatefulWidget {
+  const SheetsSetupScreen({super.key, required this.onConnected});
+
+  final ValueChanged<SheetsConnection> onConnected;
+
+  @override
+  State<SheetsSetupScreen> createState() => _SheetsSetupScreenState();
+}
+
+class _SheetsSetupScreenState extends State<SheetsSetupScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _url = TextEditingController();
+  final _token = TextEditingController();
+  bool _testing = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _url.dispose();
+    _token.dispose();
+    super.dispose();
+  }
+
+  Future<void> _connect() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _testing = true;
+      _error = null;
+    });
+    final connection =
+        SheetsConnection(url: _url.text.trim(), token: _token.text.trim());
+    try {
+      final info = await SheetsApi(connection).ping();
+      await connection.save();
+      if (!mounted) return;
+      showSnack(context, 'Conectado a "${info.name}" ✅');
+      widget.onConnected(connection);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _testing = false;
+          _error = '$e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      body: SafeArea(
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.all(24),
+            children: [
+              const SizedBox(height: 24),
+              Text.rich(
+                TextSpan(children: [
+                  const TextSpan(text: 'Mi'),
+                  TextSpan(text: 'Red', style: TextStyle(color: theme.colorScheme.primary)),
+                  const TextSpan(text: ' Sheets 📊'),
+                ]),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.headlineMedium
+                    ?.copyWith(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Conecta la app con tu hoja de Google Sheets. En la hoja abre el '
+                'menú "Mi Red App → Ver datos de conexión para la app" y copia '
+                'los dos datos aquí.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 24),
+              TextFormField(
+                controller: _url,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: 'Dirección de la aplicación web',
+                  hintText: 'https://script.google.com/macros/s/.../exec',
+                ),
+                validator: (v) => SheetsConnection.validateUrl(v ?? ''),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _token,
+                decoration: const InputDecoration(labelText: 'Token'),
+                validator: (v) =>
+                    (v ?? '').trim().length < 16 ? 'Pega el token completo' : null,
+              ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: Text(_error!,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: theme.colorScheme.error)),
+                ),
+              const SizedBox(height: 24),
+              FilledButton(
+                onPressed: _testing ? null : _connect,
+                child: _testing
+                    ? const SizedBox(
+                        width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Text('Conectar'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Navegación: Hoy · Contactos · Registro · Ajustes.
+class SheetsShell extends StatefulWidget {
+  const SheetsShell({super.key, required this.api, required this.onDisconnect});
+
+  final SheetsApi api;
+  final VoidCallback onDisconnect;
+
+  @override
+  State<SheetsShell> createState() => _SheetsShellState();
+}
+
+class _SheetsShellState extends State<SheetsShell> {
+  int _index = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final api = widget.api;
+    final body = switch (_index) {
+      0 => TodayScreen(key: const ValueKey('hoy'), api: api),
+      1 => SheetsContactsScreen(key: const ValueKey('contactos'), api: api),
+      2 => DailyLogScreen(key: const ValueKey('registro'), api: api),
+      _ => SheetsSettingsScreen(api: api, onDisconnect: widget.onDisconnect),
+    };
+    return Scaffold(
+      body: SafeArea(bottom: false, child: body),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _index,
+        onDestinationSelected: (i) => setState(() => _index = i),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.today_outlined), label: 'Hoy'),
+          NavigationDestination(icon: Icon(Icons.people_outline), label: 'Contactos'),
+          NavigationDestination(icon: Icon(Icons.auto_awesome_outlined), label: 'Registro'),
+          NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Ajustes'),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Registro diario IA": un resumen por día, escrito por Gemini.
+class DailyLogScreen extends StatefulWidget {
+  const DailyLogScreen({super.key, required this.api});
+
+  final SheetsApi api;
+
+  @override
+  State<DailyLogScreen> createState() => _DailyLogScreenState();
+}
+
+class _DailyLogScreenState extends State<DailyLogScreen> {
+  List<DailyLog>? _logs;
+  String? _error;
+  bool _generating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final logs = await widget.api.dailyLogs();
+      if (mounted) {
+        setState(() {
+          _logs = logs;
+          _error = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    }
+  }
+
+  Future<void> _generate() async {
+    setState(() => _generating = true);
+    try {
+      await widget.api.summarizeToday();
+      await _load();
+    } catch (e) {
+      if (mounted) showSnack(context, '$e');
+    } finally {
+      if (mounted) setState(() => _generating = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final logs = _logs;
+    if (logs == null) {
+      return _error == null
+          ? const Center(child: CircularProgressIndicator())
+          : sheetsErrorView(_error!, _load);
+    }
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+        children: [
+          const ScreenHeader(
+            title: 'Registro diario',
+            subtitle: 'Cada noche la hoja resume tu día con Gemini.',
+          ),
+          FilledButton.icon(
+            onPressed: _generating ? null : _generate,
+            icon: _generating
+                ? const SizedBox(
+                    width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.auto_awesome),
+            label: Text(_generating ? 'Generando…' : 'Generar el registro de hoy'),
+          ),
+          const SizedBox(height: 12),
+          if (logs.isEmpty)
+            const EmptyState(
+              icon: Icons.auto_awesome_outlined,
+              message: 'Aún no hay días registrados. El primero aparece esta noche.',
+            ),
+          for (final log in logs)
+            SectionCard(
+              title: appointmentLabel(log.date, withTime: false),
+              icon: Icons.event_note_outlined,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      Pill(label: '📞 ${log.stats.calls}'),
+                      Pill(label: '💬 ${log.stats.whatsapps}'),
+                      Pill(label: '✅ ${log.stats.answered}', color: const Color(0xFF2EBD85)),
+                      Pill(label: '🔕 ${log.stats.noAnswer}', color: const Color(0xFFFFA726)),
+                      if (log.stats.interested > 0)
+                        Pill(label: '⭐ ${log.stats.interested}', color: const Color(0xFF66BB6A)),
+                      Pill(
+                        label: 'Bloque ${log.stats.contactedFromBlock}/${log.stats.assigned}',
+                        color: theme.colorScheme.outline,
+                      ),
+                      if (log.stats.carriedOver > 0)
+                        Pill(
+                          label: '↪ ${log.stats.carriedOver} a mañana',
+                          color: theme.colorScheme.outline,
+                        ),
+                    ],
+                  ),
+                  if (log.summary.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text(log.summary),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Ajustes: qué hoja está conectada y cómo desconectarla.
+class SheetsSettingsScreen extends StatefulWidget {
+  const SheetsSettingsScreen({super.key, required this.api, required this.onDisconnect});
+
+  final SheetsApi api;
+  final VoidCallback onDisconnect;
+
+  @override
+  State<SheetsSettingsScreen> createState() => _SheetsSettingsScreenState();
+}
+
+class _SheetsSettingsScreenState extends State<SheetsSettingsScreen> {
+  SheetInfo? _info;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.api.ping().then((info) {
+      if (mounted) setState(() => _info = info);
+    }).catchError((Object e) {
+      if (mounted) setState(() => _error = '$e');
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final info = _info;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      children: [
+        const ScreenHeader(title: 'Ajustes'),
+        SectionCard(
+          title: 'Hoja conectada',
+          icon: Icons.table_chart_outlined,
+          child: info == null
+              ? Text(_error ?? 'Consultando…')
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(info.name, style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: 8),
+                    Text('Bloque diario: ${info.blockSize} prospectos'),
+                    Text(info.hasGemini
+                        ? 'Resumen diario con Gemini: activado ✅'
+                        : 'Resumen diario con Gemini: falta guardar la clave '
+                            '(menú Mi Red App → Guardar clave de Gemini).'),
+                    const SizedBox(height: 8),
+                    Text(
+                      'El tamaño del bloque y la hora del resumen se cambian en la '
+                      'pestaña "App Mi Red" de la hoja.',
+                      style: TextStyle(color: Theme.of(context).colorScheme.outline),
+                    ),
+                  ],
+                ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.link_off),
+            title: const Text('Desconectar la hoja'),
+            subtitle: const Text('Para conectar otra hoja o cambiar el token'),
+            onTap: () async {
+              final ok = await confirm(context,
+                  title: '¿Desconectar la hoja?',
+                  message: 'Tus datos siguen en la hoja; solo se borra la conexión '
+                      'de este teléfono.',
+                  action: 'Desconectar');
+              if (ok) widget.onDisconnect();
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}

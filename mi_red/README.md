@@ -1,8 +1,45 @@
 # Mi Red 💎
 
 CRM para tu negocio de network marketing, pensado para el celular Android
-(también compila para iOS). Tus datos viven en Supabase: no se pierden si
-cambias de teléfono y puedes usar varios dispositivos.
+(también compila para iOS). Del mismo código salen **dos apps**, que se
+pueden instalar juntas:
+
+| App | Dónde guarda los datos | Ícono |
+|---|---|---|
+| **Mi Red** | Supabase (lo que se describe abajo) | Diamante dorado |
+| **Mi Red Sheets** | Tu hoja de Google Sheets *lista mia diciembre 2026* | Diamante verde |
+
+## Mi Red Sheets (conectada a Google Sheets)
+
+Trabaja directamente sobre la pestaña **Contactos calificados** de tu hoja,
+sin cambiar tus fórmulas, tandas ni embudo.
+
+- **Hoy:** el bloque de prospectos del día (25 por defecto, se cambia en la
+  pestaña *App Mi Red*) y los seguimientos que vencen. Los del bloque que
+  no contactes **pasan solos al día siguiente**. El bloque se llena primero
+  con los que marcaste en **Acción** y luego por **Prioridad**.
+- **Llamar / WhatsApp:** abre la llamada o el chat (con el mensaje de tu
+  pestaña *Mensajes* según el segmento) y al volver pide cómo te fue:
+  - *No contestó:* suma 1 a las veces sin respuesta, guarda la fecha y
+    queda para mañana: volver a llamar o escribir por WhatsApp.
+  - *Mensaje enviado:* mañana aparece "Confirmar si respondió; si no,
+    llamar".
+  - *Contestó / Respondió:* guarda la fecha en que contestó y cómo quedó
+    (Respondió, Interesado, Agendado, No interesado, Inscrito), con su
+    siguiente paso.
+  - *Número equivocado:* lo marca y lo saca de bloques y seguimientos.
+- **Contactos:** busca entre tus 11.600 contactos y agrega nuevos (quedan
+  al final de la hoja y, si quieres, en el bloque de hoy).
+- **Registro:** un resumen por día escrito por **Gemini** con tu clave
+  (pestaña *Registro diario IA*); cada llamada y WhatsApp queda en
+  *Registro de contactos*.
+
+La lógica vive en un programa de Apps Script dentro de tu hoja
+([`sheets_backend/Codigo.gs`](sheets_backend/Codigo.gs)), que arma los
+bloques cada madrugada aunque no abras la app. Instalación paso a paso:
+[`sheets_backend/INSTALAR.md`](sheets_backend/INSTALAR.md).
+
+# Mi Red (con Supabase)
 
 ## Pantallas
 
@@ -107,22 +144,25 @@ Instagram"), la app no intenta llamar.
 
 ## Instalar en tu Android
 
-Con el teléfono conectado por USB (y la depuración USB activada en
-*Opciones de desarrollador*):
+Lo más fácil: descarga los APK que compila **GitHub Actions** en cada
+cambio (pestaña *Actions* del repositorio → "Mi Red APK" → *Artifacts*):
+`mi-red-apk` y `mi-red-sheets-apk`.
+
+Para compilar en tu computadora hay que indicar cuál de las dos apps:
 
 ```bash
 flutter pub get
-flutter run -d <dispositivo-android>
+# Mi Red (Supabase)
+flutter run --flavor supabase -t lib/main.dart
+flutter build apk --release --flavor supabase -t lib/main.dart
+# Mi Red Sheets (Google Sheets)
+flutter run --flavor sheets -t lib/main_sheets.dart
+flutter build apk --release --flavor sheets -t lib/main_sheets.dart
 ```
 
-O genera un APK para instalarlo sin cable:
-
-```bash
-flutter build apk --release
-```
-
-El archivo queda en `build/app/outputs/flutter-apk/app-release.apk`. Pásalo
-al teléfono y ábrelo; Android te pedirá permitir instalar apps de origen
+Los archivos quedan en `build/app/outputs/flutter-apk/`
+(`app-supabase-release.apk` y `app-sheets-release.apk`). Pásalos al
+teléfono y ábrelos; Android te pedirá permitir instalar apps de origen
 desconocido. La primera vez, acepta el permiso de **notificaciones** para
 recibir los avisos de tus recordatorios.
 
@@ -136,9 +176,9 @@ administrada) están en [`PLAY_STORE.md`](PLAY_STORE.md).
 
 ## Nombre e ícono
 
-- En el teléfono la app aparece como **Mi Red**; el nombre se define en
-  `android/app/src/main/AndroidManifest.xml` (`android:label`) y en
-  `ios/Runner/Info.plist` (`CFBundleDisplayName`).
+- En el teléfono las apps aparecen como **Mi Red** y **Mi Red Sheets**; en
+  Android el nombre de cada una se define en `android/app/build.gradle.kts`
+  (`productFlavors`) y en iOS en `ios/Runner/Info.plist`.
 - El ícono es un diamante formado por una red de contactos, en dorado sobre
   fondo oscuro. Incluye la versión adaptable de Android (círculo, gota,
   cuadrado), la monocromática para los íconos temáticos de Android 13+, la
@@ -148,15 +188,24 @@ administrada) están en [`PLAY_STORE.md`](PLAY_STORE.md).
 
   ```bash
   pip install pillow
-  python3 tool/make_icon.py
-  dart run flutter_launcher_icons
+  python3 tool/make_icon.py                       # ícono dorado (Mi Red)
+  dart run flutter_launcher_icons -f pubspec.yaml
+  python3 tool/make_icon.py --sheets              # ícono verde (Mi Red Sheets)
+  dart run flutter_launcher_icons                 # usa flutter_launcher_icons-sheets.yaml
   ```
 
 ## Estructura
 
 ```
 lib/
-  main.dart                        Supabase, tema oscuro/dorado, avisos, auth → app
+  main.dart                        Mi Red: Supabase, avisos, auth → app
+  main_sheets.dart                 Mi Red Sheets: entrada de la versión con Google Sheets
+  theme.dart                       Tema oscuro/dorado compartido por las dos apps
+  sheets/                          Pantallas y cliente de Mi Red Sheets
+sheets_backend/
+  Codigo.gs                        Programa de la hoja (Apps Script): bloques, registro, Gemini
+  INSTALAR.md                      Cómo instalarlo en la hoja y conectar la app
+  codigo.test.js                   Pruebas de su lógica (node --test sheets_backend/codigo.test.js)
   content/guides.dart              Textos de guías y guiones (editables en la app)
   content/message_templates.dart   Plantillas de "Sugerir"
   models/contact.dart              Contacto, etapas, enfoque, temperatura, "Avanzar"

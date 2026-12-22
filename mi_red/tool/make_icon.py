@@ -1,6 +1,10 @@
 """Genera el ícono de Mi Red: un diamante formado por una red de contactos.
 
-Uso (requiere Pillow):  python3 tool/make_icon.py && dart run flutter_launcher_icons
+Uso (requiere Pillow):
+  python3 tool/make_icon.py             ícono dorado de Mi Red
+  python3 tool/make_icon.py --sheets    ícono verde de Mi Red Sheets
+  dart run flutter_launcher_icons -f pubspec.yaml   tamaños del ícono dorado
+  dart run flutter_launcher_icons                   tamaños del verde (variante sheets)
 
 Crea en assets/icon/:
   icon.png             ícono completo (iOS y Android antiguos)
@@ -9,6 +13,7 @@ Crea en assets/icon/:
 y en android/.../res/drawable-*/ic_notification.png la silueta blanca que
 Android muestra en la barra de notificaciones.
 """
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
@@ -20,6 +25,7 @@ BG_BOTTOM = (18, 14, 11)
 GOLD_LIGHT = (240, 210, 140)
 GOLD = (201, 164, 92)
 GOLD_DARK = (150, 115, 55)
+TOP_NODE = GOLD_LIGHT
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'assets' / 'icon'
@@ -78,7 +84,7 @@ def emblem(size):
         node(c, 0.045, GOLD)
     for c in (top[0], top[2]):
         node(c, 0.052, GOLD)
-    node(top[1], 0.075, GOLD_LIGHT)  # tú, en la cima de tu red
+    node(top[1], 0.075, TOP_NODE)  # tú, en la cima de tu red
 
     return img.resize((size, size), Image.LANCZOS)
 
@@ -96,6 +102,24 @@ def background(size):
     gd.ellipse([c - r, c - r * 0.95, c + r, c + r * 0.95], fill=GOLD + (70,))
     glow = glow.filter(ImageFilter.GaussianBlur(size * 0.09))
     return Image.alpha_composite(bg.convert('RGBA'), glow)
+
+
+def usar_paleta_sheets():
+    """Mi Red Sheets: la red en verde (Google Sheets) y tú en dorado arriba."""
+    global GOLD, GOLD_DARK, TOP_NODE
+    GOLD = (52, 168, 83)
+    GOLD_DARK = (24, 110, 52)
+    TOP_NODE = GOLD_LIGHT
+
+
+def main_sheets():
+    usar_paleta_sheets()
+    full = background(SIZE)
+    full.alpha_composite(emblem(SIZE))
+    full.convert('RGB').save(OUT / 'icon_sheets.png')
+    fg = emblem(SIZE)
+    fg.save(OUT / 'icon_sheets_foreground.png')
+    white_silhouette(fg).save(OUT / 'icon_sheets_monochrome.png')
 
 
 def main():
@@ -131,4 +155,4 @@ def white_silhouette(img):
 
 
 if __name__ == '__main__':
-    main()
+    main_sheets() if '--sheets' in sys.argv else main()

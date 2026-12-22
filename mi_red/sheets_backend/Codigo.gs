@@ -1,0 +1,870 @@
+/**
+ * Mi Red Sheets — programa de la hoja (Google Apps Script).
+ *
+ * Conecta la app "Mi Red Sheets" con la hoja de contactos y la mantiene al
+ * día sola:
+ *   - Cada mañana arma el bloque de prospectos del día y pasa al día
+ *     siguiente los que no se contactaron.
+ *   - Registra cada llamada o WhatsApp: veces que no contestó y sus fechas,
+ *     fecha en que contestó, número equivocado y el siguiente paso.
+ *   - Cada noche escribe el registro del día con un resumen de Gemini.
+ *
+ * Instalación: ver mi_red/sheets_backend/INSTALAR.md en el repositorio.
+ */
+
+// ---------------------------------------------------------------------------
+// Estructura de la hoja
+// ---------------------------------------------------------------------------
+
+var HOJA_CONTACTOS = 'Contactos calificados';
+var HOJA_REGISTRO = 'Registro de contactos';
+var HOJA_DIARIO = 'Registro diario IA';
+var HOJA_CONFIG = 'App Mi Red';
+var HOJA_MENSAJES = 'Mensajes';
+var HOJA_EMBUDO = 'Embudo';
+
+// Columnas de "Contactos calificados" (1 = A). Las de la W en adelante las
+// agrega configurarHoja(); las anteriores ya existían en la hoja.
+var COL = {
+  prioridad: 1, calificacion: 2, puntaje: 3, segmento: 4, nombre: 5,
+  telefono: 6, otrosTelefonos: 7, pais: 8, ciudad: 9, email: 10,
+  direccion: 11, senales: 12, siguienteAccion: 13, linkWa: 14, sno: 15,
+  accion: 16, fechaAccion: 17, estado: 18, ultimoContacto: 19,
+  proximoSeguimiento: 20, notas: 21, nivel: 22,
+  bloque: 23, ultimoCanal: 24, llamadas: 25, whatsapps: 26, noContesto: 27,
+  fechasSinRespuesta: 28, fechaContesto: 29, numeroEquivocado: 30,
+  proximoPaso: 31
+};
+var TOTAL_COLUMNAS = 31;
+var NUEVAS_COLUMNAS = [
+  'Bloque (fecha)', 'Último canal', 'Llamadas', 'WhatsApps',
+  'No contestó (veces)', 'Fechas sin respuesta', 'Fecha contestó',
+  'Número equivocado', 'Próximo paso'
+];
+// Campos de fecha: se guardan como fecha de la hoja (dd/mm/aaaa).
+var CAMPOS_FECHA = ['fechaAccion', 'ultimoContacto', 'proximoSeguimiento',
+  'bloque', 'fechaContesto'];
+
+var ENCABEZADO_REGISTRO = ['Fecha', 'Hora', 'SNo', 'Nombre', 'Teléfono',
+  'Canal', 'Resultado', 'Estado', 'Nota', 'Próximo paso', 'Próximo seguimiento'];
+var ENCABEZADO_DIARIO = ['Fecha', 'Bloque asignado', 'Contactados del bloque',
+  'Pasaron al día siguiente', 'Llamadas', 'WhatsApps', 'Contestaron',
+  'No contestaron', 'Números equivocados', 'Interesados / agendados',
+  'Resumen (Gemini)'];
+
+// Estados que siguen en la fila de prospección (pueden entrar a un bloque).
+var ESTADOS_POR_CONTACTAR = ['', 'Pendiente', 'No contesta'];
+// Estados que se eligen cuando la persona contestó o respondió.
+var ESTADOS_CONTESTO = ['Respondió', 'Interesado', 'Agendado',
+  'No interesado', 'Inscrito'];
+var ESTADO_EQUIVOCADO = 'Número equivocado';
+
+var CONFIG_POR_DEFECTO = {
+  'Tamaño del bloque diario': 25,
+  'Modelo de Gemini': 'gemini-2.5-flash',
+  'Hora del resumen diario (0-23)': 21
+};
+
+// ---------------------------------------------------------------------------
+// Lógica pura (sin acceso a la hoja; se prueba con node en el repositorio)
+// Las fechas son textos 'aaaa-mm-dd'.
+// ---------------------------------------------------------------------------
+
+function sumarDias(iso, dias) {
+  var p = iso.split('-');
+  var d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + dias));
+  return d.toISOString().slice(0, 10);
+}
+
+function ddmm(iso) {
+  var p = iso.split('-');
+  return p[2] + '/' + p[1];
+}
+
+function estaPorContactar(estado) {
+  return ESTADOS_POR_CONTACTAR.indexOf(String(estado || '').trim()) >= 0;
+}
+
+function tieneTelefono(c) {
+  return String(c.telefono || '').replace(/\D/g, '').length >= 7;
+}
+
+function contactadoDesde(c, fecha) {
+  return !!c.ultimoContacto && c.ultimoContacto >= fecha;
+}
+
+function esCandidato(c, hoy) {
+  return !!c.nombre && tieneTelefono(c) && !c.numeroEquivocado &&
+    estaPorContactar(c.estado) && !c.bloque && !contactadoDesde(c, hoy);
+}
+
+/** Orden de los candidatos: marcados con Acción primero, luego prioridad. */
+function compararCandidatos(a, b) {
+  var am = a.accion ? 0 : 1;
+  var bm = b.accion ? 0 : 1;
+  if (am !== bm) return am - bm;
+  var ap = typeof a.prioridad === 'number' ? a.prioridad : Infinity;
+  var bp = typeof b.prioridad === 'number' ? b.prioridad : Infinity;
+  if (ap !== bp) return ap - bp;
+  return a.fila - b.fila;
+}
+
+/**
+ * Arma el bloque de hoy. Los del bloque de un día anterior que no se
+ * contactaron pasan a hoy; después se completa hasta `tamano` con
+ * prospectos nuevos. Devuelve los cambios [{fila, bloque}].
+ */
+function asignarBloques(contactos, hoy, tamano) {
+  var cambios = [];
+  var enBloque = 0;
+  contactos.forEach(function (c) {
+    if (c.bloque && c.bloque < hoy && !contactadoDesde(c, c.bloque) &&
+        estaPorContactar(c.estado) && !c.numeroEquivocado) {
+      cambios.push({ fila: c.fila, bloque: hoy });
+      enBloque++;
+    } else if (c.bloque === hoy) {
+      enBloque++;
+    }
+  });
+  var faltan = tamano - enBloque;
+  if (faltan > 0) {
+    contactos.filter(function (c) { return esCandidato(c, hoy); })
+      .sort(compararCandidatos)
+      .slice(0, faltan)
+      .forEach(function (c) { cambios.push({ fila: c.fila, bloque: hoy }); });
+  }
+  return cambios;
+}
+
+function etiquetaCanal(canal) {
+  return canal === 'whatsapp' ? 'WhatsApp' : 'Llamada';
+}
+
+function etiquetaResultado(canal, resultado) {
+  switch (resultado) {
+    case 'no_contesto': return canal === 'whatsapp' ? 'No respondió' : 'No contestó';
+    case 'contesto': return 'Contestó';
+    case 'enviado': return 'Mensaje enviado';
+    case 'respondio': return 'Respondió';
+    case 'numero_equivocado': return 'Número equivocado';
+  }
+  throw new Error('Resultado desconocido: ' + resultado);
+}
+
+/** Siguiente paso por defecto según el estado en que queda la persona. */
+function pasoPorEstado(estado, hoy) {
+  switch (estado) {
+    case 'Interesado': return { fecha: sumarDias(hoy, 2), paso: 'Enviar información y agendar' };
+    case 'Agendado': return { fecha: sumarDias(hoy, 1), paso: 'Confirmar la cita' };
+    case 'Inscrito': return { fecha: '', paso: 'Acompañar el arranque' };
+    case 'No interesado': return { fecha: '', paso: '' };
+    default: return { fecha: sumarDias(hoy, 3), paso: 'Hacer seguimiento' };
+  }
+}
+
+/**
+ * Aplica una llamada o un WhatsApp a un contacto.
+ * accion = {canal: 'llamada'|'whatsapp', resultado, estado?, nota?,
+ *           proximaFecha?, proximoPaso?}
+ * Devuelve {cambios: {campo: valor}, registro: {...}}.
+ */
+function aplicarAccion(c, accion, hoy, hora) {
+  var canal = accion.canal === 'whatsapp' ? 'whatsapp' : 'llamada';
+  var resultado = accion.resultado;
+  var manana = sumarDias(hoy, 1);
+  var cambios = {
+    accion: etiquetaCanal(canal),
+    fechaAccion: hoy,
+    ultimoContacto: hoy,
+    ultimoCanal: etiquetaCanal(canal)
+  };
+  if (canal === 'llamada') cambios.llamadas = (Number(c.llamadas) || 0) + 1;
+  else cambios.whatsapps = (Number(c.whatsapps) || 0) + 1;
+
+  var estado = c.estado || '';
+  var proximaFecha = c.proximoSeguimiento || '';
+  var proximoPaso = c.proximoPaso || '';
+
+  if (resultado === 'no_contesto') {
+    if (estaPorContactar(estado) || estado === 'Contactado') estado = 'No contesta';
+    cambios.noContesto = (Number(c.noContesto) || 0) + 1;
+    cambios.fechasSinRespuesta = (c.fechasSinRespuesta ? c.fechasSinRespuesta + ', ' : '') + ddmm(hoy);
+    proximaFecha = manana;
+    proximoPaso = canal === 'llamada' ? 'Volver a llamar o escribir por WhatsApp' : 'Llamar';
+  } else if (resultado === 'enviado') {
+    if (estaPorContactar(estado)) estado = 'Contactado';
+    proximaFecha = manana;
+    proximoPaso = 'Confirmar si respondió; si no, llamar';
+  } else if (resultado === 'contesto' || resultado === 'respondio') {
+    estado = ESTADOS_CONTESTO.indexOf(accion.estado) >= 0 ? accion.estado : 'Respondió';
+    cambios.fechaContesto = hoy;
+    var paso = pasoPorEstado(estado, hoy);
+    proximaFecha = paso.fecha;
+    proximoPaso = paso.paso;
+  } else if (resultado === 'numero_equivocado') {
+    estado = ESTADO_EQUIVOCADO;
+    cambios.numeroEquivocado = 'Sí';
+    proximaFecha = '';
+    proximoPaso = 'Buscar el número correcto';
+  } else {
+    throw new Error('Resultado desconocido: ' + resultado);
+  }
+
+  if (accion.proximaFecha) proximaFecha = accion.proximaFecha;
+  if (accion.proximoPaso) proximoPaso = accion.proximoPaso;
+  cambios.estado = estado;
+  cambios.proximoSeguimiento = proximaFecha;
+  cambios.proximoPaso = proximoPaso;
+
+  var nota = String(accion.nota || '').trim();
+  var linea = ddmm(hoy) + ' ' + etiquetaCanal(canal) + ': ' +
+    etiquetaResultado(canal, resultado) + (nota ? ' – ' + nota : '');
+  cambios.notas = c.notas ? c.notas + '\n' + linea : linea;
+
+  return {
+    cambios: cambios,
+    registro: {
+      fecha: hoy, hora: hora || '', sno: c.sno, nombre: c.nombre,
+      telefono: c.telefono, canal: etiquetaCanal(canal),
+      resultado: etiquetaResultado(canal, resultado), estado: estado,
+      nota: nota, proximoPaso: proximoPaso, proximaFecha: proximaFecha
+    }
+  };
+}
+
+/** Números del día a partir del registro y de los bloques. */
+function estadisticasDelDia(registros, contactos, fecha) {
+  var delDia = registros.filter(function (r) { return r.fecha === fecha; });
+  var cuenta = function (f) { return delDia.filter(f).length; };
+  var bloque = contactos.filter(function (c) { return c.bloque === fecha; });
+  var contactadosBloque = bloque.filter(function (c) { return contactadoDesde(c, fecha); }).length;
+  return {
+    fecha: fecha,
+    bloqueAsignado: bloque.length,
+    contactadosBloque: contactadosBloque,
+    pasanAlSiguiente: bloque.filter(function (c) {
+      return !contactadoDesde(c, fecha) && estaPorContactar(c.estado) && !c.numeroEquivocado;
+    }).length,
+    llamadas: cuenta(function (r) { return r.canal === 'Llamada'; }),
+    whatsapps: cuenta(function (r) { return r.canal === 'WhatsApp'; }),
+    contestaron: cuenta(function (r) { return r.resultado === 'Contestó' || r.resultado === 'Respondió'; }),
+    noContestaron: cuenta(function (r) { return r.resultado === 'No contestó' || r.resultado === 'No respondió'; }),
+    equivocados: cuenta(function (r) { return r.resultado === 'Número equivocado'; }),
+    interesados: cuenta(function (r) { return ['Interesado', 'Agendado', 'Inscrito'].indexOf(r.estado) >= 0; }),
+    entradas: delDia
+  };
+}
+
+function plural(n, uno, varios) { return n + ' ' + (n === 1 ? uno : varios); }
+
+function resumenSinIA(s) {
+  if (s.llamadas + s.whatsapps === 0) {
+    return 'No se registraron contactos este día.' +
+      (s.pasanAlSiguiente ? ' ' + plural(s.pasanAlSiguiente, 'prospecto pasó', 'prospectos pasaron') + ' al día siguiente.' : '');
+  }
+  return 'Hiciste ' + plural(s.llamadas, 'llamada', 'llamadas') + ' y enviaste ' + s.whatsapps +
+    ' WhatsApp. Contestaron ' + s.contestaron + ', no contestaron ' +
+    s.noContestaron + (s.equivocados ? ' y hubo ' + plural(s.equivocados, 'número equivocado', 'números equivocados') : '') +
+    '. Interesados o agendados: ' + s.interesados + '. Del bloque contactaste ' +
+    s.contactadosBloque + ' de ' + s.bloqueAsignado + '.';
+}
+
+function primerNombre(nombre) {
+  var limpio = String(nombre || '').replace(/^(lid|pte|ge|socio|don|doña|sr|sra)\.?\s+/i, '');
+  var palabra = (limpio.split(/\s+/)[0] || '').toLowerCase();
+  return palabra.charAt(0).toUpperCase() + palabra.slice(1);
+}
+
+function promptResumen(s) {
+  var detalle = s.entradas.slice(0, 120).map(function (r) {
+    return '- ' + primerNombre(r.nombre) + ' | ' + r.canal + ' | ' + r.resultado +
+      ' | estado: ' + r.estado + (r.nota ? ' | nota: ' + r.nota.slice(0, 160) : '');
+  }).join('\n');
+  return 'Eres el asistente de un emprendedor de network marketing en Colombia. ' +
+    'Escribe en español un registro breve (máximo 120 palabras) de su jornada de ' +
+    'prospección del ' + s.fecha + ', en segunda persona y con tono motivador pero ' +
+    'concreto. Incluye: qué hizo, quiénes mostraron interés (solo primer nombre), ' +
+    'cuántos quedaron pendientes y 2 recomendaciones para mañana. No inventes datos.\n\n' +
+    'Números: llamadas ' + s.llamadas + ', WhatsApp ' + s.whatsapps + ', contestaron ' +
+    s.contestaron + ', no contestaron ' + s.noContestaron + ', números equivocados ' +
+    s.equivocados + ', interesados o agendados ' + s.interesados + ', bloque asignado ' +
+    s.bloqueAsignado + ', contactados del bloque ' + s.contactadosBloque +
+    ', pasan al día siguiente ' + s.pasanAlSiguiente + '.\n\nContactos del día:\n' +
+    (detalle || '(ninguno)');
+}
+
+/** Normaliza texto para buscar sin tildes ni mayúsculas. */
+function normalizar(texto) {
+  return String(texto || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function buscarEn(contactos, consulta, limite) {
+  var q = normalizar(consulta).trim();
+  var digitos = q.replace(/\D/g, '');
+  return contactos.filter(function (c) {
+    if (!q) return true;
+    if (digitos.length >= 4 && String(c.telefono).replace(/\D/g, '').indexOf(digitos) >= 0) return true;
+    return normalizar(c.nombre + ' ' + c.ciudad + ' ' + c.segmento).indexOf(q) >= 0;
+  }).sort(compararCandidatos).slice(0, limite || 50);
+}
+
+/** Teléfono con clave de Colombia: "+57 320 328 7498". */
+function formatearTelefono(telefono) {
+  var d = String(telefono || '').replace(/\D/g, '');
+  if (d.length === 10 && d.charAt(0) === '3') d = '57' + d;
+  if (d.length === 12 && d.indexOf('57') === 0) {
+    return '+57 ' + d.slice(2, 5) + ' ' + d.slice(5, 8) + ' ' + d.slice(8);
+  }
+  return String(telefono || '').trim();
+}
+
+// ---------------------------------------------------------------------------
+// Acceso a la hoja
+// ---------------------------------------------------------------------------
+
+function libro() { return SpreadsheetApp.getActiveSpreadsheet(); }
+function zona() { return libro().getSpreadsheetTimeZone(); }
+function hoyISO() { return Utilities.formatDate(new Date(), zona(), 'yyyy-MM-dd'); }
+function horaActual() { return Utilities.formatDate(new Date(), zona(), 'HH:mm'); }
+
+function aISO(valor) {
+  if (valor instanceof Date) return Utilities.formatDate(valor, zona(), 'yyyy-MM-dd');
+  var t = String(valor || '').trim();
+  var m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+  return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : '';
+}
+
+/** Fecha en el formato de la hoja; la hoja la convierte en fecha real. */
+function aFechaHoja(iso) {
+  if (!iso) return '';
+  var p = iso.split('-');
+  return p[2] + '/' + p[1] + '/' + p[0];
+}
+
+function hojaContactos() {
+  var h = libro().getSheetByName(HOJA_CONTACTOS);
+  if (!h) throw new Error('No existe la pestaña "' + HOJA_CONTACTOS + '"');
+  return h;
+}
+
+function filaAContacto(fila, v) {
+  var g = function (campo) { return v[COL[campo] - 1]; };
+  var prioridad = g('prioridad');
+  return {
+    fila: fila,
+    prioridad: prioridad === '' ? '' : Number(prioridad),
+    calificacion: String(g('calificacion')),
+    segmento: String(g('segmento')),
+    nombre: String(g('nombre')).trim(),
+    telefono: String(g('telefono')),
+    ciudad: String(g('ciudad')),
+    linkWa: String(g('linkWa')),
+    sno: String(g('sno')),
+    accion: String(g('accion')),
+    fechaAccion: aISO(g('fechaAccion')),
+    estado: String(g('estado')),
+    ultimoContacto: aISO(g('ultimoContacto')),
+    proximoSeguimiento: aISO(g('proximoSeguimiento')),
+    notas: String(g('notas')),
+    bloque: aISO(g('bloque')),
+    ultimoCanal: String(g('ultimoCanal')),
+    llamadas: Number(g('llamadas')) || 0,
+    whatsapps: Number(g('whatsapps')) || 0,
+    noContesto: Number(g('noContesto')) || 0,
+    fechasSinRespuesta: String(g('fechasSinRespuesta')),
+    fechaContesto: aISO(g('fechaContesto')),
+    numeroEquivocado: String(g('numeroEquivocado')).toLowerCase() === 'sí' ||
+      String(g('estado')) === ESTADO_EQUIVOCADO,
+    proximoPaso: String(g('proximoPaso'))
+  };
+}
+
+function leerContactos() {
+  var h = hojaContactos();
+  var ultima = h.getLastRow();
+  if (ultima < 2) return [];
+  var valores = h.getRange(2, 1, ultima - 1, TOTAL_COLUMNAS).getValues();
+  var contactos = [];
+  for (var i = 0; i < valores.length; i++) {
+    var c = filaAContacto(i + 2, valores[i]);
+    if (c.nombre || c.telefono) contactos.push(c);
+  }
+  return contactos;
+}
+
+/** Escribe solo los campos cambiados, sin tocar la columna V (fórmula). */
+function escribirCambios(fila, cambios) {
+  var h = hojaContactos();
+  Object.keys(cambios).forEach(function (campo) {
+    var col = COL[campo];
+    if (!col || col === COL.nivel) return;
+    var valor = cambios[campo];
+    if (CAMPOS_FECHA.indexOf(campo) >= 0) valor = aFechaHoja(valor);
+    h.getRange(fila, col).setValue(valor);
+  });
+}
+
+/** Copia del contacto con los cambios ya aplicados (sin releer la hoja). */
+function conCambios(c, cambios) {
+  var nuevo = {};
+  Object.keys(c).forEach(function (k) { nuevo[k] = c[k]; });
+  Object.keys(cambios).forEach(function (k) { nuevo[k] = cambios[k]; });
+  nuevo.numeroEquivocado = c.numeroEquivocado || cambios.numeroEquivocado === 'Sí';
+  return nuevo;
+}
+
+function buscarPorSno(contactos, sno, fila) {
+  var porFila = contactos.filter(function (c) { return c.fila === Number(fila); })[0];
+  if (porFila && porFila.sno === String(sno)) return porFila;
+  return contactos.filter(function (c) { return c.sno === String(sno); })[0];
+}
+
+function leerConfig() {
+  var config = {};
+  Object.keys(CONFIG_POR_DEFECTO).forEach(function (k) { config[k] = CONFIG_POR_DEFECTO[k]; });
+  var h = libro().getSheetByName(HOJA_CONFIG);
+  if (h && h.getLastRow() >= 2) {
+    h.getRange(2, 1, h.getLastRow() - 1, 2).getValues().forEach(function (r) {
+      if (r[0] !== '' && r[1] !== '') config[String(r[0])] = r[1];
+    });
+  }
+  return config;
+}
+
+function tamanoBloque() {
+  var n = Number(leerConfig()['Tamaño del bloque diario']);
+  return n > 0 ? Math.round(n) : 25;
+}
+
+function leerRegistros(desde) {
+  var h = libro().getSheetByName(HOJA_REGISTRO);
+  if (!h || h.getLastRow() < 2) return [];
+  return h.getRange(2, 1, h.getLastRow() - 1, ENCABEZADO_REGISTRO.length).getValues()
+    .map(function (r) {
+      return {
+        fecha: aISO(r[0]), hora: String(r[1]), sno: String(r[2]), nombre: String(r[3]),
+        telefono: String(r[4]), canal: String(r[5]), resultado: String(r[6]),
+        estado: String(r[7]), nota: String(r[8]), proximoPaso: String(r[9]),
+        proximaFecha: aISO(r[10])
+      };
+    })
+    .filter(function (r) { return !desde || r.fecha >= desde; });
+}
+
+function mensajesPorSegmento() {
+  var h = libro().getSheetByName(HOJA_MENSAJES);
+  var mapa = {};
+  if (!h || h.getLastRow() < 4) return mapa;
+  h.getRange(4, 1, h.getLastRow() - 3, 2).getValues().forEach(function (r) {
+    if (r[0]) mapa[String(r[0])] = String(r[1]);
+  });
+  return mapa;
+}
+
+function mensajePara(c, mensajes) {
+  var plantilla = mensajes[c.segmento] || mensajes['Otro'] || 'Hola {nombre}, ¿cómo estás?';
+  return plantilla.replace(/\{nombre\}/g, primerNombre(c.nombre));
+}
+
+/** Lo que la app recibe de cada contacto. */
+function paraApp(c, mensajes) {
+  return {
+    fila: c.fila, sno: c.sno, nombre: c.nombre, telefono: c.telefono,
+    ciudad: c.ciudad, segmento: c.segmento, calificacion: c.calificacion,
+    prioridad: c.prioridad === '' ? null : c.prioridad, estado: c.estado,
+    accion: c.accion, ultimoContacto: c.ultimoContacto,
+    proximoSeguimiento: c.proximoSeguimiento, notas: c.notas.slice(-1500),
+    bloque: c.bloque, ultimoCanal: c.ultimoCanal, llamadas: c.llamadas,
+    whatsapps: c.whatsapps, noContesto: c.noContesto,
+    fechasSinRespuesta: c.fechasSinRespuesta, fechaContesto: c.fechaContesto,
+    numeroEquivocado: c.numeroEquivocado, proximoPaso: c.proximoPaso,
+    mensaje: mensajes ? mensajePara(c, mensajes) : ''
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Tareas diarias
+// ---------------------------------------------------------------------------
+
+/** Arma el bloque de hoy (lo ejecuta un activador cada madrugada). */
+function prepararDia() {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var hoy = hoyISO();
+    var ayer = sumarDias(hoy, -1);
+    var contactos = leerContactos();
+    // Primero se cierra el día anterior (antes de mover su bloque a hoy).
+    if (!filaDiario(ayer)) registrarDia(ayer, contactos);
+    var cambios = asignarBloques(contactos, hoy, tamanoBloque());
+    if (cambios.length) {
+      var h = hojaContactos();
+      var columna = h.getRange(2, COL.bloque, h.getLastRow() - 1, 1).getValues();
+      cambios.forEach(function (x) { columna[x.fila - 2][0] = aFechaHoja(x.bloque); });
+      h.getRange(2, COL.bloque, columna.length, 1).setValues(columna);
+    }
+    PropertiesService.getScriptProperties().setProperty('ULTIMA_PREPARACION', hoy);
+    return cambios.length;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function asegurarDiaPreparado() {
+  if (PropertiesService.getScriptProperties().getProperty('ULTIMA_PREPARACION') !== hoyISO()) {
+    prepararDia();
+  }
+}
+
+function filaDiario(fecha) {
+  var h = libro().getSheetByName(HOJA_DIARIO);
+  if (!h || h.getLastRow() < 2) return 0;
+  var fechas = h.getRange(2, 1, h.getLastRow() - 1, 1).getValues();
+  for (var i = 0; i < fechas.length; i++) {
+    if (aISO(fechas[i][0]) === fecha) return i + 2;
+  }
+  return 0;
+}
+
+/** Escribe (o actualiza) la fila del día en "Registro diario IA". */
+function registrarDia(fecha, contactos) {
+  fecha = fecha || hoyISO();
+  var s = estadisticasDelDia(leerRegistros(fecha), contactos || leerContactos(), fecha);
+  var resumen = s.llamadas + s.whatsapps > 0 ? (resumirConGemini(s) || resumenSinIA(s)) : resumenSinIA(s);
+  var fila = [aFechaHoja(fecha), s.bloqueAsignado, s.contactadosBloque, s.pasanAlSiguiente,
+    s.llamadas, s.whatsapps, s.contestaron, s.noContestaron, s.equivocados,
+    s.interesados, resumen];
+  var h = libro().getSheetByName(HOJA_DIARIO);
+  var existente = filaDiario(fecha);
+  if (existente) h.getRange(existente, 1, 1, fila.length).setValues([fila]);
+  else h.appendRow(fila);
+  return { estadisticas: s, resumen: resumen };
+}
+
+function registrarHoy() { return registrarDia(hoyISO()); }
+
+function resumirConGemini(s) {
+  var clave = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
+  if (!clave) return null;
+  var modelo = String(leerConfig()['Modelo de Gemini'] || 'gemini-2.5-flash').trim();
+  try {
+    var respuesta = UrlFetchApp.fetch(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelo) + ':generateContent',
+      {
+        method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+        headers: { 'x-goog-api-key': clave },
+        payload: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: promptResumen(s) }] }],
+          generationConfig: { temperature: 0.4, maxOutputTokens: 2048 }
+        })
+      });
+    if (respuesta.getResponseCode() !== 200) {
+      console.warn('Gemini respondió ' + respuesta.getResponseCode() + ': ' + respuesta.getContentText().slice(0, 300));
+      return null;
+    }
+    var datos = JSON.parse(respuesta.getContentText());
+    var partes = (((datos.candidates || [])[0] || {}).content || {}).parts || [];
+    var texto = partes.map(function (p) { return p.text || ''; }).join('').trim();
+    return texto || null;
+  } catch (e) {
+    console.warn('No se pudo llamar a Gemini: ' + e);
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// API para la app (aplicación web)
+// ---------------------------------------------------------------------------
+
+function doGet(e) { return responder(e && e.parameter ? e.parameter : {}); }
+
+function doPost(e) {
+  var datos = {};
+  try { datos = JSON.parse(e.postData.contents); } catch (err) { datos = {}; }
+  return responder(datos);
+}
+
+function responder(datos) {
+  var salida;
+  try {
+    var token = PropertiesService.getScriptProperties().getProperty('APP_TOKEN');
+    if (!token || datos.token !== token) throw new Error('Token inválido');
+    salida = { ok: true, datos: ejecutar(String(datos.accion || ''), datos) };
+  } catch (e) {
+    salida = { ok: false, error: String(e && e.message ? e.message : e) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(salida))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function ejecutar(accion, d) {
+  switch (accion) {
+    case 'hoy': return accionHoy();
+    case 'buscar': return accionBuscar(d.q, d.limite);
+    case 'contacto': return accionContacto(d.sno, d.fila);
+    case 'registrar': return conBloqueo(function () { return accionRegistrar(d); });
+    case 'agregar': return conBloqueo(function () { return accionAgregar(d); });
+    case 'diario': return accionDiario();
+    case 'resumir': return conBloqueo(function () { return registrarHoy(); });
+    case 'ping': return {
+      hoja: libro().getName(), hoy: hoyISO(), tamanoBloque: tamanoBloque(),
+      gemini: !!PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY'),
+      segmentos: Object.keys(mensajesPorSegmento()).filter(function (k) { return k !== 'Otro'; })
+    };
+  }
+  throw new Error('Acción desconocida: ' + accion);
+}
+
+function conBloqueo(fn) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+function accionHoy() {
+  asegurarDiaPreparado();
+  var hoy = hoyISO();
+  var contactos = leerContactos();
+  var mensajes = mensajesPorSegmento();
+  var bloque = contactos.filter(function (c) { return c.bloque === hoy; })
+    .sort(function (a, b) {
+      var ah = contactadoDesde(a, hoy) ? 1 : 0;
+      var bh = contactadoDesde(b, hoy) ? 1 : 0;
+      return ah - bh || compararCandidatos(a, b);
+    });
+  var seguimientos = contactos.filter(function (c) {
+    return c.proximoSeguimiento && c.proximoSeguimiento <= hoy && !c.numeroEquivocado &&
+      ['Inscrito', 'No interesado'].indexOf(c.estado) < 0;
+  }).sort(function (a, b) {
+    return a.proximoSeguimiento < b.proximoSeguimiento ? -1 : a.proximoSeguimiento > b.proximoSeguimiento ? 1 : 0;
+  }).slice(0, 150);
+  var s = estadisticasDelDia(leerRegistros(hoy), contactos, hoy);
+  delete s.entradas;
+  return {
+    hoy: hoy,
+    tamanoBloque: tamanoBloque(),
+    bloque: bloque.map(function (c) { return paraApp(c, mensajes); }),
+    seguimientos: seguimientos.map(function (c) { return paraApp(c, mensajes); }),
+    estadisticas: s
+  };
+}
+
+function accionBuscar(q, limite) {
+  var mensajes = mensajesPorSegmento();
+  return buscarEn(leerContactos(), q, Math.min(Number(limite) || 50, 200))
+    .map(function (c) { return paraApp(c, mensajes); });
+}
+
+function accionContacto(sno, fila) {
+  var c = buscarPorSno(leerContactos(), sno, fila);
+  if (!c) throw new Error('No se encontró el contacto');
+  var historial = leerRegistros().filter(function (r) { return r.sno === String(sno); }).reverse();
+  return { contacto: paraApp(c, mensajesPorSegmento()), historial: historial };
+}
+
+function accionRegistrar(d) {
+  var c = buscarPorSno(leerContactos(), d.sno, d.fila);
+  if (!c) throw new Error('No se encontró el contacto');
+  var r = aplicarAccion(c, {
+    canal: d.canal, resultado: d.resultado, estado: d.estado, nota: d.nota,
+    proximaFecha: d.proximaFecha, proximoPaso: d.proximoPaso
+  }, hoyISO(), horaActual());
+  escribirCambios(c.fila, r.cambios);
+  var g = r.registro;
+  libro().getSheetByName(HOJA_REGISTRO).appendRow([aFechaHoja(g.fecha), g.hora, g.sno,
+    g.nombre, g.telefono, g.canal, g.resultado, g.estado, g.nota, g.proximoPaso,
+    aFechaHoja(g.proximaFecha)]);
+  return { contacto: paraApp(conCambios(c, r.cambios), mensajesPorSegmento()), registro: g };
+}
+
+function accionAgregar(d) {
+  var nombre = String(d.nombre || '').trim();
+  if (!nombre) throw new Error('Falta el nombre');
+  var contactos = leerContactos();
+  var telefono = formatearTelefono(d.telefono);
+  var digitos = telefono.replace(/\D/g, '');
+  if (digitos.length >= 7) {
+    var repetido = contactos.filter(function (c) {
+      return String(c.telefono).replace(/\D/g, '').slice(-10) === digitos.slice(-10);
+    })[0];
+    if (repetido && !d.forzar) throw new Error('Ya existe: ' + repetido.nombre + ' (' + repetido.telefono + ')');
+  }
+  var maxSno = contactos.reduce(function (m, c) { return Math.max(m, Number(c.sno) || 0); }, 0);
+  var sno = String(maxSno + 1);
+  var hoy = hoyISO();
+  var h = hojaContactos();
+  // A..U (sin tocar la V, que es una fórmula), luego W..AE.
+  h.appendRow(['', '', '', String(d.segmento || 'Nuevo (por clasificar)'), nombre, telefono,
+    '', 'Colombia', String(d.ciudad || ''), '', '', 'agregado desde la app',
+    'Calificar y contactar', digitos.length >= 7 ? 'https://wa.me/' + digitos : '', sno,
+    '', '', 'Pendiente', '', '', String(d.notas || '')]);
+  var fila = h.getLastRow();
+  var extra = { bloque: d.alBloqueDeHoy ? hoy : '', proximoPaso: 'Primer contacto' };
+  escribirCambios(fila, extra);
+  var nuevo = conCambios({
+    fila: fila, prioridad: '', calificacion: '', segmento: String(d.segmento || 'Nuevo (por clasificar)'),
+    nombre: nombre, telefono: telefono, ciudad: String(d.ciudad || ''), linkWa: '', sno: sno,
+    accion: '', fechaAccion: '', estado: 'Pendiente', ultimoContacto: '', proximoSeguimiento: '',
+    notas: String(d.notas || ''), bloque: '', ultimoCanal: '', llamadas: 0, whatsapps: 0,
+    noContesto: 0, fechasSinRespuesta: '', fechaContesto: '', numeroEquivocado: false, proximoPaso: ''
+  }, extra);
+  return { contacto: paraApp(nuevo, mensajesPorSegmento()) };
+}
+
+function accionDiario() {
+  var h = libro().getSheetByName(HOJA_DIARIO);
+  if (!h || h.getLastRow() < 2) return [];
+  return h.getRange(2, 1, h.getLastRow() - 1, ENCABEZADO_DIARIO.length).getValues()
+    .map(function (r) {
+      return {
+        fecha: aISO(r[0]), bloqueAsignado: r[1], contactadosBloque: r[2],
+        pasanAlSiguiente: r[3], llamadas: r[4], whatsapps: r[5], contestaron: r[6],
+        noContestaron: r[7], equivocados: r[8], interesados: r[9], resumen: String(r[10])
+      };
+    })
+    .filter(function (r) { return r.fecha; })
+    .sort(function (a, b) { return a.fecha < b.fecha ? 1 : -1; })
+    .slice(0, 60);
+}
+
+// ---------------------------------------------------------------------------
+// Instalación y menú
+// ---------------------------------------------------------------------------
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Mi Red App')
+    .addItem('1. Configurar la hoja (una vez)', 'configurarHoja')
+    .addItem('2. Guardar clave de Gemini', 'guardarClaveGemini')
+    .addItem('3. Ver datos de conexión para la app', 'verConexion')
+    .addSeparator()
+    .addItem('Preparar el bloque de hoy', 'prepararDiaDesdeMenu')
+    .addItem('Generar el registro de hoy', 'registrarHoyDesdeMenu')
+    .addToUi();
+}
+
+/**
+ * Agrega las columnas y pestañas que usa la app, el estado "Número
+ * equivocado" en el embudo y los activadores diarios. Se puede ejecutar
+ * más de una vez: no borra ni cambia los datos existentes.
+ */
+function configurarHoja() {
+  var h = hojaContactos();
+  if (h.getMaxColumns() < TOTAL_COLUMNAS) {
+    h.insertColumnsAfter(h.getMaxColumns(), TOTAL_COLUMNAS - h.getMaxColumns());
+  }
+  var encabezado = h.getRange(1, COL.bloque, 1, NUEVAS_COLUMNAS.length);
+  encabezado.setValues([NUEVAS_COLUMNAS]).setFontWeight('bold').setBackground('#fff2cc');
+  var filas = Math.max(h.getMaxRows() - 1, 1);
+  h.getRange(2, COL.bloque, filas, 1).setNumberFormat('dd/mm/yyyy');
+  h.getRange(2, COL.fechaContesto, filas, 1).setNumberFormat('dd/mm/yyyy');
+
+  crearHoja(HOJA_REGISTRO, ENCABEZADO_REGISTRO, '#d9ead3');
+  crearHoja(HOJA_DIARIO, ENCABEZADO_DIARIO, '#cfe2f3');
+  var config = crearHoja(HOJA_CONFIG, ['Ajuste', 'Valor'], '#fce5cd');
+  if (config.getLastRow() < 2) {
+    config.getRange(2, 1, 3, 2).setValues(Object.keys(CONFIG_POR_DEFECTO).map(function (k) {
+      return [k, CONFIG_POR_DEFECTO[k]];
+    }));
+    config.getRange(6, 1, 3, 1).setValues([
+      ['La app usa estas pestañas: ' + HOJA_REGISTRO + ' (cada llamada o WhatsApp) y ' + HOJA_DIARIO + ' (resumen de cada día).'],
+      ['La clave de Gemini NO va aquí: se guarda con el menú Mi Red App → Guardar clave de Gemini.'],
+      ['Las columnas W a AE de "' + HOJA_CONTACTOS + '" las mantiene la app.']
+    ]);
+  }
+  agregarEstadoEquivocado();
+
+  var props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('APP_TOKEN')) {
+    props.setProperty('APP_TOKEN', Utilities.getUuid().replace(/-/g, ''));
+  }
+  instalarActivadores();
+  SpreadsheetApp.getUi().alert('Listo',
+    'La hoja quedó configurada para Mi Red Sheets.\n\nSiguiente paso: publica el programa como ' +
+    'aplicación web (Implementar → Nueva implementación) y luego usa el menú ' +
+    '"Mi Red App → Ver datos de conexión para la app".', SpreadsheetApp.getUi().ButtonSet.OK);
+}
+
+function crearHoja(nombre, encabezado, color) {
+  var h = libro().getSheetByName(nombre);
+  if (!h) {
+    h = libro().insertSheet(nombre);
+    h.getRange(1, 1, 1, encabezado.length).setValues([encabezado])
+      .setFontWeight('bold').setBackground(color);
+    h.setFrozenRows(1);
+  }
+  return h;
+}
+
+/** Agrega "Número equivocado" (nivel -1) a la lista de estados del embudo. */
+function agregarEstadoEquivocado() {
+  var embudo = libro().getSheetByName(HOJA_EMBUDO);
+  if (!embudo) return;
+  var estados = embudo.getRange('F4:F12').getValues().map(function (r) { return String(r[0]); });
+  if (estados.indexOf(ESTADO_EQUIVOCADO) < 0 && estados[8] === '') {
+    embudo.getRange('F12:G12').setValues([[ESTADO_EQUIVOCADO, -1]]);
+  }
+  var h = hojaContactos();
+  var regla = SpreadsheetApp.newDataValidation()
+    .requireValueInRange(embudo.getRange('$F$4:$F$12'), true).setAllowInvalid(false).build();
+  h.getRange(2, COL.estado, h.getMaxRows() - 1, 1).setDataValidation(regla);
+  var formula = h.getRange(2, COL.nivel).getFormula();
+  if (formula && formula.indexOf('$F$4:$G$11') >= 0) {
+    h.getRange(2, COL.nivel).setFormula(formula.replace('$F$4:$G$11', '$F$4:$G$12'));
+  }
+}
+
+function instalarActivadores() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    var f = t.getHandlerFunction();
+    if (f === 'prepararDia' || f === 'registrarHoy') ScriptApp.deleteTrigger(t);
+  });
+  var hora = Number(leerConfig()['Hora del resumen diario (0-23)']);
+  ScriptApp.newTrigger('prepararDia').timeBased().everyDays(1).atHour(4).create();
+  ScriptApp.newTrigger('registrarHoy').timeBased().everyDays(1)
+    .atHour(hora >= 0 && hora <= 23 ? hora : 21).create();
+}
+
+function guardarClaveGemini() {
+  var ui = SpreadsheetApp.getUi();
+  var r = ui.prompt('Clave de Gemini',
+    'Pega tu clave de API de Gemini (Google AI Studio). Se guarda en las propiedades privadas ' +
+    'del programa, no en la hoja.', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  var clave = r.getResponseText().trim();
+  if (!clave) return;
+  PropertiesService.getScriptProperties().setProperty('GEMINI_API_KEY', clave);
+  ui.alert('Clave guardada. El registro diario usará Gemini.');
+}
+
+function verConexion() {
+  var url = ScriptApp.getService().getUrl();
+  var token = PropertiesService.getScriptProperties().getProperty('APP_TOKEN');
+  var ui = SpreadsheetApp.getUi();
+  if (!token) { ui.alert('Primero ejecuta "1. Configurar la hoja".'); return; }
+  ui.alert('Datos para la app Mi Red Sheets',
+    'Dirección de la aplicación web:\n' + (url || '(aún no publicada: Implementar → Nueva implementación → Aplicación web)') +
+    '\n\nToken:\n' + token + '\n\nCópialos en la app (pantalla de configuración). ' +
+    'No compartas el token: quien lo tenga puede leer y escribir tus contactos.',
+    ui.ButtonSet.OK);
+}
+
+function prepararDiaDesdeMenu() {
+  var n = prepararDia();
+  SpreadsheetApp.getUi().alert('Bloque de hoy listo (' + n + ' cambios).');
+}
+
+function registrarHoyDesdeMenu() {
+  var r = registrarHoy();
+  SpreadsheetApp.getUi().alert('Registro de hoy', r.resumen, SpreadsheetApp.getUi().ButtonSet.OK);
+}
+
+// Para las pruebas en node (Apps Script ignora esta línea).
+if (typeof module !== 'undefined') {
+  module.exports = {
+    sumarDias: sumarDias, asignarBloques: asignarBloques, aplicarAccion: aplicarAccion,
+    estadisticasDelDia: estadisticasDelDia, resumenSinIA: resumenSinIA,
+    primerNombre: primerNombre, buscarEn: buscarEn, formatearTelefono: formatearTelefono,
+    promptResumen: promptResumen, esCandidato: esCandidato, conCambios: conCambios
+  };
+}

@@ -1,0 +1,9 @@
+# Ícono de Mi Red Sheets (variante "sheets"). Se genera con:
+#   python3 tool/make_icon.py --sheets && dart run flutter_launcher_icons
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon/icon_sheets.png"
+  adaptive_icon_background: "#17120F"
+  adaptive_icon_foreground: "assets/icon/icon_sheets_foreground.png"
+  adaptive_icon_monochrome: "assets/icon/icon_sheets_monochrome.png"

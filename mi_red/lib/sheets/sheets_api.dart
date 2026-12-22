@@ -1,0 +1,213 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'sheets_models.dart';
+
+/// Dirección de la aplicación web de Apps Script y token de acceso.
+class SheetsConnection {
+  const SheetsConnection({required this.url, required this.token});
+
+  final String url;
+  final String token;
+
+  static const _urlKey = 'sheets_url';
+  static const _tokenKey = 'sheets_token';
+
+  static Future<SheetsConnection?> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final url = prefs.getString(_urlKey) ?? '';
+    final token = prefs.getString(_tokenKey) ?? '';
+    if (url.isEmpty || token.isEmpty) return null;
+    return SheetsConnection(url: url, token: token);
+  }
+
+  Future<void> save() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_urlKey, url);
+    await prefs.setString(_tokenKey, token);
+  }
+
+  static Future<void> clear() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_urlKey);
+    await prefs.remove(_tokenKey);
+  }
+
+  /// Valida que la dirección sea una aplicación web de Apps Script.
+  static String? validateUrl(String url) {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null || uri.scheme != 'https' || uri.host != 'script.google.com') {
+      return 'Debe empezar por https://script.google.com/';
+    }
+    if (!uri.path.endsWith('/exec')) {
+      return 'Usa la dirección que termina en /exec';
+    }
+    return null;
+  }
+}
+
+class SheetsException implements Exception {
+  const SheetsException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Cliente del programa de la hoja. Todas las llamadas son POST con JSON.
+class SheetsApi {
+  SheetsApi(this.connection, {http.Client? client})
+      : _client = client ?? http.Client();
+
+  final SheetsConnection connection;
+  final http.Client _client;
+
+  static const _timeout = Duration(seconds: 60);
+
+  Future<dynamic> _call(String action, [Map<String, dynamic> data = const {}]) async {
+    final body = jsonEncode({...data, 'accion': action, 'token': connection.token});
+    try {
+      // Apps Script responde un POST con una redirección (302) a la
+      // respuesta real, que se lee con un GET.
+      // En el navegador (pruebas en la web) la redirección la sigue el
+      // propio navegador.
+      final request = http.Request('POST', Uri.parse(connection.url))
+        ..followRedirects = kIsWeb
+        ..headers['Content-Type'] = 'application/json'
+        ..body = body;
+      var response = await http.Response.fromStream(
+          await _client.send(request).timeout(_timeout));
+      final location = response.headers['location'];
+      if (response.statusCode >= 300 && response.statusCode < 400 && location != null) {
+        response = await _client.get(Uri.parse(location)).timeout(_timeout);
+      }
+      return decodeResponse(response.statusCode, response.body);
+    } on SheetsException {
+      rethrow;
+    } on TimeoutException {
+      throw const SheetsException(
+          'La hoja tardó demasiado en responder. Inténtalo de nuevo.');
+    } catch (_) {
+      throw const SheetsException(
+          'No se pudo conectar con la hoja. Revisa tu internet.');
+    }
+  }
+
+  /// Interpreta la respuesta del programa: {ok: true, datos} o {ok: false, error}.
+  static dynamic decodeResponse(int status, String body) {
+    if (status != 200) {
+      throw SheetsException('La hoja respondió con un error ($status).');
+    }
+    final Map<String, dynamic> json;
+    try {
+      json = jsonDecode(body) as Map<String, dynamic>;
+    } catch (_) {
+      // Una página HTML suele ser la pantalla de inicio de sesión de Google:
+      // la aplicación web no está publicada para "Cualquier persona".
+      throw const SheetsException(
+          'La hoja no devolvió datos. Revisa que la aplicación web esté '
+          'publicada con acceso para "Cualquier persona".');
+    }
+    if (json['ok'] != true) {
+      final error = '${json['error'] ?? 'Error desconocido'}';
+      if (error.contains('Token')) {
+        throw const SheetsException(
+            'El token no coincide. Cópialo de nuevo desde la hoja: menú '
+            'Mi Red App → Ver datos de conexión.');
+      }
+      throw SheetsException(error);
+    }
+    return json['datos'];
+  }
+
+  Future<SheetInfo> ping() async =>
+      SheetInfo.fromJson(Map<String, dynamic>.from(await _call('ping') as Map));
+
+  Future<TodayData> today() async =>
+      TodayData.fromJson(Map<String, dynamic>.from(await _call('hoy') as Map));
+
+  Future<List<SheetContact>> search(String query, {int limit = 50}) async {
+    final list = await _call('buscar', {'q': query, 'limite': limit}) as List;
+    return [
+      for (final c in list) SheetContact.fromJson(Map<String, dynamic>.from(c as Map)),
+    ];
+  }
+
+  Future<(SheetContact, List<ContactLogEntry>)> contact(SheetContact c) async {
+    final d = Map<String, dynamic>.from(
+        await _call('contacto', {'sno': c.sno, 'fila': c.row}) as Map);
+    return (
+      SheetContact.fromJson(Map<String, dynamic>.from(d['contacto'] as Map)),
+      [
+        for (final e in (d['historial'] as List? ?? const []))
+          ContactLogEntry.fromJson(Map<String, dynamic>.from(e as Map)),
+      ],
+    );
+  }
+
+  /// Registra una llamada o un WhatsApp y devuelve el contacto actualizado.
+  Future<SheetContact> log(
+    SheetContact c, {
+    required bool whatsapp,
+    required ContactResult result,
+    String? status,
+    String? note,
+    DateTime? nextDate,
+    String? nextStep,
+  }) async {
+    final d = Map<String, dynamic>.from(await _call('registrar', {
+      'sno': c.sno,
+      'fila': c.row,
+      'canal': whatsapp ? 'whatsapp' : 'llamada',
+      'resultado': result.code,
+      'estado': ?status,
+      if (note != null && note.trim().isNotEmpty) 'nota': note.trim(),
+      if (nextDate != null) 'proximaFecha': isoDate(nextDate),
+      if (nextStep != null && nextStep.trim().isNotEmpty) 'proximoPaso': nextStep.trim(),
+    }) as Map);
+    return SheetContact.fromJson(Map<String, dynamic>.from(d['contacto'] as Map));
+  }
+
+  Future<SheetContact> add({
+    required String name,
+    required String phone,
+    String city = '',
+    String segment = '',
+    String notes = '',
+    bool addToTodayBlock = true,
+    bool force = false,
+  }) async {
+    final d = Map<String, dynamic>.from(await _call('agregar', {
+      'nombre': name,
+      'telefono': phone,
+      'ciudad': city,
+      if (segment.isNotEmpty) 'segmento': segment,
+      'notas': notes,
+      'alBloqueDeHoy': addToTodayBlock,
+      'forzar': force,
+    }) as Map);
+    return SheetContact.fromJson(Map<String, dynamic>.from(d['contacto'] as Map));
+  }
+
+  Future<List<DailyLog>> dailyLogs() async {
+    final list = await _call('diario') as List;
+    return [
+      for (final r in list) DailyLog.fromJson(Map<String, dynamic>.from(r as Map)),
+    ];
+  }
+
+  /// Genera ahora el registro de hoy (con Gemini si hay clave).
+  Future<String> summarizeToday() async {
+    final d = Map<String, dynamic>.from(await _call('resumir') as Map);
+    return '${d['resumen'] ?? ''}';
+  }
+}
+
+String isoDate(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-'
+    '${d.day.toString().padLeft(2, '0')}';

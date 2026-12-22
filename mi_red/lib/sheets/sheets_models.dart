@@ -1,0 +1,254 @@
+/// Datos que llegan del programa de la hoja (Apps Script) de Mi Red Sheets.
+library;
+
+DateTime? _date(Object? v) {
+  final s = (v ?? '').toString();
+  if (s.isEmpty) return null;
+  return DateTime.tryParse(s);
+}
+
+int _int(Object? v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}') ?? 0;
+
+/// Un contacto de la pestaña "Contactos calificados".
+class SheetContact {
+  const SheetContact({
+    required this.row,
+    required this.sno,
+    required this.name,
+    required this.phone,
+    required this.city,
+    required this.segment,
+    required this.grade,
+    required this.priority,
+    required this.status,
+    required this.lastContact,
+    required this.nextFollowUp,
+    required this.notes,
+    required this.block,
+    required this.lastChannel,
+    required this.calls,
+    required this.whatsapps,
+    required this.noAnswerCount,
+    required this.noAnswerDates,
+    required this.answeredOn,
+    required this.wrongNumber,
+    required this.nextStep,
+    required this.message,
+  });
+
+  factory SheetContact.fromJson(Map<String, dynamic> j) => SheetContact(
+        row: _int(j['fila']),
+        sno: '${j['sno'] ?? ''}',
+        name: '${j['nombre'] ?? ''}',
+        phone: '${j['telefono'] ?? ''}',
+        city: '${j['ciudad'] ?? ''}',
+        segment: '${j['segmento'] ?? ''}',
+        grade: '${j['calificacion'] ?? ''}',
+        priority: j['prioridad'] == null ? null : _int(j['prioridad']),
+        status: '${j['estado'] ?? ''}',
+        lastContact: _date(j['ultimoContacto']),
+        nextFollowUp: _date(j['proximoSeguimiento']),
+        notes: '${j['notas'] ?? ''}',
+        block: _date(j['bloque']),
+        lastChannel: '${j['ultimoCanal'] ?? ''}',
+        calls: _int(j['llamadas']),
+        whatsapps: _int(j['whatsapps']),
+        noAnswerCount: _int(j['noContesto']),
+        noAnswerDates: '${j['fechasSinRespuesta'] ?? ''}',
+        answeredOn: _date(j['fechaContesto']),
+        wrongNumber: j['numeroEquivocado'] == true,
+        nextStep: '${j['proximoPaso'] ?? ''}',
+        message: '${j['mensaje'] ?? ''}',
+      );
+
+  final int row;
+  final String sno;
+  final String name;
+  final String phone;
+  final String city;
+  final String segment;
+  final String grade;
+  final int? priority;
+  final String status;
+  final DateTime? lastContact;
+  final DateTime? nextFollowUp;
+  final String notes;
+  final DateTime? block;
+  final String lastChannel;
+  final int calls;
+  final int whatsapps;
+  final int noAnswerCount;
+  final String noAnswerDates;
+  final DateTime? answeredOn;
+  final bool wrongNumber;
+  final String nextStep;
+
+  /// Mensaje de WhatsApp de la pestaña "Mensajes" según su segmento.
+  final String message;
+
+  bool contactedOn(DateTime day) {
+    final c = lastContact;
+    return c != null && !DateTime(c.year, c.month, c.day).isBefore(day);
+  }
+}
+
+/// Números del día que calcula la hoja.
+class DayStats {
+  const DayStats({
+    required this.assigned,
+    required this.contactedFromBlock,
+    required this.carriedOver,
+    required this.calls,
+    required this.whatsapps,
+    required this.answered,
+    required this.noAnswer,
+    required this.wrongNumbers,
+    required this.interested,
+  });
+
+  factory DayStats.fromJson(Map<String, dynamic> j) => DayStats(
+        assigned: _int(j['bloqueAsignado']),
+        contactedFromBlock: _int(j['contactadosBloque']),
+        carriedOver: _int(j['pasanAlSiguiente']),
+        calls: _int(j['llamadas']),
+        whatsapps: _int(j['whatsapps']),
+        answered: _int(j['contestaron']),
+        noAnswer: _int(j['noContestaron']),
+        wrongNumbers: _int(j['equivocados']),
+        interested: _int(j['interesados']),
+      );
+
+  final int assigned;
+  final int contactedFromBlock;
+  final int carriedOver;
+  final int calls;
+  final int whatsapps;
+  final int answered;
+  final int noAnswer;
+  final int wrongNumbers;
+  final int interested;
+}
+
+/// Lo que la app muestra en "Hoy".
+class TodayData {
+  const TodayData({
+    required this.today,
+    required this.blockSize,
+    required this.block,
+    required this.followUps,
+    required this.stats,
+  });
+
+  factory TodayData.fromJson(Map<String, dynamic> j) => TodayData(
+        today: DateTime.parse('${j['hoy']}'),
+        blockSize: _int(j['tamanoBloque']),
+        block: [
+          for (final c in (j['bloque'] as List? ?? const []))
+            SheetContact.fromJson(Map<String, dynamic>.from(c as Map)),
+        ],
+        followUps: [
+          for (final c in (j['seguimientos'] as List? ?? const []))
+            SheetContact.fromJson(Map<String, dynamic>.from(c as Map)),
+        ],
+        stats: DayStats.fromJson(
+            Map<String, dynamic>.from(j['estadisticas'] as Map? ?? const {})),
+      );
+
+  final DateTime today;
+  final int blockSize;
+  final List<SheetContact> block;
+  final List<SheetContact> followUps;
+  final DayStats stats;
+
+  int get doneInBlock => block.where((c) => c.contactedOn(today)).length;
+}
+
+/// Una fila de la pestaña "Registro de contactos".
+class ContactLogEntry {
+  const ContactLogEntry({
+    required this.date,
+    required this.time,
+    required this.channel,
+    required this.result,
+    required this.status,
+    required this.note,
+    required this.nextStep,
+  });
+
+  factory ContactLogEntry.fromJson(Map<String, dynamic> j) => ContactLogEntry(
+        date: _date(j['fecha']),
+        time: '${j['hora'] ?? ''}',
+        channel: '${j['canal'] ?? ''}',
+        result: '${j['resultado'] ?? ''}',
+        status: '${j['estado'] ?? ''}',
+        note: '${j['nota'] ?? ''}',
+        nextStep: '${j['proximoPaso'] ?? ''}',
+      );
+
+  final DateTime? date;
+  final String time;
+  final String channel;
+  final String result;
+  final String status;
+  final String note;
+  final String nextStep;
+}
+
+/// Una fila de la pestaña "Registro diario IA".
+class DailyLog {
+  const DailyLog({required this.date, required this.stats, required this.summary});
+
+  factory DailyLog.fromJson(Map<String, dynamic> j) => DailyLog(
+        date: DateTime.parse('${j['fecha']}'),
+        stats: DayStats.fromJson(j),
+        summary: '${j['resumen'] ?? ''}',
+      );
+
+  final DateTime date;
+  final DayStats stats;
+  final String summary;
+}
+
+/// Resultado de una llamada o un WhatsApp, como lo entiende la hoja.
+enum ContactResult {
+  noAnswer('no_contesto'),
+  answered('contesto'),
+  sent('enviado'),
+  replied('respondio'),
+  wrongNumber('numero_equivocado');
+
+  const ContactResult(this.code);
+
+  final String code;
+}
+
+/// Estados que se pueden elegir cuando la persona contestó o respondió.
+const answeredStatuses = [
+  'Respondió',
+  'Interesado',
+  'Agendado',
+  'No interesado',
+  'Inscrito',
+];
+
+/// Datos generales de la hoja conectada.
+class SheetInfo {
+  const SheetInfo({
+    required this.name,
+    required this.blockSize,
+    required this.hasGemini,
+    required this.segments,
+  });
+
+  factory SheetInfo.fromJson(Map<String, dynamic> j) => SheetInfo(
+        name: '${j['hoja'] ?? ''}',
+        blockSize: _int(j['tamanoBloque']),
+        hasGemini: j['gemini'] == true,
+        segments: [for (final s in (j['segmentos'] as List? ?? const [])) '$s'],
+      );
+
+  final String name;
+  final int blockSize;
+  final bool hasGemini;
+  final List<String> segments;
+}

@@ -229,7 +229,20 @@ class SectionCard extends StatelessWidget {
 
 /// Abre el marcador del teléfono con el número del contacto.
 Future<void> callContact(BuildContext context, Contact contact) =>
-    launchExternal(context, Uri(scheme: 'tel', path: digitsOnly(contact.phone)));
+    callPhone(context, contact.phone);
+
+/// Abre el marcador con un número cualquiera.
+Future<void> callPhone(BuildContext context, String phone) =>
+    launchExternal(context, Uri(scheme: 'tel', path: digitsOnly(phone)));
+
+/// Abre WhatsApp con un número cualquiera y, si se da, un mensaje escrito.
+Future<void> whatsappPhone(BuildContext context, String phone, {String? text}) =>
+    launchExternal(
+      context,
+      Uri.https('wa.me', '/${whatsappNumber(phone)}', {
+        if (text != null && text.isNotEmpty) 'text': text,
+      }),
+    );
 
 /// Abre un chat de WhatsApp con el contacto, opcionalmente con un mensaje
 /// ya escrito. A números locales se les agrega la clave de Colombia (57).
@@ -238,12 +251,7 @@ Future<void> whatsappContact(
   Contact contact, {
   String? text,
 }) =>
-    launchExternal(
-      context,
-      Uri.https('wa.me', '/${whatsappNumber(contact.phone)}', {
-        if (text != null && text.isNotEmpty) 'text': text,
-      }),
-    );
+    whatsappPhone(context, contact.phone, text: text);
 
 Future<void> launchExternal(BuildContext context, Uri uri) async {
   final messenger = ScaffoldMessenger.of(context);

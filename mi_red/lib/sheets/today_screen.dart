@@ -1,0 +1,233 @@
+import 'package:flutter/material.dart';
+
+import '../widgets/common.dart';
+import 'sheet_contact_screen.dart';
+import 'sheets_api.dart';
+import 'sheets_models.dart';
+import 'sheets_widgets.dart';
+
+/// Hoy: seguimientos que vencen y el bloque de prospectos del día. La hoja
+/// arma el bloque cada madrugada y pasa a mañana los que no se contactaron.
+class TodayScreen extends StatefulWidget {
+  const TodayScreen({super.key, required this.api});
+
+  final SheetsApi api;
+
+  @override
+  State<TodayScreen> createState() => _TodayScreenState();
+}
+
+class _TodayScreenState extends State<TodayScreen> {
+  TodayData? _data;
+  String? _error;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final data = await widget.api.today();
+      if (!mounted) return;
+      setState(() {
+        _data = data;
+        _error = null;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = '$e';
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _open(SheetContact c) async {
+    await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => SheetContactScreen(api: widget.api, contact: c)));
+    _load();
+  }
+
+  Future<void> _contact(SheetContact c, {required bool whatsapp}) async {
+    final updated = await contactAndLog(context, widget.api, c, whatsapp: whatsapp);
+    if (updated != null) _load();
+  }
+
+  Widget _card(SheetContact c, {bool followUp = false}) => SheetContactCard(
+        contact: c,
+        done: !followUp && _data != null && c.contactedOn(_data!.today),
+        showFollowUp: followUp,
+        onTap: () => _open(c),
+        onCall: () => _contact(c, whatsapp: false),
+        onWhatsapp: () => _contact(c, whatsapp: true),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final data = _data;
+    final theme = Theme.of(context);
+    if (data == null) {
+      return _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _ErrorView(message: _error ?? 'Sin datos', onRetry: _load);
+    }
+    final s = data.stats;
+    final done = data.doneInBlock;
+    final total = data.block.length;
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+        children: [
+          Text(appointmentLabel(data.today, withTime: false),
+              style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+            ),
+          const SizedBox(height: 12),
+          SectionCard(
+            title: 'Bloque del día',
+            icon: Icons.view_agenda_outlined,
+            trailing: Text('$done de $total',
+                style: theme.textTheme.titleMedium?.copyWith(color: gold)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: total == 0 ? 0 : done / total,
+                    minHeight: 10,
+                    color: gold,
+                    backgroundColor: theme.colorScheme.outlineVariant,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    Pill(label: '📞 ${plural(s.calls, 'llamada', 'llamadas')}', dense: false),
+                    Pill(label: '💬 ${s.whatsapps} WhatsApp', dense: false),
+                    Pill(
+                        label: '✅ ${s.answered} contestaron',
+                        color: const Color(0xFF2EBD85),
+                        dense: false),
+                    Pill(
+                        label: '🔕 ${s.noAnswer} no contestaron',
+                        color: const Color(0xFFFFA726),
+                        dense: false),
+                    if (s.interested > 0)
+                      Pill(
+                          label: '⭐ ${s.interested} interesados',
+                          color: const Color(0xFF66BB6A),
+                          dense: false),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Los que no contactes hoy pasan solos al bloque de mañana. '
+                  'Tamaño del bloque: ${data.blockSize} (se cambia en la pestaña '
+                  '"App Mi Red" de la hoja).',
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: theme.colorScheme.outline),
+                ),
+              ],
+            ),
+          ),
+          _Header('Seguimientos para hoy', data.followUps.length,
+              'Lo que quedó pendiente: confirmar respuestas, volver a llamar, citas.'),
+          if (data.followUps.isEmpty)
+            const _Empty('No tienes seguimientos para hoy. ✅')
+          else
+            for (final c in data.followUps) _card(c, followUp: true),
+          _Header('Prospectos del bloque', total, null),
+          if (data.block.isEmpty)
+            const _Empty('No hay prospectos disponibles para el bloque. '
+                'Agrega contactos o revisa que tengan estado Pendiente.')
+          else
+            for (final c in data.block) _card(c),
+        ],
+      ),
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header(this.title, this.count, this.subtitle);
+
+  final String title;
+  final int count;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(title, style: theme.textTheme.titleMedium),
+              const SizedBox(width: 8),
+              Badge(label: Text('$count'), backgroundColor: gold, textColor: Colors.black),
+            ],
+          ),
+          if (subtitle != null)
+            Text(subtitle!,
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: theme.colorScheme.outline)),
+        ],
+      ),
+    );
+  }
+}
+
+class _Empty extends StatelessWidget {
+  const _Empty(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        child: Padding(padding: const EdgeInsets.all(16), child: Text(text)),
+      );
+}
+
+class _ErrorView extends StatelessWidget {
+  const _ErrorView({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.cloud_off_outlined,
+                  size: 56, color: Theme.of(context).colorScheme.outline),
+              const SizedBox(height: 12),
+              Text(message, textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              FilledButton(onPressed: onRetry, child: const Text('Reintentar')),
+            ],
+          ),
+        ),
+      );
+}
+
+/// Vista de error reutilizable por las demás pantallas de Sheets.
+Widget sheetsErrorView(String message, VoidCallback onRetry) =>
+    _ErrorView(message: message, onRetry: onRetry);

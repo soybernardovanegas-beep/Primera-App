@@ -1,0 +1,101 @@
+# Conectar Mi Red Sheets con tu hoja de Google Sheets
+
+Se hace una sola vez, desde el computador. Toma unos 10 minutos.
+
+## Qué va a cambiar en tu hoja
+
+El programa **no borra ni reordena** tus datos. Solo agrega:
+
+- En **Contactos calificados**, las columnas **W a AE**: Bloque (fecha),
+  Último canal, Llamadas, WhatsApps, No contestó (veces), Fechas sin
+  respuesta, Fecha contestó, Número equivocado y Próximo paso.
+- Tres pestañas nuevas:
+  - **Registro de contactos**: cada llamada o WhatsApp, con fecha, hora,
+    resultado y nota.
+  - **Registro diario IA**: el resumen de cada día, escrito por Gemini.
+  - **App Mi Red**: ajustes (tamaño del bloque, modelo de Gemini, hora del
+    resumen).
+- El estado **Número equivocado** en la lista de estados (pestaña Embudo,
+  nivel -1, para que no cuente en el embudo ni salga en las tandas).
+
+Cuando registras un contacto desde la app, también se actualizan tus
+columnas de siempre: **Acción** (Llamada/WhatsApp), **Fecha calificación**
+(la fecha del contacto, así tu pestaña *Histórico* sigue contando cada día),
+**Estado**, **Fecha último contacto**, **Próximo seguimiento** y **Notas**
+(se agrega una línea, no se borra lo que tenías). Por eso tus pestañas
+*Seguimientos*, *Imprimir llamadas*, *Envío WhatsApp*, *Embudo* y *Mas
+interesados* siguen funcionando igual.
+
+## 1. Pegar el programa
+
+1. Abre tu hoja **lista mia diciembre 2026** en el computador.
+2. Menú **Extensiones → Apps Script**. Se abre el editor en otra pestaña.
+3. Abre el archivo del programa en GitHub y toca **Copy raw file** (el
+   ícono de dos cuadritos):
+   https://github.com/soybernardovanegas-beep/Primera-App/blob/claude/crm-network-marketing-app-ycmzfa/mi_red/sheets_backend/Codigo.gs
+4. En el editor de Apps Script, borra todo lo que hay en **Código.gs** y
+   pega. Guarda con **Ctrl + S**.
+5. Toca el engranaje **⚙️ Configuración del proyecto** (menú izquierdo) y
+   en **Zona horaria** elige **(GMT-05:00) Bogotá**. Así los bloques se
+   arman a la madrugada de Colombia.
+
+## 2. Configurar la hoja
+
+1. Vuelve a la pestaña de la hoja y **recárgala** (F5). Aparece un menú
+   nuevo: **Mi Red App**.
+2. Toca **Mi Red App → 1. Configurar la hoja (una vez)**.
+3. Google pedirá permiso. Toca **Continuar**, elige tu cuenta y, si dice
+   *"Google no verificó esta app"*, toca **Configuración avanzada → Ir a
+   (nombre del proyecto) (no seguro)** y luego **Permitir**. Es normal: el
+   programa es tuyo y solo vive en tu hoja.
+4. Vuelve a tocar **1. Configurar la hoja**. Al terminar dice *Listo*.
+
+## 3. Guardar la clave de Gemini
+
+1. **Mi Red App → 2. Guardar clave de Gemini**.
+2. Pega tu clave de API de Gemini (de Google AI Studio) y toca **Aceptar**.
+
+La clave queda en las propiedades privadas del programa: no aparece en la
+hoja aunque la compartas. Cada resumen diario usa muy pocos tokens (unos
+centavos al mes). El modelo se cambia en la pestaña **App Mi Red**.
+
+## 4. Publicar el programa para la app
+
+1. En el editor de Apps Script toca **Implementar → Nueva implementación**.
+2. En el engranaje junto a *Seleccionar tipo*, elige **Aplicación web**.
+3. Llena así:
+   - **Descripción:** Mi Red Sheets
+   - **Ejecutar como:** Yo
+   - **Quién tiene acceso:** Cualquier persona
+4. Toca **Implementar** (si pide permisos otra vez, acéptalos).
+
+"Cualquier persona" es necesario para que la app entre sin pedirte iniciar
+sesión con Google. Nadie puede leer ni escribir sin el **token**, que es
+como una contraseña larga.
+
+## 5. Conectar la app
+
+1. En la hoja: **Mi Red App → 3. Ver datos de conexión para la app**.
+   Muestra la **dirección** (termina en `/exec`) y el **token**.
+2. Abre **Mi Red Sheets** en el teléfono y pega los dos datos. Lo más
+   fácil es enviártelos por WhatsApp a ti mismo y copiarlos desde ahí.
+   **No compartas el token con nadie.**
+
+## Funcionamiento diario
+
+- **4:00 a. m.**: se cierra el día anterior en *Registro diario IA* y se
+  arma el bloque de hoy. Primero pasan los del bloque de ayer que no
+  contactaste; después se completa con prospectos nuevos (primero los que
+  marcaste en **Acción**, luego por **Prioridad**).
+- **9:00 p. m.** (configurable): se escribe el resumen del día con Gemini.
+- Si abres la app antes de las 4:00 a. m. de un día nuevo, la app arma el
+  bloque al momento.
+- También puedes hacerlo a mano desde el menú **Mi Red App**.
+
+## Cuando haya una versión nueva del programa
+
+1. Pega el código nuevo en **Código.gs** y guarda.
+2. **Implementar → Gestionar implementaciones** → lápiz ✏️ → **Versión:
+   Nueva versión** → **Implementar**.
+
+Así la dirección de la app no cambia.

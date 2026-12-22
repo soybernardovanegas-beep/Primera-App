@@ -1,9 +1,10 @@
 # Compila Mi Red en los servidores de GitHub (no usa el disco de tu
 # computadora). Se ejecuta solo al subir cambios de mi_red/ o manualmente
 # desde la pestaña Actions. Los archivos quedan en "Artifacts":
-#   mi-red-apk   APK para instalar directo en el teléfono.
-#   mi-red-aab   App Bundle para subir a Google Play (solo si configuraste
-#                la llave de firma; ver mi_red/PLAY_STORE.md).
+#   mi-red-apk          APK de Mi Red (con Supabase).
+#   mi-red-sheets-apk   APK de Mi Red Sheets (conectada a Google Sheets).
+#   mi-red-aab          App Bundle de Mi Red para Google Play (solo si
+#                       configuraste la llave de firma; ver mi_red/PLAY_STORE.md).
 name: Mi Red APK
 
 on:
@@ -59,18 +60,30 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+      - name: Probar el programa de la hoja (Apps Script)
+        run: node --test sheets_backend/codigo.test.js
 
       # --obfuscate dificulta leer el código de la app; los símbolos se
       # guardan aparte para poder leer los errores si algo falla.
-      - name: Compilar APK
+      - name: Compilar APK de Mi Red
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: >
-          flutter build apk --release
+          flutter build apk --release --flavor supabase -t lib/main.dart
           --build-number="$BUILD_NUMBER"
           --obfuscate --split-debug-info=build/symbols
+
+      - name: Compilar APK de Mi Red Sheets
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: >
+          flutter build apk --release --flavor sheets -t lib/main_sheets.dart
+          --build-number="$BUILD_NUMBER"
+          --obfuscate --split-debug-info=build/symbols-sheets
 
       - name: Compilar App Bundle para Google Play
         if: env.HAS_KEYSTORE == 'true'
@@ -79,25 +92,33 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: >
-          flutter build appbundle --release
+          flutter build appbundle --release --flavor supabase -t lib/main.dart
           --build-number="$BUILD_NUMBER"
           --obfuscate --split-debug-info=build/symbols
 
       - uses: actions/upload-artifact@v4
         with:
           name: mi-red-apk
-          path: mi_red/build/app/outputs/flutter-apk/app-release.apk
+          path: mi_red/build/app/outputs/flutter-apk/app-supabase-release.apk
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mi-red-sheets-apk
+          path: mi_red/build/app/outputs/flutter-apk/app-sheets-release.apk
           retention-days: 30
 
       - uses: actions/upload-artifact@v4
         if: env.HAS_KEYSTORE == 'true'
         with:
           name: mi-red-aab
-          path: mi_red/build/app/outputs/bundle/release/app-release.aab
+          path: mi_red/build/app/outputs/bundle/supabaseRelease/app-supabase-release.aab
           retention-days: 30
 
       - uses: actions/upload-artifact@v4
         with:
           name: mi-red-symbols
-          path: mi_red/build/symbols
+          path: |
+            mi_red/build/symbols
+            mi_red/build/symbols-sheets
           retention-days: 90

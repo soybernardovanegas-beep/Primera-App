@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Solo la versión con Supabase recibe los enlaces de los correos de
+     confirmación y recuperación de contraseña (mired://login-callback). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name=".MainActivity">
+            <!-- Los enlaces de los correos de Supabase (confirmar cuenta y
+                 recuperar contraseña) abren la app: mired://login-callback -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="mired" android:host="login-callback" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
