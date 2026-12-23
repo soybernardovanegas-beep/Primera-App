@@ -95,6 +95,25 @@ class NotificationService {
         ));
   }
 
+  /// Se repite cada semana el mismo día y a la misma hora que [first].
+  Future<void> scheduleWeekly({
+    required int id,
+    required String title,
+    required String body,
+    required DateTime first,
+  }) async {
+    if (!_ready) return;
+    await _safely(() => _plugin.zonedSchedule(
+          id: id,
+          title: title,
+          body: body,
+          scheduledDate: tz.TZDateTime.from(first, tz.local),
+          notificationDetails: _details,
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+        ));
+  }
+
   Future<void> cancelId(int id) async {
     if (!_ready) return;
     await _safely(() => _plugin.cancel(id: id));

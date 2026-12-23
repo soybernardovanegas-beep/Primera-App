@@ -33,10 +33,14 @@ class _SheetsContactsScreenState extends State<SheetsContactsScreen> {
   int? _total;
   bool _mayHaveMore = false;
   static const _pageSize = 50;
+  List<({String tag, int count})> _tags = const [];
 
   @override
   void initState() {
     super.initState();
+    widget.api.tags().then((t) {
+      if (mounted) setState(() => _tags = t);
+    }).catchError((_) {});
     widget.api.lastContacts().then((last) {
       if (mounted && last != null && _results == null) setState(() => _results = last);
     });
@@ -149,10 +153,32 @@ class _SheetsContactsScreenState extends State<SheetsContactsScreen> {
               onSubmitted: (_) => _load(),
               decoration: const InputDecoration(
                 prefixIcon: Icon(Icons.search),
-                hintText: 'Buscar por nombre, teléfono, ciudad o segmento',
+                hintText: 'Buscar por nombre, teléfono, ciudad, segmento o #etiqueta',
               ),
             ),
           ),
+          if (_tags.isNotEmpty)
+            SizedBox(
+              height: 44,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                children: [
+                  for (final t in _tags)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6, bottom: 6),
+                      child: FilterChip(
+                        label: Text('#${t.tag} (${t.count})'),
+                        selected: _search.text.trim().toLowerCase() == '#${t.tag.toLowerCase()}',
+                        onSelected: (sel) {
+                          setState(() => _search.text = sel ? '#${t.tag}' : '');
+                          _load();
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
           if (_loading && results != null) const LinearProgressIndicator(minHeight: 2),
           Expanded(
             child: results == null

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../widgets/common.dart';
+import 'sales_screen.dart';
 import 'sheets_api.dart';
+import 'sheets_extras.dart';
 import 'sheets_models.dart';
 import 'sheets_widgets.dart';
 
@@ -21,6 +23,57 @@ class _SheetContactScreenState extends State<SheetContactScreen> {
   late SheetContact _contact = widget.contact;
   List<ContactLogEntry>? _history;
   String? _error;
+  String? _summary;
+  bool _summarizing = false;
+
+  /// Guarda un cambio pequeño (cumpleaños, etiquetas…) y refresca.
+  Future<void> _update(Future<SheetContact> Function() action, [String? done]) async {
+    try {
+      final c = await action();
+      if (!mounted) return;
+      setState(() => _contact = c);
+      if (done != null) showSnack(context, done);
+    } catch (e) {
+      if (mounted) showSnack(context, '$e');
+    }
+  }
+
+  Future<void> _editBirthday() async {
+    final v = await pickBirthday(context, _contact.birthday);
+    if (v == null) return;
+    await _update(() => widget.api.setBirthday(_contact, v),
+        v.isEmpty ? 'Cumpleaños borrado' : 'Cumpleaños: ${birthdayLabel(v)} 🎂');
+  }
+
+  Future<void> _editTags() async {
+    final tags = await editTags(context, widget.api, _contact.tags);
+    if (tags == null) return;
+    await _update(() => widget.api.setTags(_contact, tags), 'Etiquetas guardadas');
+  }
+
+  Future<void> _sawPresentation() async {
+    final ok = await confirm(
+      context,
+      title: '¿${_contact.name} vio la presentación?',
+      message: 'Empieza su seguimiento: día 1 resolver dudas, día 3 compartir un '
+          'testimonio y día 7 pedir la decisión. Cada paso te aparece en Hoy con su mensaje.',
+      action: 'Empezar',
+    );
+    if (!ok) return;
+    await _update(() => widget.api.startSequence(_contact), 'Seguimiento de la presentación listo ✅');
+  }
+
+  Future<void> _summarize() async {
+    setState(() => _summarizing = true);
+    try {
+      final t = await widget.api.personSummary(_contact);
+      if (mounted) setState(() => _summary = t);
+    } catch (e) {
+      if (mounted) showSnack(context, '$e');
+    } finally {
+      if (mounted) setState(() => _summarizing = false);
+    }
+  }
 
   @override
   void initState() {
@@ -92,6 +145,9 @@ class _SheetContactScreenState extends State<SheetContactScreen> {
               ),
               if (c.wrongNumber)
                 const Pill(label: '⚠️ Número equivocado', color: Color(0xFFEF5350), dense: false),
+              if (c.isBirthdayOn(DateTime.now()))
+                const Pill(label: '🎂 Cumple hoy', color: Color(0xFFEC407A), dense: false),
+              for (final t in c.tags) Pill(label: '#$t', color: const Color(0xFF26A69A), dense: false),
             ]),
             const SizedBox(height: 16),
             Row(
@@ -130,7 +186,70 @@ class _SheetContactScreenState extends State<SheetContactScreen> {
                 icon: const Icon(Icons.event_available_outlined),
                 label: Text(c.appointment == null ? 'Agendar cita' : 'Cambiar cita'),
               ),
+              TextButton.icon(
+                onPressed: _sawPresentation,
+                icon: const Icon(Icons.slideshow_outlined),
+                label: const Text('Vio la presentación'),
+              ),
+              TextButton.icon(
+                onPressed: c.phone.isEmpty ? null : () => shareProduct(context, widget.api, c),
+                icon: const Icon(Icons.local_cafe_outlined),
+                label: const Text('Enviar producto'),
+              ),
+              TextButton.icon(
+                onPressed: () async {
+                  if (await showSaleForm(context, widget.api, contact: _contact)) _load();
+                },
+                icon: const Icon(Icons.point_of_sale_outlined),
+                label: const Text('Registrar venta'),
+              ),
             ]),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                child: _summary == null
+                    ? Row(children: [
+                        const Icon(Icons.auto_awesome, color: gold),
+                        const SizedBox(width: 12),
+                        const Expanded(child: Text('¿Quién es y qué hacer ahora?')),
+                        TextButton(
+                          onPressed: _summarizing ? null : _summarize,
+                          child: _summarizing
+                              ? const SizedBox(
+                                  width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                              : const Text('Resumen con Gemini'),
+                        ),
+                      ])
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(children: [
+                            Icon(Icons.auto_awesome, color: gold, size: 18),
+                            SizedBox(width: 8),
+                            Text('Resumen de Gemini', style: TextStyle(color: gold)),
+                          ]),
+                          const SizedBox(height: 6),
+                          SelectableText(_summary!),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                                onPressed: _summarizing ? null : _summarize,
+                                child: const Text('Actualizar')),
+                          ),
+                        ],
+                      ),
+              ),
+            ),
+            if (c.sequenceStart != null)
+              Card(
+                color: const Color(0xFF26C6DA).withValues(alpha: 0.12),
+                child: ListTile(
+                  leading: const Icon(Icons.slideshow, color: Color(0xFF26C6DA)),
+                  title: const Text('Seguimiento de la presentación'),
+                  subtitle: Text('Vio la presentación el '
+                      '${appointmentLabel(c.sequenceStart!, withTime: false)} · días 1, 3 y 7'),
+                ),
+              ),
             if (c.appointment != null)
               Card(
                 color: const Color(0xFFAB47BC).withValues(alpha: 0.15),
@@ -167,6 +286,20 @@ class _SheetContactScreenState extends State<SheetContactScreen> {
               child: Column(
                 children: [
                   _fact(Icons.phone_outlined, 'Teléfono', c.phone.isEmpty ? '—' : c.phone),
+                  InkWell(
+                    onTap: _editBirthday,
+                    child: _fact(Icons.cake_outlined, 'Cumpleaños',
+                        c.birthday.isEmpty ? 'Agregar' : birthdayLabel(c.birthday)),
+                  ),
+                  InkWell(
+                    onTap: _editTags,
+                    child: _fact(Icons.sell_outlined, 'Etiquetas',
+                        c.tags.isEmpty
+                            ? 'Agregar'
+                            : c.tags.length <= 2
+                                ? c.tags.join(', ')
+                                : '${c.tags.take(2).join(', ')} +${c.tags.length - 2}'),
+                  ),
                   _fact(Icons.call_outlined, 'Llamadas', '${c.calls}'),
                   _fact(Icons.chat_outlined, 'WhatsApp enviados', '${c.whatsapps}'),
                   _fact(Icons.phone_missed_outlined, 'Veces que no contestó',

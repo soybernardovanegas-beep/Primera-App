@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../widgets/common.dart';
+import 'catalog_screen.dart';
+import 'sales_screen.dart';
 import 'sheets_api.dart';
 import 'sheets_models.dart';
 import 'today_screen.dart' show sheetsErrorView;
@@ -18,6 +20,15 @@ class GoalsStore {
       conversations: prefs.getInt(_conversationsKey) ?? 5,
     );
   }
+
+  static const _workDaysKey = 'sheets_dias_trabajo';
+
+  /// Días de trabajo por semana desde el lunes (5, 6 o 7).
+  static Future<int> workDays() async =>
+      (await SharedPreferences.getInstance()).getInt(_workDaysKey) ?? 6;
+
+  static Future<void> saveWorkDays(int n) async =>
+      (await SharedPreferences.getInstance()).setInt(_workDaysKey, n);
 
   static Future<void> save(DailyGoals g) async {
     final prefs = await SharedPreferences.getInstance();
@@ -40,6 +51,7 @@ class ProgressScreen extends StatefulWidget {
 class _ProgressScreenState extends State<ProgressScreen> {
   ProgressData? _data;
   DailyGoals _goals = const DailyGoals();
+  int _workDays = 6;
   String? _error;
   bool _loading = true;
 
@@ -48,6 +60,9 @@ class _ProgressScreenState extends State<ProgressScreen> {
     super.initState();
     GoalsStore.load().then((g) {
       if (mounted) setState(() => _goals = g);
+    });
+    GoalsStore.workDays().then((n) {
+      if (mounted) setState(() => _workDays = n);
     });
     _load();
   }
@@ -171,6 +186,106 @@ class _ProgressScreenState extends State<ProgressScreen> {
               ),
               const SizedBox(height: 8),
               _WeekDots(days: d.days.take(7).toList().reversed.toList(), goals: _goals),
+            ]),
+          ),
+          Builder(builder: (context) {
+            final plan = WeekPlan.build(
+              today: DateTime.now(),
+              dailyGoal: _goals.contacts,
+              doneByDay: {
+                for (final x in d.days)
+                  if (x.date != null) isoDate(x.date!): x.contacts,
+              },
+              workDays: _workDays,
+            );
+            const names = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+            return SectionCard(
+              title: 'Plan de la semana',
+              icon: Icons.calendar_view_week_outlined,
+              trailing: PopupMenuButton<int>(
+                tooltip: 'Días de trabajo',
+                icon: const Icon(Icons.tune),
+                onSelected: (n) async {
+                  await GoalsStore.saveWorkDays(n);
+                  if (mounted) setState(() => _workDays = n);
+                },
+                itemBuilder: (_) => [
+                  for (final (n, label) in const [(5, 'Lunes a viernes'), (6, 'Lunes a sábado'), (7, 'Toda la semana')])
+                    CheckedPopupMenuItem(value: n, checked: _workDays == n, child: Text(label)),
+                ],
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text('${plan.done} de ${plan.weeklyGoal} contactos esta semana',
+                    style: theme.textTheme.titleSmall),
+                const SizedBox(height: 4),
+                Text(
+                  plan.perDayFromToday == 0
+                      ? '¡Cumpliste la meta de la semana! 🎉'
+                      : plan.behindBy > 0
+                          ? 'Vas atrasado ${plan.behindBy}: desde hoy te tocan ${plan.perDayFromToday} por día.'
+                          : 'Vas al día: te tocan ${plan.perDayFromToday} por día.',
+                  style: TextStyle(color: plan.behindBy > 0 ? const Color(0xFFFFA726) : const Color(0xFF2EBD85)),
+                ),
+                if (d.bestHours != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text('⏰ Haz la mayoría de ${d.bestHours!.label}',
+                        style: const TextStyle(color: Color(0xFF42A5F5))),
+                  ),
+                const SizedBox(height: 12),
+                Row(children: [
+                  for (final (i, day) in plan.days.indexed)
+                    Expanded(
+                      child: Column(children: [
+                        Text(names[i],
+                            style: TextStyle(
+                                fontWeight: day.isToday ? FontWeight.bold : FontWeight.normal,
+                                color: day.isToday ? gold : null)),
+                        const SizedBox(height: 4),
+                        Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 2),
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(8),
+                            color: day.target == 0
+                                ? theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4)
+                                : day.done >= day.target
+                                    ? const Color(0xFF2EBD85).withValues(alpha: 0.3)
+                                    : day.past
+                                        ? const Color(0xFFEF5350).withValues(alpha: 0.2)
+                                        : gold.withValues(alpha: day.isToday ? 0.3 : 0.12),
+                          ),
+                          child: Column(children: [
+                            Text('${day.done}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                            Text(day.target == 0 ? 'libre' : 'de ${day.target}',
+                                style: theme.textTheme.bodySmall),
+                          ]),
+                        ),
+                      ]),
+                    ),
+                ]),
+              ]),
+            );
+          }),
+          Card(
+            margin: const EdgeInsets.only(bottom: 16),
+            child: Column(children: [
+              ListTile(
+                leading: const Icon(Icons.payments_outlined, color: gold),
+                title: const Text('Ingresos y comisiones'),
+                subtitle: const Text('Ventas, inscritos, meta del mes y siguiente rango'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => SalesScreen(api: widget.api))),
+              ),
+              ListTile(
+                leading: const Icon(Icons.local_cafe_outlined, color: gold),
+                title: const Text('Catálogo'),
+                subtitle: const Text('Tus productos para enviar por WhatsApp'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => CatalogScreen(api: widget.api))),
+              ),
             ]),
           ),
           SectionCard(

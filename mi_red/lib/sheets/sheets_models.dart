@@ -41,6 +41,10 @@ class SheetContact {
     this.firstName = '',
     this.suggestion = '',
     this.answersAtThisHour = false,
+    this.birthday = '',
+    this.tags = const [],
+    this.sequenceStart,
+    this.daysToBirthday,
   });
 
   factory SheetContact.fromJson(Map<String, dynamic> j) => SheetContact(
@@ -73,7 +77,25 @@ class SheetContact {
         firstName: '${j['primerNombre'] ?? ''}',
         suggestion: '${j['sugerencia'] ?? ''}',
         answersAtThisHour: j['contestaAEstaHora'] == true,
+        birthday: '${j['cumple'] ?? ''}',
+        tags: [for (final t in (j['etiquetas'] is List ? j['etiquetas'] as List : const [])) '$t'],
+        sequenceStart: _date(j['secuencia']),
+        daysToBirthday: j['diasCumple'] == null ? null : _int(j['diasCumple']),
       );
+
+  /// Cumpleaños 'dd/mm' ('' si no se sabe).
+  final String birthday;
+  final List<String> tags;
+
+  /// Día en que vio la presentación (seguimiento de días 1, 3 y 7), o null.
+  final DateTime? sequenceStart;
+
+  /// Días que faltan para el cumpleaños (solo en la lista de Hoy).
+  final int? daysToBirthday;
+
+  bool isBirthdayOn(DateTime d) =>
+      birthday ==
+      '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
 
   /// Copia para mostrar mientras un registro espera conexión.
   SheetContact pendingSync(DateTime when) => SheetContact(
@@ -85,6 +107,7 @@ class SheetContact {
         nextStep: 'Pendiente de enviar a la hoja (sin internet)', message: message,
         action: action, signals: signals, suggestedAction: suggestedAction,
         appointment: appointment, firstName: firstName, suggestion: suggestion,
+        birthday: birthday, tags: tags, sequenceStart: sequenceStart,
       );
 
   final int row;
@@ -184,6 +207,7 @@ class TodayData {
     this.appointments = const [],
     this.situations = const {},
     this.bestHours,
+    this.birthdays = const [],
   });
 
   factory TodayData.fromJson(Map<String, dynamic> j) => TodayData(
@@ -210,9 +234,16 @@ class TodayData {
         bestHours: j['mejorHorario'] is Map
             ? BestHours.fromJson(Map<String, dynamic>.from(j['mejorHorario'] as Map))
             : null,
+        birthdays: [
+          for (final c in (j['cumpleanos'] as List? ?? const []))
+            SheetContact.fromJson(Map<String, dynamic>.from(c as Map)),
+        ],
       );
 
   final List<SheetContact> appointments;
+
+  /// Cumpleaños de hoy y de los próximos 7 días.
+  final List<SheetContact> birthdays;
 
   /// Mensajes de WhatsApp por situación: {etiqueta: plantilla}.
   final Map<String, String> situations;
@@ -301,6 +332,7 @@ class SheetInfo {
     required this.blockSize,
     required this.hasGemini,
     required this.segments,
+    this.lastBackup,
   });
 
   factory SheetInfo.fromJson(Map<String, dynamic> j) => SheetInfo(
@@ -308,7 +340,11 @@ class SheetInfo {
         blockSize: _int(j['tamanoBloque']),
         hasGemini: j['gemini'] == true,
         segments: [for (final s in (j['segmentos'] as List? ?? const [])) '$s'],
+        lastBackup: _date(j['ultimaCopia']),
       );
+
+  /// Última copia de seguridad en Drive (null si nunca).
+  final DateTime? lastBackup;
 
   final String name;
   final int blockSize;
@@ -612,4 +648,192 @@ class CleanupData {
   final List<SheetContact> incomplete;
   final List<({SheetContact contact, String fixed})> noCountryCode;
   final List<SheetContact> noName;
+}
+
+
+double _num(Object? v) => v is num ? v.toDouble() : double.tryParse('${v ?? ''}') ?? 0;
+
+const saleTypes = ['Venta', 'Inscripción', 'Comisión'];
+
+class Sale {
+  const Sale({
+    required this.date,
+    required this.type,
+    required this.name,
+    required this.product,
+    required this.value,
+    required this.notes,
+  });
+
+  factory Sale.fromJson(Map<String, dynamic> j) => Sale(
+        date: _date(j['fecha']),
+        type: '${j['tipo'] ?? ''}',
+        name: '${j['nombre'] ?? ''}',
+        product: '${j['producto'] ?? ''}',
+        value: _num(j['valor']),
+        notes: '${j['notas'] ?? ''}',
+      );
+
+  final DateTime? date;
+  final String type;
+  final String name;
+  final String product;
+  final double value;
+  final String notes;
+}
+
+class MonthSales {
+  const MonthSales({
+    required this.month,
+    required this.sales,
+    required this.commissions,
+    required this.signups,
+    required this.salesCount,
+  });
+
+  factory MonthSales.fromJson(Map<String, dynamic> j) => MonthSales(
+        month: '${j['mes'] ?? ''}',
+        sales: _num(j['ventas']),
+        commissions: _num(j['comisiones']),
+        signups: _int(j['inscripciones']),
+        salesCount: _int(j['numeroVentas']),
+      );
+
+  /// 'aaaa-mm'.
+  final String month;
+  final double sales;
+  final double commissions;
+  final int signups;
+  final int salesCount;
+
+  double get income => sales + commissions;
+}
+
+/// Ingresos del mes, meta y siguiente rango (pestaña Ventas y "App Mi Red").
+class SalesData {
+  const SalesData({
+    required this.current,
+    required this.months,
+    required this.goal,
+    required this.nextRank,
+    required this.rankVolume,
+    required this.recent,
+  });
+
+  factory SalesData.fromJson(Map<String, dynamic> j) {
+    final rango = Map<String, dynamic>.from(j['rango'] as Map? ?? const {});
+    return SalesData(
+      current: MonthSales.fromJson(Map<String, dynamic>.from(j['resumen'] as Map? ?? const {})),
+      months: [
+        for (final m in (j['meses'] as List? ?? const []))
+          MonthSales.fromJson(Map<String, dynamic>.from(m as Map)),
+      ],
+      goal: _num(j['meta']),
+      nextRank: '${rango['nombre'] ?? ''}',
+      rankVolume: _num(rango['volumen']),
+      recent: [
+        for (final v in (j['recientes'] as List? ?? const []))
+          Sale.fromJson(Map<String, dynamic>.from(v as Map)),
+      ],
+    );
+  }
+
+  final MonthSales current;
+  final List<MonthSales> months;
+  final double goal;
+  final String nextRank;
+
+  /// Volumen de ventas del mes para el siguiente rango (0 = no definido).
+  final double rankVolume;
+  final List<Sale> recent;
+}
+
+/// Un producto del catálogo (pestaña Catálogo).
+class Product {
+  const Product({
+    required this.row,
+    required this.name,
+    required this.price,
+    required this.benefits,
+    required this.photo,
+    required this.active,
+  });
+
+  factory Product.fromJson(Map<String, dynamic> j) => Product(
+        row: _int(j['fila']),
+        name: '${j['producto'] ?? ''}',
+        price: _num(j['precio']),
+        benefits: '${j['beneficios'] ?? ''}',
+        photo: '${j['foto'] ?? ''}',
+        active: j['activo'] != false,
+      );
+
+  final int row;
+  final String name;
+  final double price;
+  final String benefits;
+  final String photo;
+  final bool active;
+}
+
+/// Plan de la semana (lunes a domingo) a partir de la meta diaria.
+class WeekPlan {
+  const WeekPlan({
+    required this.days,
+    required this.weeklyGoal,
+    required this.done,
+    required this.perDayFromToday,
+    required this.behindBy,
+  });
+
+  /// [workDays] = días de trabajo por semana desde el lunes (6 = lunes a sábado).
+  factory WeekPlan.build({
+    required DateTime today,
+    required int dailyGoal,
+    required Map<String, int> doneByDay,
+    int workDays = 6,
+  }) {
+    final t = DateTime(today.year, today.month, today.day);
+    final monday = t.subtract(Duration(days: t.weekday - 1));
+    final dates = [for (var i = 0; i < 7; i++) monday.add(Duration(days: i))];
+    String key(DateTime d) =>
+        '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    final weekly = dailyGoal * workDays;
+    final doneBefore = dates.where((d) => d.isBefore(t)).fold<int>(0, (s, d) => s + (doneByDay[key(d)] ?? 0));
+    final doneToday = doneByDay[key(t)] ?? 0;
+    final workLeft = dates.where((d) => !d.isBefore(t) && d.weekday <= workDays).length;
+    final remaining = (weekly - doneBefore).clamp(0, weekly);
+    final perDay = workLeft == 0 ? 0 : (remaining / workLeft).ceil();
+    final expectedBefore = dates.where((d) => d.isBefore(t) && d.weekday <= workDays).length * dailyGoal;
+    return WeekPlan(
+      days: [
+        for (final d in dates)
+          (
+            date: d,
+            done: doneByDay[key(d)] ?? 0,
+            target: d.weekday > workDays
+                ? 0
+                : d.isBefore(t)
+                    ? dailyGoal
+                    : perDay,
+            past: d.isBefore(t),
+            isToday: d == t,
+          ),
+      ],
+      weeklyGoal: weekly,
+      done: doneBefore + doneToday,
+      perDayFromToday: perDay,
+      behindBy: (expectedBefore - doneBefore).clamp(0, weekly),
+    );
+  }
+
+  final List<({DateTime date, int done, int target, bool past, bool isToday})> days;
+  final int weeklyGoal;
+  final int done;
+
+  /// Contactos por día que tocan desde hoy para cumplir la semana.
+  final int perDayFromToday;
+
+  /// Cuántos contactos faltaron en los días ya pasados.
+  final int behindBy;
 }

@@ -319,6 +319,93 @@ class SheetsApi {
         'estado': status,
       });
 
+  // --- Contacto: cumpleaños, etiquetas, secuencia, resumen ---
+
+  static SheetContact _contactResult(Object? d) =>
+      SheetContact.fromJson(Map<String, dynamic>.from((d as Map)['contacto'] as Map));
+
+  /// Cumpleaños 'dd/mm' ('' para borrarlo).
+  Future<SheetContact> setBirthday(SheetContact c, String ddmm) async =>
+      _contactResult(await _call('cumple', {'sno': c.sno, 'fila': c.row, 'cumple': ddmm}));
+
+  Future<SheetContact> setTags(SheetContact c, List<String> tags) async =>
+      _contactResult(await _call('etiquetar', {'sno': c.sno, 'fila': c.row, 'etiquetas': tags}));
+
+  /// Etiquetas usadas en la hoja con cuántos contactos tiene cada una.
+  Future<List<({String tag, int count})>> tags() async => [
+        for (final t in (await _call('etiquetas') as List))
+          (tag: '${(t as Map)['etiqueta']}', count: (t['contactos'] as num?)?.toInt() ?? 0),
+      ];
+
+  /// "Vio la presentación": empieza el seguimiento de los días 1, 3 y 7.
+  Future<SheetContact> startSequence(SheetContact c) async =>
+      _contactResult(await _call('iniciarSecuencia', {'sno': c.sno, 'fila': c.row}));
+
+  /// Resumen de la persona en 3 líneas (Gemini).
+  Future<String> personSummary(SheetContact c) async =>
+      '${(await _call('resumenContacto', {'sno': c.sno, 'fila': c.row}) as Map)['texto'] ?? ''}';
+
+  // --- Ventas y catálogo ---
+
+  Future<SalesData> sales() async =>
+      SalesData.fromJson(Map<String, dynamic>.from(await _call('ventas') as Map));
+
+  Future<SheetContact?> addSale({
+    required String type,
+    required double value,
+    SheetContact? contact,
+    String product = '',
+    String notes = '',
+    DateTime? date,
+  }) async {
+    final d = Map<String, dynamic>.from(await _call('registrarVenta', {
+      'tipo': type,
+      'valor': value,
+      if (contact != null) 'sno': contact.sno,
+      if (contact != null) 'fila': contact.row,
+      'producto': product,
+      'notas': notes,
+      if (date != null) 'fecha': isoDate(date),
+    }) as Map);
+    return d['contacto'] is Map
+        ? SheetContact.fromJson(Map<String, dynamic>.from(d['contacto'] as Map))
+        : null;
+  }
+
+  /// Cambia un ajuste de la pestaña "App Mi Red" (meta, rango…).
+  Future<void> saveSetting(String name, Object value) =>
+      _call('guardarAjuste', {'nombre': name, 'valor': value});
+
+  Future<List<Product>> catalog() async => [
+        for (final p in (await _call('catalogo') as List))
+          Product.fromJson(Map<String, dynamic>.from(p as Map)),
+      ];
+
+  Future<List<Product>> saveProduct({
+    int? row,
+    required String name,
+    required double price,
+    String benefits = '',
+    String photo = '',
+    bool active = true,
+  }) async => [
+        for (final p in (await _call('guardarProducto', {
+          'fila': ?row,
+          'producto': name,
+          'precio': price,
+          'beneficios': benefits,
+          'foto': photo,
+          'activo': active,
+        }) as List))
+          Product.fromJson(Map<String, dynamic>.from(p as Map)),
+      ];
+
+  /// Copia de seguridad de la hoja en Google Drive ahora mismo.
+  Future<({String date, String name})> backupNow() async {
+    final d = Map<String, dynamic>.from(await _call('copiaSeguridad') as Map);
+    return (date: '${d['fecha'] ?? ''}', name: '${d['nombre'] ?? ''}');
+  }
+
   // --- Limpieza ---
 
   Future<CleanupData> cleanup() async =>

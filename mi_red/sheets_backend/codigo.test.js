@@ -366,12 +366,15 @@ test('eventos: asistir deja el seguimiento del día siguiente', () => {
   const ev = { nombre: 'Presentación Zoom', fecha: '2026-12-20 19:00' };
   const c = contacto({ estado: 'Respondió', notas: 'x' });
   const a = g.cambiosPorInvitado(c, ev, 'Asistió', '2026-12-23');
-  assert.equal(a.proximoSeguimiento, '2026-12-23'); // ya pasó: queda para hoy
+  // Evento de hace días: la secuencia empieza hoy (día 1 = mañana).
+  assert.equal(a.secuencia, '2026-12-23');
+  assert.equal(a.proximoSeguimiento, '2026-12-24');
   assert.equal(a.estado, 'Interesado');
-  assert.match(a.proximoPaso, /Presentación Zoom/);
-  assert.match(a.notas, /^x\n23\/12 Evento "Presentación Zoom": Asistió$/);
-  const mismoDia = g.cambiosPorInvitado(c, { nombre: 'X', fecha: '2026-12-23 19:00' }, 'Asistió', '2026-12-23');
-  assert.equal(mismoDia.proximoSeguimiento, '2026-12-24');
+  assert.equal(a.proximoPaso, 'Presentación día 1: resolver dudas');
+  assert.match(a.notas, /^x\n23\/12 Evento "Presentación Zoom": Asistió\n23\/12 Asistió a "Presentación Zoom": empieza/);
+  const ayer = g.cambiosPorInvitado(c, { nombre: 'X', fecha: '2026-12-22 19:00' }, 'Asistió', '2026-12-23');
+  assert.equal(ayer.secuencia, '2026-12-22');
+  assert.equal(ayer.proximoSeguimiento, '2026-12-23'); // día 1 = hoy
   const agendado = g.cambiosPorInvitado(contacto({ estado: 'Agendado' }), ev, 'Asistió', '2026-12-23');
   assert.equal(agendado.estado, undefined); // no baja de nivel
   const conf = g.cambiosPorInvitado(c, ev, 'Confirmó', '2026-12-23');
@@ -409,4 +412,83 @@ test('limpieza: unir duplicados junta notas y conteos', () => {
   assert.equal(u.whatsapps, 3);
   assert.equal(u.ultimoContacto, '2026-12-10');
   assert.equal(u.ciudad, 'Pereira');
+});
+
+test('cumpleaños: formato y próximos', () => {
+  assert.equal(g.normalizarCumple('5/3'), '05/03');
+  assert.equal(g.normalizarCumple('29-02'), '29/02');
+  assert.equal(g.normalizarCumple('31/04'), '');
+  assert.equal(g.normalizarCumple('hola'), '');
+  const lista = [contacto({ nombre: 'Ana', cumple: '23/12' }), contacto({ nombre: 'Beto', cumple: '25/12' }),
+    contacto({ nombre: 'Caro', cumple: '02/01' }), contacto({ nombre: 'Dani', cumple: '10/02' }),
+    contacto({ nombre: 'Eva', cumple: '23/12', descartado: true })];
+  const p = g.proximosCumples(lista, '2026-12-23', 10);
+  assert.deepEqual(p.map((x) => [x.c.nombre, x.dias]), [['Ana', 0], ['Beto', 2], ['Caro', 10]]);
+});
+
+test('etiquetas: limpias, contadas y buscables con #', () => {
+  assert.equal(g.normalizarEtiquetas([' Café ', 'cafe', 'Salud,mamá', '', '#ingresos']), 'Café, Salud mamá, ingresos');
+  const lista = [contacto({ nombre: 'Ana', etiquetas: 'Café, salud' }), contacto({ nombre: 'Beto', etiquetas: 'café' }),
+    contacto({ nombre: 'Caro', etiquetas: '' })];
+  assert.deepEqual(g.contarEtiquetas(lista), [{ etiqueta: 'Café', contactos: 2 }, { etiqueta: 'salud', contactos: 1 }]);
+  assert.deepEqual(g.coincidencias(lista, '#cafe').map((c) => c.nombre), ['Ana', 'Beto']);
+  assert.deepEqual(g.coincidencias(lista, 'salud').map((c) => c.nombre), ['Ana']);
+});
+
+test('secuencia después de la presentación: días 1, 3 y 7', () => {
+  const c = contacto({ estado: 'Respondió', notas: '' });
+  const ini = g.iniciarSecuencia(c, '2026-12-23', '2026-12-23');
+  assert.equal(ini.proximoSeguimiento, '2026-12-24');
+  assert.equal(ini.proximoPaso, 'Presentación día 1: resolver dudas');
+  assert.equal(ini.estado, 'Interesado');
+  const enSec = contacto({ secuencia: '2026-12-23', estado: 'Interesado' });
+  let cambios = { estado: 'Interesado', proximoSeguimiento: 'x', proximoPaso: 'x' };
+  g.avanzarSecuencia(enSec, cambios, 'contesto', '2026-12-24', false);
+  assert.equal(cambios.proximoSeguimiento, '2026-12-26');
+  assert.equal(cambios.proximoPaso, 'Presentación día 3: compartir un testimonio');
+  cambios = { estado: 'Interesado', proximoSeguimiento: 'x' };
+  g.avanzarSecuencia(enSec, cambios, 'contesto', '2026-12-30', false);
+  assert.equal(cambios.secuencia, ''); // terminó
+  cambios = { estado: 'No contesta', proximoSeguimiento: 'mañana' };
+  g.avanzarSecuencia(enSec, cambios, 'no_contesto', '2026-12-24', false);
+  assert.equal(cambios.proximoSeguimiento, 'mañana'); // se queda en el paso
+  cambios = { estado: 'Inscrito' };
+  g.avanzarSecuencia(enSec, cambios, 'contesto', '2026-12-24', false);
+  assert.equal(cambios.secuencia, '');
+  cambios = { estado: 'Interesado', proximoSeguimiento: 'elegida' };
+  g.avanzarSecuencia(enSec, cambios, 'contesto', '2026-12-24', true);
+  assert.equal(cambios.proximoSeguimiento, 'elegida'); // fecha elegida a mano manda
+});
+
+test('calificación automática', () => {
+  assert.equal(g.calificacionAuto({ calificacion: 'C' }, 'Interesado', 0, 'contesto'), 'A');
+  assert.equal(g.calificacionAuto({ calificacion: 'A' }, 'Agendado', 0, 'contesto'), '');
+  assert.equal(g.calificacionAuto({ calificacion: 'A' }, 'No interesado', 0, 'respondio'), 'D');
+  assert.equal(g.calificacionAuto({ calificacion: 'D' }, 'Respondió', 0, 'contesto'), 'B');
+  assert.equal(g.calificacionAuto({ calificacion: 'A' }, 'Respondió', 0, 'contesto'), '');
+  assert.equal(g.calificacionAuto({ calificacion: 'A' }, 'No contesta', 3, 'no_contesto'), 'B');
+  assert.equal(g.calificacionAuto({ calificacion: 'B' }, 'No contesta', 4, 'no_contesto'), '');
+  assert.equal(g.calificacionAuto({ calificacion: 'C' }, 'No contesta', 5, 'no_contesto'), 'D');
+  assert.equal(g.calificacionAuto({ calificacion: 'D' }, 'No contesta', 5, 'no_contesto'), '');
+});
+
+test('resumen de persona sin teléfonos', () => {
+  const c = contacto({ nombre: 'Lid Ana Ruiz', notas: 'llamar al 3201112233', etiquetas: 'café' });
+  const p = g.promptPersona(c, [{ fecha: '2026-12-20', canal: 'Llamada', resultado: 'Contestó', estado: 'Interesado', nota: 'quiere café' }], 'interés');
+  assert.match(p, /Primer nombre: Ana/);
+  assert.match(p, /quiere café/);
+  assert.doesNotMatch(p, /3201112233|Ruiz/);
+});
+
+test('ventas: totales del mes', () => {
+  assert.equal(g.valorNumero('$ 1.250.000'), 1250000);
+  assert.equal(g.valorNumero(85000), 85000);
+  assert.equal(g.mesAnterior('2026-01', 1), '2025-12');
+  const v = [
+    { fecha: '2026-12-02', tipo: 'Venta', valor: 100000 }, { fecha: '2026-12-10', tipo: 'Venta', valor: 50000 },
+    { fecha: '2026-12-15', tipo: 'Comisión', valor: 30000 }, { fecha: '2026-12-20', tipo: 'Inscripción', valor: 0 },
+    { fecha: '2026-11-30', tipo: 'Venta', valor: 999 },
+  ];
+  assert.deepEqual(g.resumenVentas(v, '2026-12'),
+    { mes: '2026-12', ventas: 150000, comisiones: 30000, inscripciones: 1, numeroVentas: 2, ingresos: 180000 });
 });

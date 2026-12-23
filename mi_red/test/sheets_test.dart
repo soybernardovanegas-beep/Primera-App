@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mi_red/sheets/events_screen.dart';
+import 'package:mi_red/sheets/sheets_extras.dart';
 import 'package:mi_red/sheets/sheets_offline.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -260,6 +261,68 @@ void main() {
       final p = c.pendingSync(DateTime(2026, 12, 23));
       expect(p.contactedOn(DateTime(2026, 12, 23)), isTrue);
       expect(p.nextStep, startsWith('Pendiente de enviar'));
+    });
+  });
+
+  group('mejoras 3', () {
+    setUpAll(() => initializeDateFormatting('es'));
+
+    test('contacto con cumpleaños, etiquetas y secuencia', () {
+      final c = SheetContact.fromJson({
+        'sno': '1', 'nombre': 'Ana', 'cumple': '23/12', 'etiquetas': ['café', 'salud'],
+        'secuencia': '2026-12-20', 'diasCumple': 0,
+      });
+      expect(c.isBirthdayOn(DateTime(2026, 12, 23)), isTrue);
+      expect(c.isBirthdayOn(DateTime(2026, 12, 24)), isFalse);
+      expect(c.tags, ['café', 'salud']);
+      expect(c.sequenceStart, DateTime(2026, 12, 20));
+      expect(c.pendingSync(DateTime(2026, 12, 23)).tags, ['café', 'salud']);
+      expect(birthdayLabel('05/03'), '5 de marzo');
+      final t = TodayData.fromJson({
+        'hoy': '2026-12-23', 'tamanoBloque': 25, 'bloque': [], 'seguimientos': [],
+        'estadisticas': {}, 'cumpleanos': [{'sno': '1', 'nombre': 'Ana', 'cumple': '23/12', 'diasCumple': 0}],
+      });
+      expect(t.birthdays.single.daysToBirthday, 0);
+    });
+
+    test('pesos y mensaje de producto', () {
+      expect(formatCop(1250000), '\$ 1.250.000');
+      expect(formatCop(85000), '\$ 85.000');
+      const p = Product(row: 2, name: 'Café Ganoderma', price: 85000, benefits: 'Energía natural',
+          photo: 'https://x/f.jpg', active: true);
+      expect(productMessage(p, 'Ana'),
+          'Hola Ana, te comparto *Café Ganoderma* (\$ 85.000).\n\nEnergía natural\n\nhttps://x/f.jpg\n\n¿Te gustaría probarlo?');
+      expect(productMessage(p, '').startsWith('Hola, te comparto'), isTrue);
+    });
+
+    test('ventas', () {
+      final d = SalesData.fromJson({
+        'resumen': {'mes': '2026-12', 'ventas': 150000, 'comisiones': 30000, 'inscripciones': 1, 'numeroVentas': 2},
+        'meses': [{'mes': '2026-11', 'ventas': 10}],
+        'meta': 1000000, 'rango': {'nombre': 'Platino', 'volumen': 500000},
+        'recientes': [{'fecha': '2026-12-10', 'tipo': 'Venta', 'valor': 50000, 'producto': 'Café'}],
+      });
+      expect(d.current.income, 180000);
+      expect(d.nextRank, 'Platino');
+      expect(d.recent.single.value, 50000);
+    });
+
+    test('plan de la semana', () {
+      // Miércoles 23/12/2026; meta 20 por día, lunes a sábado (120).
+      final p = WeekPlan.build(
+        today: DateTime(2026, 12, 23, 10),
+        dailyGoal: 20,
+        doneByDay: {'2026-12-21': 20, '2026-12-22': 10, '2026-12-23': 5},
+      );
+      expect(p.weeklyGoal, 120);
+      expect(p.done, 35);
+      expect(p.behindBy, 10);
+      expect(p.perDayFromToday, 23); // (120 - 30) / 4 días = 22,5 → 23
+      expect(p.days[6].target, 0); // domingo libre
+      expect(p.days[2].isToday, isTrue);
+      final listo = WeekPlan.build(today: DateTime(2026, 12, 26), dailyGoal: 10,
+          doneByDay: {'2026-12-21': 60}, workDays: 6);
+      expect(listo.perDayFromToday, 0);
     });
   });
 }

@@ -186,3 +186,40 @@ queda; recibe las notas y los conteos de los otros, y los otros se copian a
 Borrados antes de quitarse), celulares sin +57, números incompletos y
 contactos sin nombre. Cada cambio queda anotado en la pestaña **Limpieza**
 con el valor anterior.
+
+## Cumpleaños, etiquetas y seguimiento de la presentación
+
+Columnas nuevas en "Contactos calificados" (se agregan solas):
+**AH Cumpleaños (dd/mm)**, **AI Etiquetas** (separadas por coma) y
+**AJ Vio la presentación** (fecha). En la ficha del contacto se editan el
+cumpleaños y las etiquetas; en Contactos se filtra por etiqueta (o se busca
+con `#etiqueta`). Los cumpleaños de hoy y de la semana salen en Hoy con el
+botón **Felicitar**.
+
+**Vio la presentación** (en la ficha, o al marcar "Asistió" en un evento)
+arma el seguimiento: día 1 resolver dudas, día 3 testimonio, día 7 pedir la
+decisión. Cada vez que registras el contacto pasa al siguiente paso. Los
+mensajes están en la pestaña Mensajes ("Situación: Presentación día 1/3/7" y
+"Situación: Cumpleaños").
+
+## Calificación automática
+
+Al registrar una llamada o WhatsApp la calificación (columna B) cambia sola:
+Interesado/Agendado/Inscrito → A, Respondió → B (si estaba en C o D),
+No interesado → D, y baja un nivel a las 3 y a las 5 llamadas sin respuesta.
+Se apaga en "App Mi Red" → "Calificación automática (Sí/No)" = No. Si la
+columna B es una fórmula, no se toca.
+
+## Ingresos, catálogo y copias de seguridad
+
+- Pestaña **Ventas**: cada venta, inscripción o comisión. En la app (Avance →
+  Ingresos y comisiones) ves el mes, la meta y lo que falta para tu siguiente
+  rango (la meta y el rango se guardan en "App Mi Red").
+- Pestaña **Catálogo**: producto, precio, beneficios, enlace de foto y si se
+  muestra. Desde la ficha de un contacto, **Enviar producto** lo manda por
+  WhatsApp.
+- **Copia de seguridad**: cada domingo a las 3 a. m. se guarda una copia de
+  la hoja en la carpeta "Copias de Mi Red" de tu Google Drive (las últimas
+  8). También desde el menú "Hacer copia de seguridad ahora" o en Ajustes de
+  la app. Necesita el permiso de Google Drive: usa una vez
+  "1. Configurar la hoja".

@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/notification_service.dart';
+import 'progress_screen.dart' show GoalsStore;
 import 'sheets_models.dart';
 
 /// Recordatorios en el teléfono de Mi Red Sheets: uno diario con el bloque
@@ -15,6 +16,7 @@ class SheetsReminders {
 
   static const _todayId = 910001;
   static const _dailyId = 910002;
+  static const _weeklyId = 910003;
 
   static Future<({bool daily, TimeOfDay time, bool appointments})> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -47,12 +49,14 @@ class SheetsReminders {
       final at = DateTime(now.year, now.month, now.day, settings.time.hour, settings.time.minute);
       final pending = data.block.where((c) => !c.contactedOn(data.today)).length;
       final follow = data.followUps.length;
+      final birthdays = data.birthdays.where((c) => c.daysToBirthday == 0).toList();
       // Hoy, con los números reales (si la hora no ha pasado).
       await n.scheduleAt(
         id: _todayId,
         title: 'Mi Red: tu día',
         body: 'Tienes $pending en el bloque y $follow '
-            '${follow == 1 ? 'seguimiento' : 'seguimientos'}.',
+            '${follow == 1 ? 'seguimiento' : 'seguimientos'}.'
+            '${birthdays.isEmpty ? '' : ' 🎂 Hoy cumple ${birthdays.map((c) => c.firstName.isEmpty ? c.name : c.firstName).join(', ')}.'}',
         when: at,
       );
       // Desde mañana, todos los días (el bloque se arma cada madrugada).
@@ -63,6 +67,20 @@ class SheetsReminders {
             'Abre Mi Red para ver tus seguimientos.',
         first: at.add(const Duration(days: 1)),
       );
+      // Cada lunes, el plan de la semana.
+      final goals = await GoalsStore.load();
+      final days = await GoalsStore.workDays();
+      final monday = DateTime(now.year, now.month, now.day)
+          .add(Duration(days: 8 - now.weekday)); // el próximo lunes
+      await n.scheduleWeekly(
+        id: _weeklyId,
+        title: 'Mi Red: plan de la semana',
+        body: 'Meta: ${goals.contacts * days} contactos esta semana, '
+            '${goals.contacts} por día. ¡Arranquemos!',
+        first: DateTime(monday.year, monday.month, monday.day, settings.time.hour, settings.time.minute),
+      );
+    } else {
+      await n.cancelId(_weeklyId);
     }
     await _syncAppointments(settings.appointments ? data.appointments : const []);
   }

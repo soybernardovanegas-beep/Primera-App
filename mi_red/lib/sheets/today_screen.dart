@@ -7,6 +7,7 @@ import 'call_session_screen.dart';
 import 'progress_screen.dart' show GoalsStore;
 import 'events_screen.dart';
 import 'sheet_contact_screen.dart';
+import 'sheets_extras.dart';
 import 'sheets_native.dart';
 import 'sheets_contacts_screen.dart' show AddSheetContactScreen;
 import 'sheets_api.dart';
@@ -267,6 +268,39 @@ class _TodayScreenState extends State<TodayScreen> {
               ]),
             ),
           ),
+          if (data.birthdays.isNotEmpty)
+            SectionCard(
+              title: 'Cumpleaños',
+              icon: Icons.cake_outlined,
+              child: Column(
+                children: [
+                  for (final c in data.birthdays)
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Text(c.daysToBirthday == 0 ? '🎂' : '🎈',
+                          style: const TextStyle(fontSize: 22)),
+                      title: Text(c.name),
+                      subtitle: Text(switch (c.daysToBirthday) {
+                        0 => '¡Hoy!',
+                        1 => 'Mañana',
+                        final d => 'En $d días (${birthdayLabel(c.birthday)})',
+                      }),
+                      trailing: c.daysToBirthday == 0 && c.phone.isNotEmpty
+                          ? FilledButton.tonal(
+                              onPressed: () => whatsappPhone(context, c.phone,
+                                  text: fillMessage(
+                                      data.situations['Cumpleaños'] ??
+                                          '¡Feliz cumpleaños, {nombre}! 🎉 Un abrazo.',
+                                      c)),
+                              child: const Text('Felicitar'),
+                            )
+                          : null,
+                      onTap: () => _open(c),
+                    ),
+                ],
+              ),
+            ),
           if (data.appointments.isNotEmpty) ...[
             _Header('Próximas citas', data.appointments.length, null),
             for (final c in data.appointments) _card(c, followUp: true),

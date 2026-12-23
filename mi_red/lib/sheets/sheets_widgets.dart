@@ -592,9 +592,18 @@ String fillMessage(String template, SheetContact c) {
 Future<String?> pickWhatsappMessage(BuildContext context, SheetContact c) async {
   final situations = SheetsApi.situations;
   if (situations.isEmpty) return c.message;
+  // Primero el que toca: el paso de la secuencia, el cumpleaños o la cita.
+  final step = c.nextStep.toLowerCase();
+  bool fits(String key) =>
+      (key == 'Cumpleaños' && c.isBirthdayOn(DateTime.now())) ||
+      (key.startsWith('Presentación día') && step.startsWith(key.toLowerCase())) ||
+      (key == 'Confirmar cita' && step.startsWith('cita '));
+  final suggested = [for (final e in situations.entries) if (fits(e.key)) e];
   final options = <(String, String)>[
+    for (final e in suggested) ('⭐ ${e.key}', fillMessage(e.value, c)),
     ('Primer contacto', c.message),
-    for (final e in situations.entries) (e.key, fillMessage(e.value, c)),
+    for (final e in situations.entries)
+      if (!suggested.contains(e)) (e.key, fillMessage(e.value, c)),
   ];
   return showModalBottomSheet<String>(
     context: context,

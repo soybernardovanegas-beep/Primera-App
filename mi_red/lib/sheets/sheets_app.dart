@@ -418,6 +418,30 @@ class _SheetsSettingsScreenState extends State<SheetsSettingsScreen> {
     });
   }
 
+  bool _backingUp = false;
+
+  Future<void> _backup() async {
+    setState(() => _backingUp = true);
+    try {
+      final r = await widget.api.backupNow();
+      if (!mounted) return;
+      showSnack(context, 'Copia guardada en tu Google Drive: ${r.name} ✅');
+      final info = await widget.api.ping();
+      if (mounted) setState(() => _info = info);
+    } catch (e) {
+      if (!mounted) return;
+      final msg = '$e';
+      showSnack(
+          context,
+          msg.contains('DriveApp') || msg.toLowerCase().contains('permis')
+              ? 'Falta el permiso de Google Drive: en la hoja usa una vez el menú '
+                  'Mi Red App → 1. Configurar la hoja y acéptalo.'
+              : msg);
+    } finally {
+      if (mounted) setState(() => _backingUp = false);
+    }
+  }
+
   /// Reprograma los avisos con el último "Hoy" guardado.
   Future<void> _resync() async {
     final last = await widget.api.lastToday();
@@ -454,6 +478,28 @@ class _SheetsSettingsScreenState extends State<SheetsSettingsScreen> {
                     ),
                   ],
                 ),
+        ),
+        SectionCard(
+          title: 'Copia de seguridad',
+          icon: Icons.backup_outlined,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(info?.lastBackup == null
+                  ? 'Cada domingo la hoja guarda una copia completa en tu Google Drive '
+                      '(carpeta "Copias de Mi Red", las últimas 8).'
+                  : 'Última copia: ${appointmentLabel(info!.lastBackup!, withTime: false)}. '
+                      'Se hace sola cada domingo en tu Google Drive (carpeta "Copias de Mi Red").'),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _backingUp ? null : _backup,
+                icon: _backingUp
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.backup_outlined),
+                label: const Text('Hacer una copia ahora'),
+              ),
+            ],
+          ),
         ),
         SectionCard(
           title: 'Abrir chats con',

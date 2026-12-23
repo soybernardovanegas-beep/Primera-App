@@ -38,18 +38,18 @@ var COL = {
   proximoSeguimiento: 20, notas: 21, nivel: 22,
   bloque: 23, ultimoCanal: 24, llamadas: 25, whatsapps: 26, noContesto: 27,
   fechasSinRespuesta: 28, fechaContesto: 29, numeroEquivocado: 30,
-  proximoPaso: 31, descartado: 32, cita: 33
+  proximoPaso: 31, descartado: 32, cita: 33, cumple: 34, etiquetas: 35, secuencia: 36
 };
-var TOTAL_COLUMNAS = 33;
+var TOTAL_COLUMNAS = 36;
 var NUEVAS_COLUMNAS = [
   'Bloque (fecha)', 'Último canal', 'Llamadas', 'WhatsApps',
   'No contestó (veces)', 'Fechas sin respuesta', 'Fecha contestó',
   'Número equivocado', 'Próximo paso', 'Descartado (no agregar)',
-  'Cita (fecha y hora)'
+  'Cita (fecha y hora)', 'Cumpleaños (dd/mm)', 'Etiquetas', 'Vio la presentación'
 ];
 // Campos de fecha: se guardan como fecha de la hoja (dd/mm/aaaa).
 var CAMPOS_FECHA = ['fechaAccion', 'ultimoContacto', 'proximoSeguimiento',
-  'bloque', 'fechaContesto'];
+  'bloque', 'fechaContesto', 'secuencia'];
 
 var ENCABEZADO_REGISTRO = ['Fecha', 'Hora', 'SNo', 'Nombre', 'Teléfono',
   'Canal', 'Resultado', 'Estado', 'Nota', 'Próximo paso', 'Próximo seguimiento'];
@@ -77,8 +77,32 @@ var PREFIJO_SITUACION = 'Situación: ';
 var MENSAJES_SITUACION = [
   ['No contestó', 'Hola {nombre}, te llamé hace un rato y no pude comunicarme. ¿A qué hora te puedo llamar?'],
   ['¿Viste lo que te envié?', 'Hola {nombre}, ¿alcanzaste a ver lo que te envié? Quedo atento a tus dudas.'],
-  ['Confirmar cita', 'Hola {nombre}, te escribo para confirmar nuestra cita del {cita}. ¿Seguimos en pie?']
+  ['Confirmar cita', 'Hola {nombre}, te escribo para confirmar nuestra cita del {cita}. ¿Seguimos en pie?'],
+  ['Cumpleaños', '¡Feliz cumpleaños, {nombre}! 🎉 Que tengas un día muy especial. Un abrazo.'],
+  ['Presentación día 1', 'Hola {nombre}, ¿qué te pareció la presentación? Cuéntame qué dudas te quedaron y te las resuelvo.'],
+  ['Presentación día 3', 'Hola {nombre}, te comparto cómo le ha ido a personas que empezaron como tú. ¿Te gustaría que te cuente su historia?'],
+  ['Presentación día 7', 'Hola {nombre}, ¿ya pensaste si arrancamos juntos? Si quieres, te acompaño hoy a hacer tu inscripción.']
 ];
+
+// Seguimiento después de la presentación: [días después, etiqueta, qué hacer].
+var SECUENCIA = [
+  [1, 'Presentación día 1', 'resolver dudas'],
+  [3, 'Presentación día 3', 'compartir un testimonio'],
+  [7, 'Presentación día 7', 'pedir la decisión']
+];
+
+// Ventas e ingresos.
+var HOJA_VENTAS = 'Ventas';
+var ENCABEZADO_VENTAS = ['Fecha', 'Tipo', 'SNo', 'Nombre', 'Producto', 'Valor', 'Notas'];
+var TIPOS_VENTA = ['Venta', 'Inscripción', 'Comisión'];
+
+// Catálogo de productos para compartir.
+var HOJA_CATALOGO = 'Catálogo';
+var ENCABEZADO_CATALOGO = ['Producto', 'Precio', 'Beneficios', 'Foto (enlace)', 'Activo (Sí/No)'];
+
+// Copias de seguridad semanales en Google Drive.
+var CARPETA_COPIAS = 'Copias de Mi Red';
+var COPIAS_A_GUARDAR = 8;
 // Mensajes de los eventos (filas "Evento: ..."). {evento}, {fecha}, {lugar}.
 var PREFIJO_EVENTO = 'Evento: ';
 var MENSAJES_EVENTO = [
@@ -108,8 +132,15 @@ var NIVEL_ESTADO = {
 var CONFIG_POR_DEFECTO = {
   'Tamaño del bloque diario': 25,
   'Modelo de Gemini': 'gemini-2.5-flash',
-  'Hora del resumen diario (0-23)': 21
+  'Hora del resumen diario (0-23)': 21,
+  'Calificación automática (Sí/No)': 'Sí',
+  'Meta de ingresos del mes': 0,
+  'Siguiente rango': '',
+  'Volumen para el siguiente rango': 0
 };
+// Ajustes que la app puede cambiar.
+var AJUSTES_DESDE_APP = ['Meta de ingresos del mes', 'Siguiente rango',
+  'Volumen para el siguiente rango', 'Calificación automática (Sí/No)'];
 
 // ---------------------------------------------------------------------------
 // Lógica pura (sin acceso a la hoja; se prueba con node en el repositorio)
@@ -673,10 +704,9 @@ function cambiosPorInvitado(c, evento, estado, hoy) {
   var linea = ddmm(hoy) + ' Evento "' + evento.nombre + '": ' + estado;
   var cambios = { notas: c.notas ? c.notas + '\n' + linea : linea };
   if (estado === 'Asistió') {
-    var siguiente = /^\d{4}-\d{2}-\d{2}$/.test(dia) ? sumarDias(dia, 1) : sumarDias(hoy, 1);
-    cambios.proximoSeguimiento = siguiente < hoy ? hoy : siguiente;
-    cambios.proximoPaso = 'Seguimiento del evento: ' + evento.nombre;
-    if (NIVEL_ESTADO[c.estado] === undefined || NIVEL_ESTADO[c.estado] < 3) cambios.estado = 'Interesado';
+    var s = iniciarSecuencia({ notas: cambios.notas, estado: c.estado },
+      /^\d{4}-\d{2}-\d{2}$/.test(dia) ? dia : hoy, hoy, 'Asistió a "' + evento.nombre + '"');
+    Object.keys(s).forEach(function (k) { cambios[k] = s[k]; });
   }
   return cambios;
 }
@@ -746,6 +776,183 @@ function unirContactos(queda, quitados) {
   return cambios;
 }
 
+// --- Cumpleaños -----------------------------------------------------------------
+
+/** 'dd/mm' válido o ''. Acepta "5/3", "05-03" o una fecha de la hoja. */
+function normalizarCumple(valor) {
+  var m = String(valor || '').trim().match(/^(\d{1,2})[\/\-.](\d{1,2})/);
+  if (!m) return '';
+  var d = +m[1], mes = +m[2];
+  var maxDia = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mes - 1];
+  if (!maxDia || d < 1 || d > maxDia) return '';
+  return ('0' + d).slice(-2) + '/' + ('0' + mes).slice(-2);
+}
+
+/** Cumpleaños de hoy y de los próximos días: [{c, dias}]. */
+function proximosCumples(contactos, hoy, dias) {
+  var porFecha = {};
+  for (var i = 0; i <= dias; i++) porFecha[ddmm(sumarDias(hoy, i))] = i;
+  return contactos.filter(function (c) {
+    return c.cumple && porFecha[c.cumple] !== undefined && !c.descartado;
+  }).map(function (c) { return { c: c, dias: porFecha[c.cumple] }; })
+    .sort(function (a, b) { return a.dias - b.dias || (a.c.nombre < b.c.nombre ? -1 : 1); });
+}
+
+// --- Etiquetas ------------------------------------------------------------------
+
+function etiquetasDe(c) {
+  return String(c.etiquetas || '').split(',').map(function (t) { return t.trim(); })
+    .filter(function (t) { return t; });
+}
+
+/** Sin repetidas (sin importar tildes o mayúsculas), máximo 10 de 30 letras. */
+function normalizarEtiquetas(lista) {
+  var vistas = {};
+  var salida = [];
+  (lista || []).forEach(function (t) {
+    var limpia = String(t || '').replace(/[,#]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30);
+    var k = normalizar(limpia);
+    if (!limpia || vistas[k] || salida.length >= 10) return;
+    vistas[k] = true;
+    salida.push(limpia);
+  });
+  return salida.join(', ');
+}
+
+/** Etiquetas usadas y cuántos contactos tiene cada una. */
+function contarEtiquetas(contactos) {
+  var cuenta = {};
+  var nombre = {};
+  contactos.forEach(function (c) {
+    etiquetasDe(c).forEach(function (t) {
+      var k = normalizar(t);
+      cuenta[k] = (cuenta[k] || 0) + 1;
+      nombre[k] = nombre[k] || t;
+    });
+  });
+  return Object.keys(cuenta).map(function (k) { return { etiqueta: nombre[k], contactos: cuenta[k] }; })
+    .sort(function (a, b) { return b.contactos - a.contactos || (a.etiqueta < b.etiqueta ? -1 : 1); });
+}
+
+// --- Secuencia después de la presentación ------------------------------------------
+
+/**
+ * Siguiente paso de la secuencia: el primero con fecha > hoy (o >= hoy si
+ * incluyeHoy). null si ya terminó.
+ */
+function siguientePasoSecuencia(inicio, hoy, incluyeHoy) {
+  for (var i = 0; i < SECUENCIA.length; i++) {
+    var fecha = sumarDias(inicio, SECUENCIA[i][0]);
+    if (fecha > hoy || (incluyeHoy && fecha === hoy)) {
+      return { n: i + 1, fecha: fecha, paso: SECUENCIA[i][1] + ': ' + SECUENCIA[i][2] };
+    }
+  }
+  return null;
+}
+
+/** Empieza la secuencia (vio la presentación el día inicio). */
+function iniciarSecuencia(c, inicio, hoy, motivo) {
+  var desde = /^\d{4}-\d{2}-\d{2}$/.test(inicio || '') && inicio >= sumarDias(hoy, -1) ? inicio : hoy;
+  var paso = siguientePasoSecuencia(desde, hoy, true);
+  var linea = ddmm(hoy) + ' ' + (motivo || 'Vio la presentación') + ': empieza el seguimiento (días 1, 3 y 7)';
+  var cambios = {
+    secuencia: desde, proximoSeguimiento: paso.fecha, proximoPaso: paso.paso,
+    notas: c.notas ? c.notas + '\n' + linea : linea
+  };
+  if (NIVEL_ESTADO[c.estado] === undefined || NIVEL_ESTADO[c.estado] < 3) cambios.estado = 'Interesado';
+  return cambios;
+}
+
+/**
+ * Después de registrar un contacto con secuencia activa: pasa al siguiente
+ * paso (si no contestó, se queda en el mismo). Cambia `cambios`.
+ */
+function avanzarSecuencia(c, cambios, resultado, hoy, manual) {
+  if (!c.secuencia || manual || resultado === 'no_contesto') return;
+  if (['Inscrito', 'No interesado', ESTADO_EQUIVOCADO].indexOf(cambios.estado) >= 0) {
+    cambios.secuencia = '';
+    return;
+  }
+  var paso = siguientePasoSecuencia(c.secuencia, hoy, false);
+  if (!paso) {
+    cambios.secuencia = '';
+    return;
+  }
+  cambios.proximoSeguimiento = paso.fecha;
+  cambios.proximoPaso = paso.paso;
+}
+
+// --- Calificación automática -------------------------------------------------------
+
+/** Nueva calificación según lo que pasó, o '' si no cambia. */
+function calificacionAuto(c, estado, noContesto, resultado) {
+  var orden = 'ABCD';
+  var actual = String(c.calificacion || '').trim();
+  var i = actual.length === 1 ? orden.indexOf(actual) : -1;
+  var nueva = '';
+  if (resultado === 'contesto' || resultado === 'respondio') {
+    if (['Interesado', 'Agendado', 'Inscrito'].indexOf(estado) >= 0) nueva = 'A';
+    else if (estado === 'No interesado') nueva = 'D';
+    else if (estado === 'Respondió' && (i < 0 || i > 1)) nueva = 'B';
+  } else if (resultado === 'no_contesto' && i >= 0 && i < 3 &&
+      (noContesto === REGLA_WHATSAPP || noContesto === REGLA_PAUSA)) {
+    nueva = orden.charAt(i + 1);
+  }
+  return nueva && nueva !== actual ? nueva : '';
+}
+
+// --- Resumen de una persona ---------------------------------------------------------
+
+function promptPersona(c, historial, senales) {
+  var lineas = historial.slice(-15).map(function (r) {
+    return '- ' + r.fecha + ' ' + r.canal + ': ' + r.resultado + ' (estado ' + r.estado + ')' +
+      (r.nota ? ' – ' + r.nota.slice(0, 200) : '');
+  }).join('\n');
+  return 'Eres el asistente de un emprendedor de network marketing (Gano Excel) en Colombia. ' +
+    'Resume a este contacto en exactamente 3 líneas cortas en español, sin títulos ni viñetas ' +
+    'de markdown:\n1) Quién es (segmento, ciudad, cómo va la relación).\n2) Qué le interesa y ' +
+    'qué se ha hablado.\n3) Qué conviene hacer ahora y cómo (llamada o WhatsApp, con qué tema).\n' +
+    'No inventes datos; si falta información, dilo.\n\n' +
+    'Primer nombre: ' + primerNombre(c.nombre) + '\nSegmento: ' + (c.segmento || '—') +
+    '\nCiudad: ' + (c.ciudad || '—') + '\nEstado: ' + (c.estado || 'Pendiente') +
+    '\nCalificación: ' + (c.calificacion || '—') + '\nEtiquetas: ' + (c.etiquetas || '—') +
+    '\nPróximo paso anotado: ' + (c.proximoPaso || '—') +
+    '\nSeñales: ' + (sinTelefonos(senales) || '—') +
+    '\nNotas: ' + (sinTelefonos(c.notas).slice(-1500) || '—') +
+    '\nHistorial:\n' + (sinTelefonos(lineas) || '(sin registros)');
+}
+
+// --- Ventas -------------------------------------------------------------------------
+
+function valorNumero(v) {
+  if (typeof v === 'number') return v;
+  var n = Number(String(v || '').replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.'));
+  return isFinite(n) ? n : 0;
+}
+
+/** Totales del mes 'aaaa-mm'. */
+function resumenVentas(ventas, mes) {
+  var delMes = ventas.filter(function (v) { return v.fecha.slice(0, 7) === mes; });
+  var suma = function (tipo) {
+    return delMes.filter(function (v) { return v.tipo === tipo; })
+      .reduce(function (s, v) { return s + v.valor; }, 0);
+  };
+  var r = {
+    mes: mes, ventas: suma('Venta'), comisiones: suma('Comisión'),
+    inscripciones: delMes.filter(function (v) { return v.tipo === 'Inscripción'; }).length,
+    numeroVentas: delMes.filter(function (v) { return v.tipo === 'Venta'; }).length
+  };
+  r.ingresos = r.ventas + r.comisiones;
+  return r;
+}
+
+/** 'aaaa-mm' de n meses antes. */
+function mesAnterior(mes, n) {
+  var p = mes.split('-');
+  var d = new Date(Date.UTC(+p[0], +p[1] - 1 - n, 1));
+  return d.toISOString().slice(0, 7);
+}
+
 /** Normaliza texto para buscar sin tildes ni mayúsculas. */
 function normalizar(texto) {
   return String(texto || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -754,11 +961,17 @@ function normalizar(texto) {
 /** Todos los que coinciden, ordenados por prioridad. */
 function coincidencias(contactos, consulta) {
   var q = normalizar(consulta).trim();
+  if (q.charAt(0) === '#') {
+    var etiqueta = q.slice(1).trim();
+    return contactos.filter(function (c) {
+      return etiquetasDe(c).some(function (t) { return normalizar(t) === etiqueta; });
+    }).sort(compararCandidatos);
+  }
   var digitos = q.replace(/\D/g, '');
   return contactos.filter(function (c) {
     if (!q) return true;
     if (digitos.length >= 4 && String(c.telefono).replace(/\D/g, '').indexOf(digitos) >= 0) return true;
-    return normalizar(c.nombre + ' ' + c.ciudad + ' ' + c.segmento).indexOf(q) >= 0;
+    return normalizar(c.nombre + ' ' + c.ciudad + ' ' + c.segmento + ' ' + (c.etiquetas || '')).indexOf(q) >= 0;
   }).sort(compararCandidatos);
 }
 
@@ -783,7 +996,7 @@ var CAMPOS_CACHE = ['fila', 'prioridad', 'calificacion', 'segmento', 'nombre',
   'telefono', 'ciudad', 'sno', 'accion', 'fechaAccion', 'estado', 'ultimoContacto',
   'proximoSeguimiento', 'notas', 'bloque', 'ultimoCanal', 'llamadas', 'whatsapps',
   'noContesto', 'fechasSinRespuesta', 'fechaContesto', 'numeroEquivocado', 'proximoPaso',
-  'descartado', 'cita'];
+  'descartado', 'cita', 'cumple', 'etiquetas', 'secuencia'];
 var CACHE_SEGUNDOS = 300;
 var CACHE_MAX_BYTES = 90000;
 
@@ -892,8 +1105,17 @@ function filaAContacto(fila, v) {
       String(g('estado')) === ESTADO_EQUIVOCADO,
     proximoPaso: String(g('proximoPaso')),
     descartado: String(g('descartado') || '').trim().toLowerCase() === 'sí',
-    cita: aFechaHora(g('cita'))
+    cita: aFechaHora(g('cita')),
+    cumple: aCumple(g('cumple')),
+    etiquetas: String(g('etiquetas') || '').trim(),
+    secuencia: aISO(g('secuencia'))
   };
+}
+
+/** Cumpleaños de la hoja (texto o fecha) → 'dd/mm'. */
+function aCumple(valor) {
+  if (valor instanceof Date) return Utilities.formatDate(valor, zona(), 'dd/MM');
+  return normalizarCumple(valor);
 }
 
 /** Fecha y hora de la hoja → 'aaaa-mm-dd HH:mm' (o ''). */
@@ -1002,6 +1224,10 @@ function escribirCambios(fila, cambios) {
     if (!col || col === COL.nivel) return;
     var valor = cambios[campo];
     if (CAMPOS_FECHA.indexOf(campo) >= 0) valor = aFechaHoja(valor);
+    if (campo === 'cumple') {
+      h.getRange(fila, col).setNumberFormat('@').setValue(valor);
+      return;
+    }
     if (campo === 'cita') {
       var celda = h.getRange(fila, col);
       if (valor) {
@@ -1119,7 +1345,7 @@ function mensajesPorSituacion(mensajes) {
 /** Agrega a la pestaña Mensajes las situaciones que falten (una sola vez). */
 function asegurarMensajesSituacion() {
   var props = PropertiesService.getScriptProperties();
-  if (props.getProperty('MENSAJES_SITUACION_V2') === '1') return;
+  if (props.getProperty('MENSAJES_SITUACION_V3') === '1') return;
   var h = libro().getSheetByName(HOJA_MENSAJES);
   if (!h) return;
   var existentes = mensajesPorSegmento();
@@ -1130,7 +1356,7 @@ function asegurarMensajesSituacion() {
     h.getRange(Math.max(h.getLastRow(), 3) + 1, 1, faltan.length, 2).setValues(faltan);
     _mensajes = null;
   }
-  props.setProperty('MENSAJES_SITUACION_V2', '1');
+  props.setProperty('MENSAJES_SITUACION_V3', '1');
 }
 
 /** Lo que la app recibe de cada contacto. */
@@ -1147,6 +1373,9 @@ function paraApp(c, mensajes) {
     numeroEquivocado: c.numeroEquivocado, proximoPaso: c.proximoPaso,
     descartado: !!c.descartado,
     cita: c.cita || '',
+    cumple: c.cumple || '',
+    etiquetas: etiquetasDe(c),
+    secuencia: c.secuencia || '',
     primerNombre: primerNombre(c.nombre),
     sugerencia: sugerenciaPara(c, hoyISO()),
     mensaje: mensajes ? mensajePara(c, mensajes) : ''
@@ -1299,6 +1528,17 @@ function ejecutar(accion, d) {
     case 'agendar': return conBloqueo(function () { return accionAgendar(d); });
     case 'sugerirCalificacion': return accionSugerirCalificacion(d);
     case 'interpretarNota': return accionInterpretarNota(d);
+    case 'cumple': return conBloqueo(function () { return accionCumple(d); });
+    case 'etiquetar': return conBloqueo(function () { return accionEtiquetar(d); });
+    case 'etiquetas': return contarEtiquetas(contactosRapidos()).slice(0, 60);
+    case 'iniciarSecuencia': return conBloqueo(function () { return accionIniciarSecuencia(d); });
+    case 'resumenContacto': return accionResumenContacto(d);
+    case 'ventas': return accionVentas();
+    case 'registrarVenta': return conBloqueo(function () { return accionRegistrarVenta(d); });
+    case 'guardarAjuste': return conBloqueo(function () { return accionGuardarAjuste(d); });
+    case 'catalogo': return accionCatalogo();
+    case 'guardarProducto': return conBloqueo(function () { return accionGuardarProducto(d); });
+    case 'copiaSeguridad': return conBloqueo(function () { return copiaSeguridad(); });
     case 'eventos': return accionEventos();
     case 'evento': return accionEvento(d.id);
     case 'crearEvento': return conBloqueo(function () { return accionCrearEvento(d); });
@@ -1314,6 +1554,7 @@ function ejecutar(accion, d) {
     case 'ping': return {
       hoja: libro().getName(), hoy: hoyISO(), tamanoBloque: tamanoBloque(),
       gemini: !!PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY'),
+      ultimaCopia: PropertiesService.getScriptProperties().getProperty('ULTIMA_COPIA') || '',
       segmentos: Object.keys(mensajesPorSegmento()).filter(function (k) {
         return k !== 'Otro' && k.indexOf(PREFIJO_SITUACION) !== 0 && k.indexOf(PREFIJO_EVENTO) !== 0;
       })
@@ -1398,6 +1639,11 @@ function accionHoy() {
     citas: citas.map(function (c) { return paraApp(c, mensajes); }),
     mensajesSituacion: mensajesPorSituacion(mensajes),
     mejorHorario: horario(registros).mejor,
+    cumpleanos: proximosCumples(contactos, hoy, 7).slice(0, 30).map(function (x) {
+      var o = paraApp(x.c, mensajes);
+      o.diasCumple = x.dias;
+      return o;
+    }),
     estadisticas: s
   };
 }
@@ -1433,6 +1679,14 @@ function accionRegistrar(d) {
     canal: d.canal, resultado: d.resultado, estado: d.estado, nota: d.nota,
     proximaFecha: d.proximaFecha, proximoPaso: d.proximoPaso
   }, fecha, hora || horaActual());
+  avanzarSecuencia(c, r.cambios, d.resultado, fecha, !!(d.proximaFecha || d.proximoPaso));
+  if (r.cambios.secuencia !== undefined) asegurarColumna('secuencia', '#fff2cc');
+  if (r.cambios.proximoPaso !== r.registro.proximoPaso) {
+    r.registro.proximoPaso = r.cambios.proximoPaso;
+    r.registro.proximaFecha = r.cambios.proximoSeguimiento;
+  }
+  agregarCalificacionAuto(c, r.cambios, calificacionAuto(c, r.cambios.estado,
+    r.cambios.noContesto || c.noContesto, d.resultado));
   escribirCambios(c.fila, r.cambios);
   var g = r.registro;
   libro().getSheetByName(HOJA_REGISTRO).appendRow([aFechaHoja(g.fecha), g.hora, g.sno,
@@ -1640,6 +1894,9 @@ function accionNoInteresado(d) {
   var c = buscarContacto(d.sno, d.fila);
   if (!c) throw new Error('No se encontró el contacto');
   var cambios = marcarNoInteresado(c, hoyISO());
+  cambios.secuencia = c.secuencia ? '' : undefined;
+  if (cambios.secuencia === undefined) delete cambios.secuencia;
+  agregarCalificacionAuto(c, cambios, c.calificacion !== 'D' ? 'D' : '');
   escribirCambios(c.fila, cambios);
   var actualizado = conCambios(c, cambios);
   actualizarCache(actualizado);
@@ -1695,6 +1952,217 @@ function accionRestaurar(d) {
   var actualizado = conCambios(c, { descartado: false });
   actualizarCache(actualizado);
   return { contacto: paraApp(actualizado, mensajesPorSegmento()) };
+}
+
+/** Agrega la calificación automática a los cambios (si está activa y B no es fórmula). */
+function agregarCalificacionAuto(c, cambios, nueva) {
+  if (!nueva) return;
+  if (String(leerConfig()['Calificación automática (Sí/No)']).trim().toLowerCase() === 'no') return;
+  if (hojaContactos().getRange(c.fila, COL.calificacion).getFormula()) return;
+  cambios.calificacion = nueva;
+  if (cambios.notas) cambios.notas += ' · Calificación ' + (c.calificacion || '—') + '→' + nueva;
+}
+
+/** Cambia un contacto con un pequeño grupo de cambios y lo devuelve para la app. */
+function guardarEnContacto(c, cambios) {
+  escribirCambios(c.fila, cambios);
+  var actualizado = conCambios(c, cambios);
+  actualizarCache(actualizado);
+  return { contacto: paraApp(actualizado, mensajesPorSegmento()) };
+}
+
+function accionCumple(d) {
+  var c = buscarContacto(d.sno, d.fila);
+  if (!c) throw new Error('No se encontró el contacto');
+  var cumple = normalizarCumple(d.cumple);
+  if (d.cumple && !cumple) throw new Error('Fecha no válida: usa día/mes, por ejemplo 25/03');
+  asegurarColumna('cumple', '#fce5cd');
+  return guardarEnContacto(c, { cumple: cumple });
+}
+
+function accionEtiquetar(d) {
+  var c = buscarContacto(d.sno, d.fila);
+  if (!c) throw new Error('No se encontró el contacto');
+  asegurarColumna('etiquetas', '#d9ead3');
+  return guardarEnContacto(c, { etiquetas: normalizarEtiquetas(d.etiquetas) });
+}
+
+function accionIniciarSecuencia(d) {
+  var c = buscarContacto(d.sno, d.fila);
+  if (!c) throw new Error('No se encontró el contacto');
+  asegurarColumna('secuencia', '#fff2cc');
+  var hoy = hoyISO();
+  return guardarEnContacto(c, iniciarSecuencia(c, fechaOriginal(d.fecha, hoy), hoy));
+}
+
+function accionResumenContacto(d) {
+  var c = buscarContacto(d.sno, d.fila);
+  if (!c) throw new Error('No se encontró el contacto');
+  if (!PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY')) {
+    throw new Error('Falta la clave de Gemini: en la hoja usa Mi Red App → 2. Guardar clave de Gemini.');
+  }
+  var historial = leerRegistros().filter(function (r) { return r.sno === c.sno; });
+  var senales = hojaContactos().getRange(c.fila, COL.senales).getValue();
+  var texto = llamarGemini(promptPersona(c, historial, senales), { temperature: 0.3 });
+  if (!texto) throw new Error('Gemini no respondió. Inténtalo de nuevo en un momento.');
+  return { texto: texto.replace(/\*\*/g, '').trim() };
+}
+
+// --- Ventas e ingresos ------------------------------------------------------------
+
+function hojaVentas() { return crearHoja(HOJA_VENTAS, ENCABEZADO_VENTAS, '#d9ead3'); }
+
+function leerVentas() {
+  var h = hojaVentas();
+  if (h.getLastRow() < 2) return [];
+  return h.getRange(2, 1, h.getLastRow() - 1, ENCABEZADO_VENTAS.length).getValues()
+    .map(function (r, i) {
+      return {
+        fila: i + 2, fecha: aISO(r[0]), tipo: String(r[1]), sno: String(r[2]), nombre: String(r[3]),
+        producto: String(r[4]), valor: valorNumero(r[5]), notas: String(r[6])
+      };
+    }).filter(function (v) { return v.fecha; });
+}
+
+function accionVentas() {
+  var ventas = leerVentas();
+  var mes = hoyISO().slice(0, 7);
+  var config = leerConfig();
+  var meses = [];
+  for (var i = 5; i >= 0; i--) meses.push(resumenVentas(ventas, mesAnterior(mes, i)));
+  var desde = mesAnterior(mes, 1);
+  return {
+    mes: mes,
+    resumen: resumenVentas(ventas, mes),
+    meses: meses,
+    meta: valorNumero(config['Meta de ingresos del mes']),
+    rango: { nombre: String(config['Siguiente rango'] || ''), volumen: valorNumero(config['Volumen para el siguiente rango']) },
+    recientes: ventas.filter(function (v) { return v.fecha.slice(0, 7) >= desde; })
+      .sort(function (a, b) { return a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : b.fila - a.fila; })
+      .slice(0, 80)
+  };
+}
+
+function accionRegistrarVenta(d) {
+  var tipo = TIPOS_VENTA.indexOf(d.tipo) >= 0 ? d.tipo : '';
+  if (!tipo) throw new Error('Elige Venta, Inscripción o Comisión');
+  var valor = valorNumero(d.valor);
+  if (valor < 0 || (tipo !== 'Inscripción' && !(valor > 0))) throw new Error('Escribe el valor');
+  var hoy = hoyISO();
+  var fecha = /^\d{4}-\d{2}-\d{2}$/.test(String(d.fecha || '')) && d.fecha <= hoy ? d.fecha : hoy;
+  var c = d.sno ? buscarContacto(d.sno, d.fila) : null;
+  var producto = String(d.producto || '').trim().slice(0, 120);
+  hojaVentas().appendRow([aFechaHoja(fecha), tipo, c ? c.sno : '', c ? c.nombre : String(d.nombre || ''),
+    producto, valor, String(d.notas || '').slice(0, 500)]);
+  var contacto = null;
+  if (c) {
+    var linea = ddmm(hoy) + ' ' + tipo + (producto ? ': ' + producto : '') + (valor ? ' ($' + valor + ')' : '');
+    var cambios = { notas: c.notas ? c.notas + '\n' + linea : linea };
+    if (tipo === 'Inscripción') {
+      cambios.estado = 'Inscrito';
+      cambios.proximoPaso = 'Acompañar el arranque';
+      cambios.proximoSeguimiento = sumarDias(hoy, 2);
+      if (c.secuencia) cambios.secuencia = '';
+    } else if (tipo === 'Venta') {
+      var etiquetas = normalizarEtiquetas(etiquetasDe(c).concat(['cliente']));
+      if (etiquetas !== c.etiquetas) {
+        asegurarColumna('etiquetas', '#d9ead3');
+        cambios.etiquetas = etiquetas;
+      }
+      cambios.proximoPaso = 'Preguntar cómo le fue con ' + (producto || 'el producto');
+      cambios.proximoSeguimiento = sumarDias(hoy, 7);
+    }
+    contacto = guardarEnContacto(c, cambios).contacto;
+  }
+  return { contacto: contacto, resumen: resumenVentas(leerVentas(), hoy.slice(0, 7)) };
+}
+
+/** Cambia un ajuste de la pestaña "App Mi Red" (solo los permitidos). */
+function accionGuardarAjuste(d) {
+  var nombre = String(d.nombre || '');
+  if (AJUSTES_DESDE_APP.indexOf(nombre) < 0) throw new Error('Ajuste no permitido');
+  var h = crearHoja(HOJA_CONFIG, ['Ajuste', 'Valor'], '#fce5cd');
+  var valor = typeof d.valor === 'number' ? d.valor : String(d.valor || '').slice(0, 100);
+  var filas = h.getLastRow() >= 2 ? h.getRange(2, 1, h.getLastRow() - 1, 1).getValues() : [];
+  for (var i = 0; i < filas.length; i++) {
+    if (String(filas[i][0]) === nombre) {
+      h.getRange(i + 2, 2).setValue(valor);
+      _config = null;
+      return { ok: true };
+    }
+  }
+  h.appendRow([nombre, valor]);
+  _config = null;
+  return { ok: true };
+}
+
+// --- Catálogo -----------------------------------------------------------------------
+
+function hojaCatalogo() { return crearHoja(HOJA_CATALOGO, ENCABEZADO_CATALOGO, '#fce5cd'); }
+
+function accionCatalogo() {
+  var h = hojaCatalogo();
+  if (h.getLastRow() < 2) return [];
+  return h.getRange(2, 1, h.getLastRow() - 1, ENCABEZADO_CATALOGO.length).getValues()
+    .map(function (r, i) {
+      return {
+        fila: i + 2, producto: String(r[0]).trim(), precio: valorNumero(r[1]),
+        beneficios: String(r[2]), foto: String(r[3]).trim(),
+        activo: String(r[4]).trim().toLowerCase() !== 'no'
+      };
+    }).filter(function (p) { return p.producto; });
+}
+
+function accionGuardarProducto(d) {
+  var producto = String(d.producto || '').trim().slice(0, 120);
+  if (!producto) throw new Error('Falta el nombre del producto');
+  var foto = String(d.foto || '').trim();
+  if (foto && !/^https?:\/\//i.test(foto)) throw new Error('La foto debe ser un enlace que empiece por https://');
+  var fila = [producto, valorNumero(d.precio), String(d.beneficios || '').slice(0, 1000), foto,
+    d.activo === false ? 'No' : 'Sí'];
+  var h = hojaCatalogo();
+  var n = Number(d.fila);
+  if (n >= 2 && n <= h.getLastRow()) h.getRange(n, 1, 1, fila.length).setValues([fila]);
+  else h.appendRow(fila);
+  return accionCatalogo();
+}
+
+// --- Copia de seguridad ------------------------------------------------------------
+
+function carpetaCopias() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty('CARPETA_COPIAS');
+  if (id) {
+    try {
+      var f = DriveApp.getFolderById(id);
+      if (!f.isTrashed()) return f;
+    } catch (e) { /* se creó de nuevo abajo */ }
+  }
+  var carpeta = DriveApp.createFolder(CARPETA_COPIAS);
+  props.setProperty('CARPETA_COPIAS', carpeta.getId());
+  return carpeta;
+}
+
+/** Copia completa de la hoja en Drive; guarda las últimas 8 (lo ejecuta un activador cada domingo). */
+function copiaSeguridad() {
+  var ss = libro();
+  var hoy = hoyISO();
+  var carpeta = carpetaCopias();
+  var copia = DriveApp.getFileById(ss.getId()).makeCopy(ss.getName() + ' (copia ' + hoy + ')', carpeta);
+  var archivos = [];
+  var it = carpeta.getFiles();
+  while (it.hasNext()) archivos.push(it.next());
+  archivos.sort(function (a, b) { return b.getDateCreated().getTime() - a.getDateCreated().getTime(); });
+  archivos.slice(COPIAS_A_GUARDAR).forEach(function (f) { f.setTrashed(true); });
+  PropertiesService.getScriptProperties().setProperty('ULTIMA_COPIA', hoy);
+  return { fecha: hoy, nombre: copia.getName(), url: copia.getUrl() };
+}
+
+function copiaDesdeMenu() {
+  var r = copiaSeguridad();
+  SpreadsheetApp.getUi().alert('Copia de seguridad lista',
+    'Se guardó "' + r.nombre + '" en la carpeta "' + CARPETA_COPIAS + '" de tu Google Drive. ' +
+    'Se guardan las últimas ' + COPIAS_A_GUARDAR + ' copias.', SpreadsheetApp.getUi().ButtonSet.OK);
 }
 
 // --- Nota por voz -----------------------------------------------------------
@@ -1847,6 +2315,7 @@ function accionEstadoInvitado(d) {
   var cambios = cambiosPorInvitado(c || { notas: '', estado: '' }, e, estado, hoy);
   hojaInvitados().getRange(i.fila, 6, 1, 2).setValues([[estado, aFechaHoja(hoy)]]);
   if (c) {
+    if (cambios.secuencia !== undefined) asegurarColumna('secuencia', '#fff2cc');
     escribirCambios(c.fila, cambios);
     actualizarCache(conCambios(c, cambios));
   }
@@ -1995,6 +2464,7 @@ function onOpen() {
     .addSeparator()
     .addItem('Preparar el bloque de hoy', 'prepararDiaDesdeMenu')
     .addItem('Generar el registro de hoy', 'registrarHoyDesdeMenu')
+    .addItem('Hacer copia de seguridad ahora', 'copiaDesdeMenu')
     .addToUi();
 }
 
@@ -2013,6 +2483,8 @@ function configurarHoja() {
   var filas = Math.max(h.getMaxRows() - 1, 1);
   h.getRange(2, COL.bloque, filas, 1).setNumberFormat('dd/mm/yyyy');
   h.getRange(2, COL.fechaContesto, filas, 1).setNumberFormat('dd/mm/yyyy');
+  h.getRange(2, COL.cumple, filas, 1).setNumberFormat('@');
+  h.getRange(2, COL.secuencia, filas, 1).setNumberFormat('dd/mm/yyyy');
 
   crearHoja(HOJA_REGISTRO, ENCABEZADO_REGISTRO, '#d9ead3');
   crearHoja(HOJA_DIARIO, ENCABEZADO_DIARIO, '#cfe2f3');
@@ -2024,11 +2496,11 @@ function configurarHoja() {
     config.getRange(6, 1, 3, 1).setValues([
       ['La app usa estas pestañas: ' + HOJA_REGISTRO + ' (cada llamada o WhatsApp) y ' + HOJA_DIARIO + ' (resumen de cada día).'],
       ['La clave de Gemini NO va aquí: se guarda con el menú Mi Red App → Guardar clave de Gemini.'],
-      ['Las columnas W a AG de "' + HOJA_CONTACTOS + '" las mantiene la app.']
+      ['Las columnas W a AJ de "' + HOJA_CONTACTOS + '" las mantiene la app.']
     ]);
   }
   agregarEstadoEquivocado();
-  PropertiesService.getScriptProperties().deleteProperty('MENSAJES_SITUACION_V2');
+  PropertiesService.getScriptProperties().deleteProperty('MENSAJES_SITUACION_V3');
   asegurarMensajesSituacion();
   olvidarCache();
 
@@ -2036,6 +2508,9 @@ function configurarHoja() {
   if (!props.getProperty('APP_TOKEN')) {
     props.setProperty('APP_TOKEN', Utilities.getUuid().replace(/-/g, ''));
   }
+  hojaVentas();
+  hojaCatalogo();
+  carpetaCopias(); // pide el permiso de Google Drive para las copias
   instalarActivadores();
   SpreadsheetApp.getUi().alert('Listo',
     'La hoja quedó configurada para Mi Red Sheets.\n\nSiguiente paso: publica el programa como ' +
@@ -2075,12 +2550,13 @@ function agregarEstadoEquivocado() {
 function instalarActivadores() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
     var f = t.getHandlerFunction();
-    if (f === 'prepararDia' || f === 'registrarHoy') ScriptApp.deleteTrigger(t);
+    if (f === 'prepararDia' || f === 'registrarHoy' || f === 'copiaSeguridad') ScriptApp.deleteTrigger(t);
   });
   var hora = Number(leerConfig()['Hora del resumen diario (0-23)']);
   ScriptApp.newTrigger('prepararDia').timeBased().everyDays(1).atHour(4).create();
   ScriptApp.newTrigger('registrarHoy').timeBased().everyDays(1)
     .atHour(hora >= 0 && hora <= 23 ? hora : 21).create();
+  ScriptApp.newTrigger('copiaSeguridad').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).create();
 }
 
 function guardarClaveGemini() {
@@ -2131,6 +2607,11 @@ if (typeof module !== 'undefined') {
     leerSugerencia: leerSugerencia, sinTelefonos: sinTelefonos, mensajesPorSituacion: mensajesPorSituacion, marcarNoInteresado: marcarNoInteresado, valoresParaDeshacer: valoresParaDeshacer, esDelNegocio: esDelNegocio, calificar: calificar, aCache: aCache, deCache: deCache, partirEnTrozos: partirEnTrozos, bytesUtf8: bytesUtf8,
     promptNota: promptNota, leerNota: leerNota, diaSemana: diaSemana, fechaOriginal: fechaOriginal,
     cambiosPorInvitado: cambiosPorInvitado, contarInvitados: contarInvitados,
-    problemasDeLimpieza: problemasDeLimpieza, unirContactos: unirContactos
+    problemasDeLimpieza: problemasDeLimpieza, unirContactos: unirContactos,
+    normalizarCumple: normalizarCumple, proximosCumples: proximosCumples,
+    normalizarEtiquetas: normalizarEtiquetas, contarEtiquetas: contarEtiquetas, coincidencias: coincidencias,
+    siguientePasoSecuencia: siguientePasoSecuencia, iniciarSecuencia: iniciarSecuencia,
+    avanzarSecuencia: avanzarSecuencia, calificacionAuto: calificacionAuto, promptPersona: promptPersona,
+    resumenVentas: resumenVentas, mesAnterior: mesAnterior, valorNumero: valorNumero
   };
 }
