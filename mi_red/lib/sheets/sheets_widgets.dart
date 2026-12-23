@@ -8,6 +8,7 @@ import '../services/calendar_links.dart';
 import '../widgets/common.dart';
 import 'sheets_api.dart';
 import 'sheets_models.dart';
+import 'sheets_native.dart';
 import 'sheets_reminders.dart';
 
 /// Color de cada estado de la columna "Estado" de la hoja.
@@ -260,6 +261,47 @@ class _LogResultSheetState extends State<_LogResultSheet> {
   String _status = 'Respondió';
   DateTime? _nextDate;
   bool _saving = false;
+  bool _thinking = false;
+
+  /// Dicta lo que pasó y le pide a Gemini que llene el resultado.
+  Future<void> _dictate() async {
+    String? text;
+    try {
+      final who = widget.contact.firstName.isEmpty ? widget.contact.name : widget.contact.firstName;
+      text = await SheetsNative.dictate(prompt: '¿Cómo te fue con $who?');
+    } catch (_) {
+      if (mounted) {
+        showSnack(context, 'No se pudo abrir el dictado. Usa el micrófono del teclado en la nota.');
+      }
+      return;
+    }
+    if (text == null || !mounted) return;
+    setState(() => _noteController.text = text!);
+    await _organize(text);
+  }
+
+  Future<void> _organize(String text) async {
+    if (text.trim().isEmpty) return;
+    setState(() => _thinking = true);
+    try {
+      final s = await widget.api.interpretNote(widget.contact, text, whatsapp: _whatsapp);
+      if (!mounted) return;
+      setState(() {
+        if (s.result != null) _result = s.result;
+        if (s.status.isNotEmpty) _status = s.status;
+        if (s.note.isNotEmpty) _noteController.text = s.note;
+        if (s.nextDate != null) _nextDate = s.nextDate;
+        if (s.nextStep.isNotEmpty) _stepController.text = s.nextStep;
+      });
+      showSnack(context, s.result == null
+          ? 'Gemini ordenó la nota. Elige cómo te fue y guarda.'
+          : 'Gemini llenó el resultado ✨ Revísalo y guarda.');
+    } catch (e) {
+      if (mounted) showSnack(context, '$e Tu texto quedó en la nota.');
+    } finally {
+      if (mounted) setState(() => _thinking = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -336,6 +378,8 @@ class _LogResultSheetState extends State<_LogResultSheet> {
         nextStep: _stepController.text,
       );
       if (mounted) Navigator.of(context).pop(updated);
+    } on QueuedOffline {
+      if (mounted) Navigator.of(context).pop(widget.contact.pendingSync(DateTime.now()));
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -370,6 +414,34 @@ class _LogResultSheetState extends State<_LogResultSheet> {
               }),
             ),
             const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _thinking ? null : _dictate,
+                    icon: const Icon(Icons.mic_none),
+                    label: const Text('Dictar cómo te fue'),
+                  ),
+                ),
+                if (_noteController.text.trim().isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  TextButton.icon(
+                    onPressed: _thinking ? null : () => _organize(_noteController.text),
+                    icon: _thinking
+                        ? const SizedBox(
+                            width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.auto_awesome, color: gold, size: 18),
+                    label: const Text('Ordenar'),
+                  ),
+                ],
+              ],
+            ),
+            if (_thinking)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text('Gemini está leyendo tu nota…', style: TextStyle(color: gold)),
+              ),
+            const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -401,10 +473,11 @@ class _LogResultSheetState extends State<_LogResultSheet> {
                 ],
               ),
             ],
-            if (_result != null) ...[
+            if (_result != null || _noteController.text.trim().isNotEmpty) ...[
               const SizedBox(height: 16),
               TextField(
                 controller: _noteController,
+                onChanged: (_) => setState(() {}),
                 minLines: 2,
                 maxLines: 5,
                 textCapitalization: TextCapitalization.sentences,
@@ -442,14 +515,14 @@ class _LogResultSheetState extends State<_LogResultSheet> {
               ),
               const SizedBox(height: 12),
               FilledButton(
-                onPressed: _saving ? null : _save,
+                onPressed: _saving || _result == null ? null : _save,
                 child: _saving
                     ? const SizedBox(
                         width: 22,
                         height: 22,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Text('Guardar en la hoja'),
+                    : Text(_result == null ? 'Elige cómo te fue' : 'Guardar en la hoja'),
               ),
             ],
           ],
@@ -482,6 +555,10 @@ Future<SheetContact?> contactAndLog(
       if (updated.nextFollowUp != null)
         appointmentLabel(updated.nextFollowUp!, withTime: false),
     ].join(' · ');
+    if (updated.nextStep.startsWith('Pendiente de enviar')) {
+      showSnack(context, const QueuedOffline().message);
+      return updated;
+    }
     showSnack(context, next.isEmpty ? 'Guardado ✅' : 'Guardado ✅ Siguiente: $next');
     // Quedó agendado: ofrece poner la cita con fecha y hora.
     final appointment = updated.appointment;

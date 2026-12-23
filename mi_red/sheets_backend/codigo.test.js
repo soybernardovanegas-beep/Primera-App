@@ -338,3 +338,75 @@ test('memoria rápida: ida y vuelta y trozos de menos de 100 KB', () => {
   assert.equal(vuelta[5].fila, 7);
   assert.equal(vuelta[5].notas.length, 300); // en listas solo las últimas notas
 });
+
+test('nota por voz: el prompt y lo que devuelve Gemini se validan', () => {
+  const c = contacto({ nombre: 'Lid Pedro Gómez', estado: 'No contesta' });
+  const p = g.promptNota(c, 'Contestó, dijo que lo llame el viernes al 3201112233', 'llamada', '2026-12-23');
+  assert.match(p, /miércoles 2026-12-23/);
+  assert.match(p, /Pedro/);
+  assert.doesNotMatch(p, /3201112233/);
+  const n = g.leerNota('```json\n{"resultado":"contesto","estado":"Interesado","nota":"Le interesa el café","proximaFecha":"2026-12-25","proximoPaso":"Llamar"}\n```', 'llamada', '2026-12-23');
+  assert.deepEqual(n, { resultado: 'contesto', estado: 'Interesado', nota: 'Le interesa el café', proximaFecha: '2026-12-25', proximoPaso: 'Llamar' });
+  // Resultado de otro canal, estado sin contestar y fecha pasada se descartan.
+  const malo = g.leerNota('{"resultado":"enviado","estado":"Inscrito","proximaFecha":"2026-01-01"}', 'llamada', '2026-12-23');
+  assert.equal(malo.resultado, '');
+  assert.equal(malo.estado, '');
+  assert.equal(malo.proximaFecha, '');
+  assert.throws(() => g.leerNota('no es json', 'llamada', '2026-12-23'));
+});
+
+test('sin conexión: la fecha original solo vale de los últimos 7 días', () => {
+  assert.equal(g.fechaOriginal('2026-12-20', '2026-12-23'), '2026-12-20');
+  assert.equal(g.fechaOriginal('2026-12-01', '2026-12-23'), '2026-12-23');
+  assert.equal(g.fechaOriginal('2026-12-24', '2026-12-23'), '2026-12-23');
+  assert.equal(g.fechaOriginal('', '2026-12-23'), '2026-12-23');
+});
+
+test('eventos: asistir deja el seguimiento del día siguiente', () => {
+  const ev = { nombre: 'Presentación Zoom', fecha: '2026-12-20 19:00' };
+  const c = contacto({ estado: 'Respondió', notas: 'x' });
+  const a = g.cambiosPorInvitado(c, ev, 'Asistió', '2026-12-23');
+  assert.equal(a.proximoSeguimiento, '2026-12-23'); // ya pasó: queda para hoy
+  assert.equal(a.estado, 'Interesado');
+  assert.match(a.proximoPaso, /Presentación Zoom/);
+  assert.match(a.notas, /^x\n23\/12 Evento "Presentación Zoom": Asistió$/);
+  const mismoDia = g.cambiosPorInvitado(c, { nombre: 'X', fecha: '2026-12-23 19:00' }, 'Asistió', '2026-12-23');
+  assert.equal(mismoDia.proximoSeguimiento, '2026-12-24');
+  const agendado = g.cambiosPorInvitado(contacto({ estado: 'Agendado' }), ev, 'Asistió', '2026-12-23');
+  assert.equal(agendado.estado, undefined); // no baja de nivel
+  const conf = g.cambiosPorInvitado(c, ev, 'Confirmó', '2026-12-23');
+  assert.equal(conf.proximoSeguimiento, undefined);
+  assert.throws(() => g.cambiosPorInvitado(c, ev, 'Otro', '2026-12-23'));
+  assert.deepEqual(g.contarInvitados([{ estado: 'Invitado' }, { estado: 'Asistió' }, { estado: 'Asistió' }]),
+    { total: 3, Invitado: 1, 'Confirmó': 0, 'Asistió': 2, 'No asistió': 0 });
+});
+
+test('limpieza: duplicados, incompletos, sin formato y sin nombre', () => {
+  const lista = [
+    contacto({ sno: '1', telefono: '3201112233' }),
+    contacto({ sno: '2', telefono: '+57 320 111 2233' }),
+    contacto({ sno: '3', telefono: '32011' }),
+    contacto({ sno: '4', telefono: '+57 300 555 6677' }),
+    contacto({ sno: '5', nombre: '', telefono: '3105556677' }),
+    contacto({ sno: '6', telefono: '3001234567', descartado: true }),
+  ];
+  const p = g.problemasDeLimpieza(lista);
+  assert.deepEqual(p.duplicados.map((d) => d.contactos.map((c) => c.sno)), [['1', '2']]);
+  assert.deepEqual(p.incompletos.map((c) => c.sno), ['3']);
+  assert.deepEqual(p.sinFormato.map((c) => c.sno), ['1', '5']);
+  assert.deepEqual(p.sinNombre.map((c) => c.sno), ['5']);
+  const ign = g.problemasDeLimpieza(lista, { 'd:3201112233': true, 'i:3': true });
+  assert.equal(ign.duplicados.length, 0);
+  assert.equal(ign.incompletos.length, 0);
+});
+
+test('limpieza: unir duplicados junta notas y conteos', () => {
+  const a = contacto({ sno: '1', notas: 'Nota A', llamadas: 2, ultimoContacto: '2026-12-01', ciudad: '' });
+  const b = contacto({ sno: '2', nombre: 'Ana B', notas: 'Nota B', llamadas: 1, whatsapps: 3, ultimoContacto: '2026-12-10', ciudad: 'Pereira' });
+  const u = g.unirContactos(a, [b]);
+  assert.equal(u.notas, 'Nota A\n[Unido de Ana B (SNo 2)]\nNota B');
+  assert.equal(u.llamadas, 3);
+  assert.equal(u.whatsapps, 3);
+  assert.equal(u.ultimoContacto, '2026-12-10');
+  assert.equal(u.ciudad, 'Pereira');
+});

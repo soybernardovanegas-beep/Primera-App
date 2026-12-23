@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Widget de la pantalla de inicio (solo en Mi Red Sheets). -->
+        <receiver
+            android:name="com.primeraapp.mi_red.MiRedWidget"
+            android:exported="false"
+            android:label="Mi Red: hoy">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mi_red_widget_info" />
+        </receiver>
+    </application>
+</manifest>

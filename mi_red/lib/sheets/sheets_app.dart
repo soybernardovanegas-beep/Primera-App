@@ -1,12 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'cleanup_screen.dart';
+import 'events_screen.dart';
 import 'progress_screen.dart';
 import 'qualify_screen.dart';
 import 'sheets_api.dart';
 import 'sheets_contacts_screen.dart';
 import 'sheets_models.dart';
+import 'sheets_native.dart';
+import 'sheets_offline.dart';
 import 'sheets_reminders.dart';
 import 'today_screen.dart';
 
@@ -200,6 +206,29 @@ class SheetsShell extends StatefulWidget {
 
 class _SheetsShellState extends State<SheetsShell> {
   int _index = 0;
+  Timer? _retry;
+
+  @override
+  void initState() {
+    super.initState();
+    SheetsNative.init();
+    SheetsNative.launchAction.addListener(_toToday);
+    _toToday();
+    // Lo guardado sin internet se reintenta cada 2 minutos con la app abierta.
+    unawaited(widget.api.sendPending());
+    _retry = Timer.periodic(const Duration(minutes: 2), (_) => widget.api.sendPending());
+  }
+
+  @override
+  void dispose() {
+    _retry?.cancel();
+    SheetsNative.launchAction.removeListener(_toToday);
+    super.dispose();
+  }
+
+  void _toToday() {
+    if (SheetsNative.launchAction.value == 'sesion' && _index != 0) setState(() => _index = 0);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -499,6 +528,41 @@ class _SheetsSettingsScreenState extends State<SheetsSettingsScreen> {
             ),
           ),
         Card(
+          child: Column(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.cleaning_services_outlined, color: gold),
+                title: const Text('Limpieza de la hoja'),
+                subtitle: const Text('Teléfonos repetidos, números sin +57, incompletos y sin nombre'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => CleanupScreen(api: widget.api))),
+              ),
+              ListTile(
+                leading: const Icon(Icons.groups_outlined, color: gold),
+                title: const Text('Eventos y presentaciones'),
+                subtitle: const Text('Invitados, confirmados y asistentes'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => EventsScreen(api: widget.api))),
+              ),
+              ListTile(
+                leading: const Icon(Icons.cloud_upload_outlined, color: gold),
+                title: const Text('Guardado sin internet'),
+                subtitle: ValueListenableBuilder<int>(
+                  valueListenable: SheetsApi.pendingCount,
+                  builder: (context, n, _) =>
+                      Text(n == 0 ? 'Todo está enviado a la hoja' : '$n por enviar'),
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => _PendingScreen(api: widget.api))),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        Card(
           child: ListTile(
             leading: const Icon(Icons.link_off),
             title: const Text('Desconectar la hoja'),
@@ -514,6 +578,98 @@ class _SheetsSettingsScreenState extends State<SheetsSettingsScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+
+/// Lo que se guardó sin internet y falta enviar (o que la hoja rechazó).
+class _PendingScreen extends StatefulWidget {
+  const _PendingScreen({required this.api});
+
+  final SheetsApi api;
+
+  @override
+  State<_PendingScreen> createState() => _PendingScreenState();
+}
+
+class _PendingScreenState extends State<_PendingScreen> {
+  List<PendingAction>? _items;
+  bool _sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final items = await OfflineQueue.load();
+    SheetsApi.pendingCount.value = items.length;
+    if (mounted) setState(() => _items = items);
+  }
+
+  Future<void> _send() async {
+    setState(() => _sending = true);
+    final n = await widget.api.sendPending();
+    if (!mounted) return;
+    setState(() => _sending = false);
+    showSnack(context, n == 0 ? 'No se envió nada (¿sin conexión?)' : '$n enviados ✅');
+    _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _items;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Guardado sin internet')),
+      body: items == null
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                const Text('Cuando no hay internet, las llamadas, los WhatsApp, los '
+                    '"no interesado" y los contactos nuevos se guardan aquí y se envían '
+                    'solos a la hoja apenas vuelve la conexión (con la fecha y la hora '
+                    'en que los hiciste).'),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: _sending || items.isEmpty ? null : _send,
+                  icon: const Icon(Icons.cloud_upload_outlined),
+                  label: const Text('Enviar ahora'),
+                ),
+                const SizedBox(height: 12),
+                if (items.isEmpty)
+                  const Text('Todo está enviado a la hoja ✅', textAlign: TextAlign.center),
+                for (final a in items)
+                  Card(
+                    child: ListTile(
+                      leading: Icon(a.failed ? Icons.error_outline : Icons.schedule,
+                          color: a.failed ? Theme.of(context).colorScheme.error : null),
+                      title: Text(a.label),
+                      subtitle: Text([
+                        appointmentLabel(a.createdAt),
+                        if (a.failed) 'La hoja lo rechazó: ${a.error}',
+                      ].join('\n')),
+                      trailing: PopupMenuButton<String>(
+                        onSelected: (v) async {
+                          if (v == 'reintentar') {
+                            await OfflineQueue.retry(a.id);
+                          } else {
+                            await OfflineQueue.remove(a.id);
+                          }
+                          _load();
+                        },
+                        itemBuilder: (_) => [
+                          if (a.failed)
+                            const PopupMenuItem(value: 'reintentar', child: Text('Reintentar')),
+                          const PopupMenuItem(value: 'borrar', child: Text('Borrar')),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
     );
   }
 }

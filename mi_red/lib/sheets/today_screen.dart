@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import '../widgets/common.dart';
 import 'call_session_screen.dart';
 import 'progress_screen.dart' show GoalsStore;
+import 'events_screen.dart';
 import 'sheet_contact_screen.dart';
+import 'sheets_native.dart';
 import 'sheets_contacts_screen.dart' show AddSheetContactScreen;
 import 'sheets_api.dart';
 import 'sheets_models.dart';
@@ -34,6 +36,23 @@ class _TodayScreenState extends State<TodayScreen> {
     super.initState();
     _showLast();
     _load();
+    SheetsNative.launchAction.addListener(_onLaunchAction);
+  }
+
+  @override
+  void dispose() {
+    SheetsNative.launchAction.removeListener(_onLaunchAction);
+    super.dispose();
+  }
+
+  /// "Empezar sesión" desde el widget de la pantalla de inicio.
+  void _onLaunchAction() {
+    final data = _data;
+    if (SheetsNative.launchAction.value != 'sesion' || data == null || _loading) return;
+    SheetsNative.launchAction.value = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _startSession(data);
+    });
   }
 
   /// Sesión de llamadas: primero los seguimientos, luego el bloque pendiente.
@@ -66,6 +85,7 @@ class _TodayScreenState extends State<TodayScreen> {
         _error = null;
         _loading = false;
       });
+      _onLaunchAction();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -183,17 +203,50 @@ class _TodayScreenState extends State<TodayScreen> {
                 ? 'No hay contactos pendientes'
                 : 'Empezar sesión de llamadas ($sessionCount)'),
           ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: () async {
-                final created = await Navigator.of(context).push<SheetContact>(
-                    MaterialPageRoute(builder: (_) => AddSheetContactScreen(api: widget.api)));
-                if (created != null) _load();
-              },
-              icon: const Icon(Icons.person_add_alt),
-              label: const Text('Nuevo contacto'),
-            ),
+          ValueListenableBuilder<int>(
+            valueListenable: SheetsApi.pendingCount,
+            builder: (context, n, _) => n == 0
+                ? const SizedBox.shrink()
+                : Card(
+                    color: const Color(0x33FFA726),
+                    margin: const EdgeInsets.only(top: 8),
+                    child: ListTile(
+                      leading: const Icon(Icons.cloud_upload_outlined, color: Color(0xFFFFA726)),
+                      title: Text('$n sin enviar a la hoja'),
+                      subtitle: const Text('Se guardaron sin internet. Se envían solos.'),
+                      trailing: TextButton(
+                        onPressed: () async {
+                          final sent = await widget.api.sendPending();
+                          if (!context.mounted) return;
+                          showSnack(context, sent == 0
+                              ? 'Todavía sin conexión con la hoja'
+                              : '$sent enviados a la hoja ✅');
+                          if (sent > 0) _load();
+                        },
+                        child: const Text('Enviar'),
+                      ),
+                    ),
+                  ),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => EventsScreen(api: widget.api))),
+                icon: const Icon(Icons.groups_outlined),
+                label: const Text('Eventos'),
+              ),
+              TextButton.icon(
+                onPressed: () async {
+                  final created = await Navigator.of(context).push<SheetContact>(
+                      MaterialPageRoute(builder: (_) => AddSheetContactScreen(api: widget.api)));
+                  if (created != null) _load();
+                },
+                icon: const Icon(Icons.person_add_alt),
+                label: const Text('Nuevo contacto'),
+              ),
+            ],
           ),
           Card(
             child: Padding(

@@ -75,6 +75,18 @@ class SheetContact {
         answersAtThisHour: j['contestaAEstaHora'] == true,
       );
 
+  /// Copia para mostrar mientras un registro espera conexión.
+  SheetContact pendingSync(DateTime when) => SheetContact(
+        row: row, sno: sno, name: name, phone: phone, city: city, segment: segment,
+        grade: grade, priority: priority, status: status, lastContact: when,
+        nextFollowUp: nextFollowUp, notes: notes, block: block, lastChannel: lastChannel,
+        calls: calls, whatsapps: whatsapps, noAnswerCount: noAnswerCount,
+        noAnswerDates: noAnswerDates, answeredOn: answeredOn, wrongNumber: wrongNumber,
+        nextStep: 'Pendiente de enviar a la hoja (sin internet)', message: message,
+        action: action, signals: signals, suggestedAction: suggestedAction,
+        appointment: appointment, firstName: firstName, suggestion: suggestion,
+      );
+
   final int row;
   final String sno;
   final String name;
@@ -459,4 +471,145 @@ class QualifySuggestion {
   final bool whatsapp;
   final String message;
   final String reason;
+}
+
+/// Lo que Gemini sacó de una nota dictada (lo vacío no se cambia).
+class NoteSuggestion {
+  const NoteSuggestion({
+    required this.result,
+    required this.status,
+    required this.note,
+    required this.nextDate,
+    required this.nextStep,
+  });
+
+  factory NoteSuggestion.fromJson(Map<String, dynamic> j) => NoteSuggestion(
+        result: ContactResult.values
+            .where((r) => r.code == '${j['resultado'] ?? ''}')
+            .firstOrNull,
+        status: '${j['estado'] ?? ''}',
+        note: '${j['nota'] ?? ''}',
+        nextDate: _date(j['proximaFecha']),
+        nextStep: '${j['proximoPaso'] ?? ''}',
+      );
+
+  final ContactResult? result;
+  final String status;
+  final String note;
+  final DateTime? nextDate;
+  final String nextStep;
+}
+
+const guestStatuses = ['Invitado', 'Confirmó', 'Asistió', 'No asistió'];
+
+/// Un evento o presentación (pestaña Eventos).
+class SheetEvent {
+  const SheetEvent({
+    required this.id,
+    required this.name,
+    required this.at,
+    required this.place,
+    required this.notes,
+    required this.counts,
+  });
+
+  factory SheetEvent.fromJson(Map<String, dynamic> j) {
+    final c = Map<String, dynamic>.from(j['cuenta'] as Map? ?? const {});
+    return SheetEvent(
+      id: '${j['id'] ?? ''}',
+      name: '${j['nombre'] ?? ''}',
+      at: _date(j['fecha']),
+      place: '${j['lugar'] ?? ''}',
+      notes: '${j['notas'] ?? ''}',
+      counts: {for (final s in ['total', ...guestStatuses]) s: _int(c[s])},
+    );
+  }
+
+  final String id;
+  final String name;
+  final DateTime? at;
+  final String place;
+  final String notes;
+
+  /// Invitados por estado, más 'total'.
+  final Map<String, int> counts;
+
+  bool get isPast {
+    final a = at;
+    if (a == null) return false;
+    final now = DateTime.now();
+    return DateTime(a.year, a.month, a.day).isBefore(DateTime(now.year, now.month, now.day));
+  }
+}
+
+class EventGuest {
+  const EventGuest({
+    required this.sno,
+    required this.name,
+    required this.phone,
+    required this.status,
+    required this.contact,
+  });
+
+  factory EventGuest.fromJson(Map<String, dynamic> j) => EventGuest(
+        sno: '${j['sno'] ?? ''}',
+        name: '${j['nombre'] ?? ''}',
+        phone: '${j['telefono'] ?? ''}',
+        status: '${j['estado'] ?? 'Invitado'}',
+        contact: j['contacto'] is Map
+            ? SheetContact.fromJson(Map<String, dynamic>.from(j['contacto'] as Map))
+            : null,
+      );
+
+  final String sno;
+  final String name;
+  final String phone;
+  final String status;
+
+  /// El contacto en la hoja (null si ya no existe).
+  final SheetContact? contact;
+}
+
+/// Lo que encontró la limpieza de la hoja.
+class CleanupData {
+  const CleanupData({
+    required this.totals,
+    required this.duplicates,
+    required this.incomplete,
+    required this.noCountryCode,
+    required this.noName,
+  });
+
+  factory CleanupData.fromJson(Map<String, dynamic> j) {
+    List<SheetContact> list(Object? v) => [
+          for (final c in (v as List? ?? const []))
+            SheetContact.fromJson(Map<String, dynamic>.from(c as Map)),
+        ];
+    final t = Map<String, dynamic>.from(j['total'] as Map? ?? const {});
+    return CleanupData(
+      totals: {for (final e in t.entries) e.key: _int(e.value)},
+      duplicates: [
+        for (final g in (j['duplicados'] as List? ?? const []))
+          (
+            key: '${(g as Map)['clave']}',
+            contacts: list(g['contactos']),
+          ),
+      ],
+      incomplete: list(j['incompletos']),
+      noCountryCode: [
+        for (final c in (j['sinFormato'] as List? ?? const []))
+          (
+            contact: SheetContact.fromJson(Map<String, dynamic>.from(c as Map)),
+            fixed: '${c['corregido'] ?? ''}',
+          ),
+      ],
+      noName: list(j['sinNombre']),
+    );
+  }
+
+  final Map<String, int> totals;
+  final List<({String key, List<SheetContact> contacts})> duplicates;
+  final List<SheetContact> incomplete;
+  final List<({SheetContact contact, String fixed})> noCountryCode;
+  final List<SheetContact> noName;
 }

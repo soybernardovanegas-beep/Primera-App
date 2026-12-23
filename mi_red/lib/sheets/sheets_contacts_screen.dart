@@ -295,6 +295,10 @@ class _AddSheetContactScreenState extends State<AddSheetContactScreen> {
       if (!mounted) return;
       showSnack(context, '${created.name} quedó en la hoja ✅');
       Navigator.of(context).pop(created);
+    } on QueuedOffline catch (e) {
+      if (!mounted) return;
+      showSnack(context, e.message);
+      Navigator.of(context).pop();
     } on SheetsException catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);

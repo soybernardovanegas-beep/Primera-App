@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show ValueNotifier, kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'sheets_models.dart';
+import 'sheets_native.dart';
+import 'sheets_offline.dart';
 
 /// Dirección de la aplicación web de Apps Script y token de acceso.
 class SheetsConnection {
@@ -61,6 +63,18 @@ class SheetsException implements Exception {
   String toString() => message;
 }
 
+/// No hubo conexión (o la hoja no respondió a tiempo).
+class SheetsConnectionError extends SheetsException {
+  const SheetsConnectionError(super.message);
+}
+
+/// Sin internet: la acción quedó guardada en el celular y se enviará sola.
+class QueuedOffline extends SheetsException {
+  const QueuedOffline()
+      : super('Sin internet: quedó guardado en el celular y se enviará a la '
+            'hoja cuando vuelva la conexión.');
+}
+
 /// Cliente del programa de la hoja. Todas las llamadas son POST con JSON.
 class SheetsApi {
   SheetsApi(this.connection, {http.Client? client})
@@ -92,12 +106,64 @@ class SheetsApi {
     } on SheetsException {
       rethrow;
     } on TimeoutException {
-      throw const SheetsException(
+      throw const SheetsConnectionError(
           'La hoja tardó demasiado en responder. Inténtalo de nuevo.');
     } catch (_) {
-      throw const SheetsException(
+      throw const SheetsConnectionError(
           'No se pudo conectar con la hoja. Revisa tu internet.');
     }
+  }
+
+  /// Para acciones que se pueden hacer sin internet: si no hay conexión, se
+  /// guardan en el celular ([OfflineQueue]) y se lanza [QueuedOffline].
+  Future<dynamic> _callOrQueue(String action, Map<String, dynamic> data, String label) async {
+    final now = DateTime.now();
+    final withId = {
+      ...data,
+      'idUnico': OfflineQueue.newId(),
+      'fechaOriginal': isoDate(now),
+      'horaOriginal':
+          '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}',
+    };
+    try {
+      final r = await _call(action, withId);
+      unawaited(sendPending());
+      return r;
+    } on SheetsConnectionError {
+      await OfflineQueue.add(PendingAction(
+          id: '${withId['idUnico']}', action: action, data: withId, label: label, createdAt: now));
+      pendingCount.value = (await OfflineQueue.load()).length;
+      throw const QueuedOffline();
+    }
+  }
+
+  /// Cuántas acciones esperan conexión (para mostrarlo en pantalla).
+  static final pendingCount = ValueNotifier<int>(0);
+  static bool _sending = false;
+
+  /// Envía lo guardado sin conexión, en orden. Devuelve cuántas se enviaron.
+  Future<int> sendPending() async {
+    if (_sending) return 0;
+    _sending = true;
+    var sent = 0;
+    try {
+      for (final a in await OfflineQueue.load()) {
+        if (a.failed) continue;
+        try {
+          await _call(a.action, a.data);
+          await OfflineQueue.remove(a.id);
+          sent++;
+        } on SheetsConnectionError {
+          break;
+        } on SheetsException catch (e) {
+          await OfflineQueue.markFailed(a.id, e.message);
+        }
+      }
+    } finally {
+      _sending = false;
+      pendingCount.value = (await OfflineQueue.load()).length;
+    }
+    return sent;
   }
 
   /// Interpreta la respuesta del programa: {ok: true, datos} o {ok: false, error}.
@@ -159,12 +225,129 @@ class SheetsApi {
   static Map<String, String> situations = const {};
 
   Future<TodayData> today() async {
+    // Primero lo que quedó sin enviar, para que "Hoy" ya lo cuente.
+    if ((await OfflineQueue.load()).any((a) => !a.failed)) await sendPending();
     final data = await _call('hoy');
     unawaited(_remember(_lastTodayKey, data));
     final today = TodayData.fromJson(Map<String, dynamic>.from(data as Map));
     situations = today.situations;
+    unawaited(SheetsNative.updateWidget(
+      date: isoDate(today.today),
+      pending: today.block.where((c) => !c.contactedOn(today.today)).length,
+      followUps: today.followUps.length,
+      appointments: today.appointments.where((c) {
+        final a = c.appointment;
+        return a != null && isoDate(a) == isoDate(today.today);
+      }).length,
+    ));
     return today;
   }
+
+  /// Gemini ordena una nota dictada: resultado, estado, nota y seguimiento.
+  Future<NoteSuggestion> interpretNote(SheetContact c, String text,
+          {required bool whatsapp}) async =>
+      NoteSuggestion.fromJson(Map<String, dynamic>.from(await _call('interpretarNota', {
+        'sno': c.sno,
+        'fila': c.row,
+        'texto': text,
+        'canal': whatsapp ? 'whatsapp' : 'llamada',
+      }) as Map));
+
+  // --- Eventos ---
+
+  static Map<String, String> _templates(Object? v) =>
+      {for (final e in Map<String, dynamic>.from(v as Map? ?? const {}).entries) e.key: '${e.value}'};
+
+  Future<({List<SheetEvent> events, Map<String, String> templates})> events() async {
+    final d = Map<String, dynamic>.from(await _call('eventos') as Map);
+    return (
+      events: [
+        for (final e in (d['eventos'] as List? ?? const []))
+          SheetEvent.fromJson(Map<String, dynamic>.from(e as Map)),
+      ],
+      templates: _templates(d['plantillas']),
+    );
+  }
+
+  Future<({SheetEvent event, List<EventGuest> guests, Map<String, String> templates})> event(
+      String id) async {
+    final d = Map<String, dynamic>.from(await _call('evento', {'id': id}) as Map);
+    return (
+      event: SheetEvent.fromJson(Map<String, dynamic>.from(d['evento'] as Map)),
+      guests: [
+        for (final g in (d['invitados'] as List? ?? const []))
+          EventGuest.fromJson(Map<String, dynamic>.from(g as Map)),
+      ],
+      templates: _templates(d['plantillas']),
+    );
+  }
+
+  Future<({SheetEvent event, bool inCalendar})> createEvent({
+    required String name,
+    required DateTime at,
+    String place = '',
+    String notes = '',
+  }) async {
+    String two(int n) => n.toString().padLeft(2, '0');
+    final d = Map<String, dynamic>.from(await _call('crearEvento', {
+      'nombre': name,
+      'fecha': isoDate(at),
+      'hora': '${two(at.hour)}:${two(at.minute)}',
+      'lugar': place,
+      'notas': notes,
+    }) as Map);
+    return (
+      event: SheetEvent.fromJson(Map<String, dynamic>.from(d['evento'] as Map)),
+      inCalendar: d['calendario'] == true,
+    );
+  }
+
+  Future<int> invite(String eventId, List<SheetContact> contacts) async {
+    final d = Map<String, dynamic>.from(await _call('invitar', {
+      'id': eventId,
+      'contactos': [for (final c in contacts) {'sno': c.sno, 'fila': c.row}],
+    }) as Map);
+    return (d['agregados'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Invitado → Confirmó / Asistió / No asistió.
+  Future<void> setGuestStatus(String eventId, EventGuest g, String status) =>
+      _call('estadoInvitado', {
+        'id': eventId,
+        'sno': g.sno,
+        'fila': g.contact?.row ?? 0,
+        'estado': status,
+      });
+
+  // --- Limpieza ---
+
+  Future<CleanupData> cleanup() async =>
+      CleanupData.fromJson(Map<String, dynamic>.from(await _call('limpieza') as Map));
+
+  /// Pone el +57 a los números elegidos, o a todos si [contacts] es null.
+  Future<int> fixCountryCode([List<SheetContact>? contacts]) async {
+    final d = Map<String, dynamic>.from(await _call('corregirFormato', {
+      if (contacts == null) 'todos': true,
+      if (contacts != null) 'contactos': [for (final c in contacts) {'sno': c.sno, 'fila': c.row}],
+    }) as Map);
+    return (d['corregidos'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<SheetContact> changePhone(SheetContact c, String phone) async {
+    final d = Map<String, dynamic>.from(
+        await _call('cambiarTelefono', {'sno': c.sno, 'fila': c.row, 'telefono': phone}) as Map);
+    return SheetContact.fromJson(Map<String, dynamic>.from(d['contacto'] as Map));
+  }
+
+  /// Une duplicados: [keep] se queda; los demás se borran (copia en Borrados).
+  Future<void> mergeDuplicates(SheetContact keep, List<SheetContact> remove) =>
+      _call('unirDuplicados', {
+        'mantener': {'sno': keep.sno, 'fila': keep.row},
+        'quitar': [for (final c in remove) {'sno': c.sno, 'fila': c.row}],
+      });
+
+  /// "Está bien así": 'd:' + número para duplicados, 'i:' + SNo para incompletos.
+  Future<void> ignoreCleanup(String key) => _call('ignorarLimpieza', {'clave': key});
 
   /// Embudo, conversión, horario y actividad de los últimos días.
   Future<ProgressData> progress() async =>
@@ -265,7 +448,7 @@ class SheetsApi {
     DateTime? nextDate,
     String? nextStep,
   }) async {
-    final d = Map<String, dynamic>.from(await _call('registrar', {
+    final d = Map<String, dynamic>.from(await _callOrQueue('registrar', {
       'sno': c.sno,
       'fila': c.row,
       'canal': whatsapp ? 'whatsapp' : 'llamada',
@@ -274,7 +457,7 @@ class SheetsApi {
       if (note != null && note.trim().isNotEmpty) 'nota': note.trim(),
       if (nextDate != null) 'proximaFecha': isoDate(nextDate),
       if (nextStep != null && nextStep.trim().isNotEmpty) 'proximoPaso': nextStep.trim(),
-    }) as Map);
+    }, '${whatsapp ? 'WhatsApp' : 'Llamada'} a ${c.name}') as Map);
     return SheetContact.fromJson(Map<String, dynamic>.from(d['contacto'] as Map));
   }
 
@@ -326,8 +509,8 @@ class SheetsApi {
       _call('descartar', {'sno': c.sno, 'fila': c.row});
 
   /// Marca "No interesado" sin registrar una llamada.
-  Future<void> notInterested(SheetContact c) =>
-      _call('noInteresado', {'sno': c.sno, 'fila': c.row});
+  Future<void> notInterested(SheetContact c) => _callOrQueue(
+      'noInteresado', {'sno': c.sno, 'fila': c.row}, '${c.name}: no interesado');
 
   /// Borra el contacto de la hoja; antes se copia la fila completa a la
   /// pestaña Borrados.
@@ -349,7 +532,7 @@ class SheetsApi {
     bool addToTodayBlock = true,
     bool force = false,
   }) async {
-    final d = Map<String, dynamic>.from(await _call('agregar', {
+    final d = Map<String, dynamic>.from(await _callOrQueue('agregar', {
       if (grade.isNotEmpty) 'calificacion': grade,
       if (action.isNotEmpty) 'marca': action,
       'nombre': name,
@@ -359,7 +542,7 @@ class SheetsApi {
       'notas': notes,
       'alBloqueDeHoy': addToTodayBlock,
       'forzar': force,
-    }) as Map);
+    }, 'Nuevo contacto: $name') as Map);
     return SheetContact.fromJson(Map<String, dynamic>.from(d['contacto'] as Map));
   }
 

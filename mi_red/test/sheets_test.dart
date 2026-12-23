@@ -1,4 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:mi_red/sheets/events_screen.dart';
+import 'package:mi_red/sheets/sheets_offline.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:mi_red/sheets/sheets_api.dart';
 import 'package:mi_red/sheets/sheets_models.dart';
@@ -167,6 +174,92 @@ void main() {
       expect(t.appointments.single.name, 'Ana');
       expect(t.situations['No contestó'], 'Hola {nombre}');
       expect(t.bestHours!.from, 18);
+    });
+  });
+
+  group('mejoras 2', () {
+    setUpAll(() => initializeDateFormatting('es'));
+
+    test('nota de Gemini', () {
+      final n = NoteSuggestion.fromJson({
+        'resultado': 'contesto', 'estado': 'Interesado', 'nota': 'Le interesa',
+        'proximaFecha': '2026-12-25', 'proximoPaso': 'Llamar',
+      });
+      expect(n.result, ContactResult.answered);
+      expect(n.nextDate, DateTime(2026, 12, 25));
+      expect(NoteSuggestion.fromJson({'resultado': ''}).result, isNull);
+    });
+
+    test('evento, invitados y mensaje', () {
+      final e = SheetEvent.fromJson({
+        'id': 'E1', 'nombre': 'Presentación', 'fecha': '2026-12-26 19:00', 'lugar': 'zoom.us/j/1',
+        'cuenta': {'total': 3, 'Invitado': 2, 'Asistió': 1},
+      });
+      expect(e.at, DateTime(2026, 12, 26, 19));
+      expect(e.counts['Confirmó'], 0);
+      expect(e.counts['total'], 3);
+      final msg = fillEventMessage('Hola {nombre}, te invito a {evento}. {lugar} ¿Vienes?', e, 'Ana María');
+      expect(msg, 'Hola Ana, te invito a Presentación. Es en: zoom.us/j/1. ¿Vienes?');
+      final g = EventGuest.fromJson({'sno': '5', 'nombre': 'Ana', 'estado': 'Confirmó', 'contacto': null});
+      expect(g.contact, isNull);
+      expect(g.status, 'Confirmó');
+    });
+
+    test('limpieza', () {
+      final d = CleanupData.fromJson({
+        'total': {'duplicados': 1, 'sinFormato': 2},
+        'duplicados': [
+          {'clave': '3201112233', 'contactos': [{'sno': '1', 'nombre': 'A'}, {'sno': '2', 'nombre': 'B'}]},
+        ],
+        'sinFormato': [{'sno': '3', 'telefono': '3201112233', 'corregido': '+57 320 111 2233'}],
+        'incompletos': [], 'sinNombre': [],
+      });
+      expect(d.totals['sinFormato'], 2);
+      expect(d.duplicates.single.contacts.map((c) => c.sno), ['1', '2']);
+      expect(d.noCountryCode.single.fixed, '+57 320 111 2233');
+    });
+
+    test('sin internet se guarda y luego se envía una sola vez', () async {
+      SharedPreferences.setMockInitialValues({});
+      var online = false;
+      final sent = <Map<String, dynamic>>[];
+      final client = MockClient((req) async {
+        if (!online) throw http.ClientException('sin red');
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        sent.add(body);
+        return http.Response(
+            jsonEncode({'ok': true, 'datos': {'contacto': {'sno': '7', 'nombre': 'Ana'}}}), 200);
+      });
+      final api = SheetsApi(const SheetsConnection(url: 'https://x', token: 't'), client: client);
+      final c = SheetContact.fromJson({'sno': '7', 'fila': 9, 'nombre': 'Ana'});
+      await expectLater(
+          api.log(c, whatsapp: false, result: ContactResult.noAnswer), throwsA(isA<QueuedOffline>()));
+      final queued = await OfflineQueue.load();
+      expect(queued.single.action, 'registrar');
+      expect(queued.single.label, 'Llamada a Ana');
+      expect(SheetsApi.pendingCount.value, 1);
+      expect(queued.single.data['fechaOriginal'], isoDate(DateTime.now()));
+      online = true;
+      expect(await api.sendPending(), 1);
+      expect(sent.single['idUnico'], queued.single.id);
+      expect(sent.single['accion'], 'registrar');
+      expect(await OfflineQueue.load(), isEmpty);
+      expect(SheetsApi.pendingCount.value, 0);
+      // Si la hoja lo rechaza, queda marcado y no se reintenta solo.
+      await OfflineQueue.add(PendingAction(
+          id: 'x1', action: 'registrar', data: const {}, label: 'L', createdAt: DateTime.now()));
+      final rejecting = SheetsApi(const SheetsConnection(url: 'https://x', token: 't'),
+          client: MockClient((_) async =>
+              http.Response(jsonEncode({'ok': false, 'error': 'No se encontró el contacto'}), 200)));
+      expect(await rejecting.sendPending(), 0);
+      expect((await OfflineQueue.load()).single.error, 'No se encontró el contacto');
+    });
+
+    test('copia pendiente del contacto', () {
+      final c = SheetContact.fromJson({'sno': '7', 'nombre': 'Ana', 'estado': 'Pendiente'});
+      final p = c.pendingSync(DateTime(2026, 12, 23));
+      expect(p.contactedOn(DateTime(2026, 12, 23)), isTrue);
+      expect(p.nextStep, startsWith('Pendiente de enviar'));
     });
   });
 }

@@ -147,3 +147,42 @@ Para responder rápido, el programa guarda los contactos en la memoria
 rápida de Google durante 5 minutos. Lo que registras desde la app se ve al
 instante; lo que cambias **a mano en la hoja** aparece en la app en máximo
 5 minutos.
+
+## Nota por voz con Gemini
+
+Al registrar una llamada toca **Dictar cómo te fue** y cuenta lo que pasó
+("contestó, le interesa el café, llamarlo el viernes"). Gemini llena el
+resultado, el estado, la nota y la fecha del próximo seguimiento; tú revisas
+y tocas **Guardar en la hoja**. Usa la clave de Gemini guardada en la hoja
+(no se envían teléfonos). El dictado es el de Google, así que la app no pide
+permiso del micrófono.
+
+## Eventos y presentaciones
+
+Pestañas nuevas **Eventos** e **Invitados** (se crean solas). Desde la app
+(Hoy → Eventos) creas el evento, invitas contactos y marcas Invitado,
+Confirmó, Asistió o No asistió. Quien asiste queda con el seguimiento para
+el día siguiente en Hoy. Los mensajes están en la pestaña Mensajes, en las
+filas que empiezan por "Evento:" ({nombre}, {evento}, {fecha}, {lugar}).
+
+## Sin internet
+
+Las llamadas, los WhatsApp, los "no interesado" y los contactos nuevos que
+registres sin internet quedan guardados en el celular y se envían solos
+cuando vuelve la conexión, con la fecha y la hora en que los hiciste (hasta
+7 días atrás). Si la app los reenvía, la hoja no los repite.
+
+## Widget de la pantalla de inicio
+
+Mantén presionado el fondo de la pantalla de inicio → Widgets → **Mi Red: hoy**.
+Muestra cuántos faltan del bloque y los seguimientos, y el botón
+**Empezar sesión** abre directo la sesión de llamadas. Se actualiza cada vez
+que la app carga Hoy.
+
+## Limpieza de la hoja
+
+En Ajustes → **Limpieza de la hoja**: teléfonos repetidos (eliges cuál se
+queda; recibe las notas y los conteos de los otros, y los otros se copian a
+Borrados antes de quitarse), celulares sin +57, números incompletos y
+contactos sin nombre. Cada cambio queda anotado en la pestaña **Limpieza**
+con el valor anterior.
