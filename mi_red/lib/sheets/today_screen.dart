@@ -6,6 +6,7 @@ import '../widgets/common.dart';
 import 'call_session_screen.dart';
 import 'progress_screen.dart' show GoalsStore;
 import 'events_screen.dart';
+import 'growth_screens.dart';
 import 'sheet_contact_screen.dart';
 import 'sheets_extras.dart';
 import 'sheets_native.dart';
@@ -301,6 +302,42 @@ class _TodayScreenState extends State<TodayScreen> {
                 ],
               ),
             ),
+          if (data.rescueCount > 0)
+            Card(
+              color: const Color(0xFFFFA726).withValues(alpha: 0.12),
+              child: ListTile(
+                leading: const Text('🚑', style: TextStyle(fontSize: 24)),
+                title: Text('${data.rescueCount} ${data.rescueCount == 1 ? 'interesado' : 'interesados'} por rescatar'),
+                subtitle: const Text('Llevan 14 días o más sin que les escribas'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  await Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => RescueScreen(api: widget.api, situations: data.situations)));
+                  _load();
+                },
+              ),
+            ),
+          if (data.startupDue.isNotEmpty)
+            SectionCard(
+              title: 'Arranque de tu equipo',
+              icon: Icons.rocket_launch_outlined,
+              child: Column(children: [
+                for (final x in data.startupDue)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(x.name),
+                    subtitle: Text(x.delay > 0 ? '${x.step} · atrasado ${x.delay} ${x.delay == 1 ? 'día' : 'días'}' : '${x.step} · hoy'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      await Navigator.of(context)
+                          .push(MaterialPageRoute(builder: (_) => StartupScreen(api: widget.api)));
+                      _load();
+                    },
+                  ),
+              ]),
+            ),
+          StatusIdeaCard(api: widget.api),
           if (data.appointments.isNotEmpty) ...[
             _Header('Próximas citas', data.appointments.length, null),
             for (final c in data.appointments) _card(c, followUp: true),

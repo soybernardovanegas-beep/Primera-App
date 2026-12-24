@@ -492,3 +492,80 @@ test('ventas: totales del mes', () => {
   assert.deepEqual(g.resumenVentas(v, '2026-12'),
     { mes: '2026-12', ventas: 150000, comisiones: 30000, inscripciones: 1, numeroVentas: 2, ingresos: 180000 });
 });
+
+test('importar del celular: formato, sin repetir y con SNo', () => {
+  const r = g.filasImportadas([
+    { nombre: ' Ana  Ruiz ', telefono: '320 111 2233', otros: ['3201112233', '6012223344'] },
+    { nombre: 'Ana otra vez', telefono: '+57 320 111 2233' },
+    { nombre: 'Ya estaba', telefono: '3009998877' },
+    { nombre: 'Sin número', telefono: '123' },
+    { nombre: '', telefono: '3157778899', email: 'x@y.co' },
+  ], { '3009998877': true }, 41, '2026-12-24');
+  assert.equal(r.filas.length, 2);
+  assert.equal(r.repetidos, 2);
+  assert.equal(r.sinNumero, 1);
+  const [a, b] = r.filas;
+  assert.equal(a.length, 21); // A..U
+  assert.equal(a[4], 'Ana Ruiz');
+  assert.equal(a[5], '+57 320 111 2233');
+  assert.equal(a[6], '6012223344');
+  assert.equal(a[3], 'Contactos del celular');
+  assert.equal(a[13], 'https://wa.me/573201112233');
+  assert.equal(a[14], '41');
+  assert.equal(a[17], 'Pendiente');
+  assert.equal(b[4], '+57 315 777 8899'); // sin nombre: el número
+  assert.equal(b[9], 'x@y.co');
+  assert.equal(b[14], '42');
+});
+
+test('interesados por rescatar', () => {
+  const base = { estado: 'Interesado', ultimoContacto: '2026-12-01', proximoSeguimiento: '', cita: '', secuencia: '', fechaContesto: '' };
+  const r = g.interesadosOlvidados([
+    { ...base, nombre: 'Viejo' },
+    { ...base, nombre: 'Reciente', ultimoContacto: '2026-12-20' },
+    { ...base, nombre: 'Con seguimiento futuro', proximoSeguimiento: '2026-12-28' },
+    { ...base, nombre: 'Pendiente', estado: 'Pendiente' },
+    { ...base, nombre: 'Vio presentación', estado: 'Respondió', secuencia: '2026-12-05', ultimoContacto: '2026-12-06' },
+    { ...base, nombre: 'Equivocado', numeroEquivocado: true },
+  ], '2026-12-24', 14);
+  assert.deepEqual(r.map((x) => x.c.nombre), ['Vio presentación', 'Viejo']);
+  assert.equal(r[1].dias, 23);
+});
+
+test('plan de arranque', () => {
+  const e = g.estadoArranque({ sno: '7', nombre: 'Ana', inicio: '2026-12-10', hechos: ['2026-12-10', '', '', '', ''] }, '2026-12-24');
+  assert.equal(e.pasos[1].vence, '2026-12-12');
+  assert.equal(e.siguiente.nombre, 'Primer pedido');
+  assert.equal(e.siguiente.atraso, 12);
+  assert.equal(e.vencido, true);
+  assert.equal(e.hechos, 1);
+  const listo = g.estadoArranque({ sno: '8', nombre: 'B', inicio: '2026-12-24', hechos: ['2026-12-24'] }, '2026-12-24');
+  assert.equal(listo.vencido, false);
+  assert.equal(listo.siguiente.vence, '2026-12-26');
+});
+
+test('números del mes y tema del día', () => {
+  const reg = [
+    { fecha: '2026-12-02', canal: 'Llamada', resultado: 'Contestó', estado: 'Interesado', sno: '1' },
+    { fecha: '2026-12-03', canal: 'WhatsApp', resultado: 'Respondió', estado: 'Interesado', sno: '1' },
+    { fecha: '2026-12-03', canal: 'Llamada', resultado: 'No contestó', estado: 'No contesta', sno: '2' },
+    { fecha: '2026-12-05', canal: 'Llamada', resultado: 'Contestó', estado: 'Inscrito', sno: '3' },
+    { fecha: '2026-11-30', canal: 'Llamada', resultado: 'Contestó', estado: 'Interesado', sno: '4' },
+  ];
+  const ventas = [{ fecha: '2026-12-04', tipo: 'Venta', valor: 85000 }, { fecha: '2026-12-09', tipo: 'Comisión', valor: 20000 }];
+  const n = g.numerosPeriodo(reg, ventas, [{ secuencia: '2026-12-04' }, { secuencia: '' }], '2026-12-01', g.finDeMes('2026-12'));
+  assert.equal(n.hasta, '2026-12-31');
+  assert.equal(n.contactos, 4);
+  assert.equal(n.llamadas, 3);
+  assert.equal(n.conversaciones, 3);
+  assert.equal(n.interesados, 1);
+  assert.equal(n.inscritos, 1);
+  assert.equal(n.presentaciones, 1);
+  assert.equal(n.ventas, 85000);
+  assert.equal(n.comisiones, 20000);
+  assert.equal(n.diasActivos, 3);
+  assert.equal(g.finDeMes('2027-02'), '2027-02-28');
+  assert.notEqual(g.temaDelDia('2026-12-24'), g.temaDelDia('2026-12-25'));
+  assert.equal(g.temaDelDia('2026-12-24', 1), g.temaDelDia('2026-12-25'));
+  assert.match(g.promptEstado('x'), /NO prometas curas/);
+});

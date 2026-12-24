@@ -41,6 +41,15 @@ var COL = {
   proximoPaso: 31, descartado: 32, cita: 33, cumple: 34, etiquetas: 35, secuencia: 36
 };
 var TOTAL_COLUMNAS = 36;
+// Encabezados de A a V (para una hoja nueva, creada desde la app).
+var ENCABEZADO_BASE = ['Prioridad', 'Calificación', 'Puntaje', 'Segmento', 'Nombre',
+  'Teléfono', 'Otros teléfonos', 'País', 'Ciudad', 'Email', 'Dirección',
+  'Señales detectadas', 'Siguiente acción sugerida', 'Link WhatsApp', 'SNo', 'Acción',
+  'Fecha calificación', 'Estado', 'Último contacto', 'Próximo seguimiento', 'Notas', 'Nivel'];
+// Mensaje inicial por segmento para una hoja nueva.
+var MENSAJE_OTRO = 'Hola {nombre}, ¿cómo estás? Hace rato no hablamos. Te quería contar ' +
+  'de algo en lo que estoy trabajando y que creo que te puede interesar. ¿Tienes un momento?';
+var SEGMENTO_IMPORTADO = 'Contactos del celular';
 var NUEVAS_COLUMNAS = [
   'Bloque (fecha)', 'Último canal', 'Llamadas', 'WhatsApps',
   'No contestó (veces)', 'Fechas sin respuesta', 'Fecha contestó',
@@ -81,7 +90,27 @@ var MENSAJES_SITUACION = [
   ['Cumpleaños', '¡Feliz cumpleaños, {nombre}! 🎉 Que tengas un día muy especial. Un abrazo.'],
   ['Presentación día 1', 'Hola {nombre}, ¿qué te pareció la presentación? Cuéntame qué dudas te quedaron y te las resuelvo.'],
   ['Presentación día 3', 'Hola {nombre}, te comparto cómo le ha ido a personas que empezaron como tú. ¿Te gustaría que te cuente su historia?'],
-  ['Presentación día 7', 'Hola {nombre}, ¿ya pensaste si arrancamos juntos? Si quieres, te acompaño hoy a hacer tu inscripción.']
+  ['Presentación día 7', 'Hola {nombre}, ¿ya pensaste si arrancamos juntos? Si quieres, te acompaño hoy a hacer tu inscripción.'],
+  ['Retomar', 'Hola {nombre}, ¿cómo vas? Hace unos días hablamos y no quería dejarte sin respuesta. ¿Sigues interesado? Tengo novedades para contarte.']
+];
+
+// Interesados sin contacto hace estos días = "por rescatar".
+var DIAS_RESCATE = 14;
+
+// Plan de arranque de cada inscrito: [días desde la inscripción, paso].
+var HOJA_ARRANQUE = 'Arranque';
+var PASOS_ARRANQUE = [[0, 'Bienvenida'], [2, 'Primer pedido'], [7, 'Lista de 100'],
+  [14, 'Primera presentación'], [30, 'Primera venta']];
+
+// Temas que rotan para la idea de estado de WhatsApp.
+var TEMAS_ESTADO = [
+  'un tip sencillo de bienestar para el día',
+  'el café como un momento para compartir con otros',
+  'emprender desde casa y tener un ingreso extra',
+  'una frase de motivación para emprendedores',
+  'invitar a conversar a quien quiera conocer tu negocio',
+  'hábitos de una persona organizada y constante',
+  'agradecer a tus clientes y a tu equipo'
 ];
 
 // Seguimiento después de la presentación: [días después, etiqueta, qué hacer].
@@ -953,6 +982,131 @@ function mesAnterior(mes, n) {
   return d.toISOString().slice(0, 7);
 }
 
+// --- Rescatar interesados, arranque, reporte y logros ------------------------------
+
+function diasEntre(desde, hasta) {
+  var a = desde.split('-'); var b = hasta.split('-');
+  return Math.round((Date.UTC(+b[0], +b[1] - 1, +b[2]) - Date.UTC(+a[0], +a[1] - 1, +a[2])) / 864e5);
+}
+
+/** Interesados, agendados o en seguimiento de presentación sin contacto hace dias o más. */
+function interesadosOlvidados(contactos, hoy, dias) {
+  return contactos.map(function (c) {
+    if (c.numeroEquivocado || c.descartado) return null;
+    var interesado = ['Interesado', 'Agendado'].indexOf(c.estado) >= 0 ||
+      (c.secuencia && ['Inscrito', 'No interesado'].indexOf(c.estado) < 0);
+    if (!interesado) return null;
+    if (c.proximoSeguimiento && c.proximoSeguimiento > hoy) return null;
+    if (c.cita && c.cita.slice(0, 10) >= hoy) return null;
+    var ultimo = [c.ultimoContacto, c.fechaContesto, c.secuencia].filter(Boolean).sort().pop();
+    if (!ultimo) return null;
+    var d = diasEntre(ultimo, hoy);
+    return d >= dias ? { c: c, dias: d } : null;
+  }).filter(Boolean).sort(function (a, b) { return a.dias - b.dias; });
+}
+
+/** fila = {sno, nombre, inicio, hechos: [fecha o '' por paso]} → estado del plan. */
+function estadoArranque(fila, hoy) {
+  var pasos = PASOS_ARRANQUE.map(function (p, i) {
+    return { nombre: p[1], vence: sumarDias(fila.inicio, p[0]), hecho: fila.hechos[i] || '' };
+  });
+  var pendiente = pasos.filter(function (p) { return !p.hecho; })[0] || null;
+  return {
+    sno: fila.sno, nombre: fila.nombre, inicio: fila.inicio, pasos: pasos,
+    hechos: pasos.filter(function (p) { return p.hecho; }).length,
+    siguiente: pendiente ? { nombre: pendiente.nombre, vence: pendiente.vence,
+      atraso: Math.max(diasEntre(pendiente.vence, hoy), 0) } : null,
+    vencido: !!(pendiente && pendiente.vence <= hoy)
+  };
+}
+
+/** Números de un periodo [desde, hasta] (fechas 'aaaa-mm-dd'). */
+function numerosPeriodo(registros, ventas, contactos, desde, hasta) {
+  var dentro = function (f) { return f && f >= desde && f <= hasta; };
+  var r = registros.filter(function (x) { return dentro(x.fecha); });
+  var distintos = function (estado) {
+    var vistos = {};
+    r.forEach(function (x) { if (x.estado === estado) vistos[x.sno || x.nombre] = true; });
+    return Object.keys(vistos).length;
+  };
+  var v = ventas.filter(function (x) { return dentro(x.fecha); });
+  var suma = function (tipo) {
+    return v.filter(function (x) { return x.tipo === tipo; }).reduce(function (s, x) { return s + x.valor; }, 0);
+  };
+  var dias = {};
+  r.forEach(function (x) { dias[x.fecha] = true; });
+  var inscritosVentas = v.filter(function (x) { return x.tipo === 'Inscripción'; }).length;
+  return {
+    desde: desde, hasta: hasta,
+    contactos: r.length,
+    llamadas: r.filter(function (x) { return x.canal === 'Llamada'; }).length,
+    whatsapps: r.filter(function (x) { return x.canal === 'WhatsApp'; }).length,
+    conversaciones: r.filter(esConversacion).length,
+    interesados: distintos('Interesado'),
+    citas: distintos('Agendado'),
+    presentaciones: contactos.filter(function (c) { return dentro(c.secuencia); }).length,
+    inscritos: Math.max(distintos('Inscrito'), inscritosVentas),
+    numeroVentas: v.filter(function (x) { return x.tipo === 'Venta'; }).length,
+    ventas: suma('Venta'),
+    comisiones: suma('Comisión'),
+    diasActivos: Object.keys(dias).length
+  };
+}
+
+/** Último día del mes 'aaaa-mm'. */
+function finDeMes(mes) {
+  return sumarDias(mesAnterior(mes, -1) + '-01', -1);
+}
+
+/** Tema de la idea de estado para una fecha (rota cada día). */
+function temaDelDia(hoy, salto) {
+  var n = diasEntre('2026-01-01', hoy) + (salto || 0);
+  return TEMAS_ESTADO[((n % TEMAS_ESTADO.length) + TEMAS_ESTADO.length) % TEMAS_ESTADO.length];
+}
+
+function promptEstado(tema) {
+  return 'Escribe un texto corto para un estado de WhatsApp de una persona en Colombia ' +
+    'que hace networking con productos de café y bienestar. Tema: ' + tema + '.\n' +
+    'Reglas: español de Colombia, cercano y positivo; máximo 50 palabras; 1 o 2 emojis; ' +
+    'termina con una invitación suave a escribir. NO prometas curas, beneficios médicos ni ' +
+    'cifras de ingresos; NO inventes testimonios ni nombres; sin hashtags; sin comillas. ' +
+    'Responde solo con el texto.';
+}
+
+// --- Importar contactos del celular ---------------------------------------------
+
+/**
+ * Filas A..U para los contactos que llegan del celular, sin repetir los
+ * números que ya están (últimos 10 dígitos) ni repetidos entre ellos.
+ * existentes = {ultimosDiez: true}. Devuelve {filas, repetidos, sinNumero}.
+ */
+function filasImportadas(lista, existentes, primerSno, hoy) {
+  var vistos = {};
+  Object.keys(existentes || {}).forEach(function (k) { vistos[k] = true; });
+  var filas = [];
+  var repetidos = 0;
+  var sinNumero = 0;
+  var sno = primerSno;
+  (lista || []).forEach(function (x) {
+    var nombre = String(x.nombre || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    var telefono = formatearTelefono(x.telefono);
+    var digitos = telefono.replace(/\D/g, '');
+    if (digitos.length < 7) { sinNumero++; return; }
+    var clave = digitos.slice(-10);
+    if (vistos[clave]) { repetidos++; return; }
+    vistos[clave] = true;
+    var otros = (x.otros || []).map(formatearTelefono).filter(function (t) {
+      return t.replace(/\D/g, '').slice(-10) !== clave;
+    }).slice(0, 3).join(' / ');
+    var colombia = telefono.indexOf('+57') === 0 || digitos.length === 10;
+    filas.push(['', '', '', String(x.segmento || SEGMENTO_IMPORTADO).slice(0, 60), nombre || telefono,
+      telefono, otros, colombia ? 'Colombia' : '', '', String(x.email || '').slice(0, 120), '',
+      'importado del celular ' + ddmm(hoy), 'Calificar y contactar', 'https://wa.me/' + digitos,
+      String(sno++), '', '', 'Pendiente', '', '', '']);
+  });
+  return { filas: filas, repetidos: repetidos, sinNumero: sinNumero };
+}
+
 /** Normaliza texto para buscar sin tildes ni mayúsculas. */
 function normalizar(texto) {
   return String(texto || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -1068,6 +1222,37 @@ function aFechaHoja(iso) {
 
 /** Las columnas que existen (la AF se agrega al descartar el primero). */
 function columnasALeer(h) { return Math.min(TOTAL_COLUMNAS, h.getMaxColumns()); }
+
+/** Crea "Contactos calificados" con sus encabezados si la hoja es nueva. */
+function asegurarHojaContactos() {
+  var h = libro().getSheetByName(HOJA_CONTACTOS);
+  if (h) return h;
+  var primera = libro().getSheets().length === 1 ? libro().getSheets()[0] : null;
+  // Hoja recién creada: se usa la pestaña vacía "Hoja 1" en vez de dejarla sobrando.
+  if (primera && primera.getLastRow() === 0) {
+    h = primera.setName(HOJA_CONTACTOS);
+  } else {
+    h = libro().insertSheet(HOJA_CONTACTOS, 0);
+  }
+  h.getRange(1, 1, 1, ENCABEZADO_BASE.length).setValues([ENCABEZADO_BASE])
+    .setFontWeight('bold').setBackground('#d9d2e9');
+  h.setFrozenRows(1);
+  return h;
+}
+
+/** Crea la pestaña Mensajes con el mensaje inicial si no existe. */
+function asegurarHojaMensajes() {
+  if (libro().getSheetByName(HOJA_MENSAJES)) return;
+  var h = libro().insertSheet(HOJA_MENSAJES);
+  h.getRange(1, 1, 4, 2).setValues([
+    ['Mensajes de WhatsApp', ''],
+    ['{nombre} se cambia por el primer nombre. Agrega una fila por segmento (columna D de Contactos calificados).', ''],
+    ['Segmento', 'Mensaje'],
+    ['Otro', MENSAJE_OTRO]
+  ]);
+  h.getRange(3, 1, 1, 2).setFontWeight('bold').setBackground('#fce5cd');
+  h.setColumnWidth(2, 600);
+}
 
 function hojaContactos() {
   var h = libro().getSheetByName(HOJA_CONTACTOS);
@@ -1345,7 +1530,7 @@ function mensajesPorSituacion(mensajes) {
 /** Agrega a la pestaña Mensajes las situaciones que falten (una sola vez). */
 function asegurarMensajesSituacion() {
   var props = PropertiesService.getScriptProperties();
-  if (props.getProperty('MENSAJES_SITUACION_V3') === '1') return;
+  if (props.getProperty('MENSAJES_SITUACION_V4') === '1') return;
   var h = libro().getSheetByName(HOJA_MENSAJES);
   if (!h) return;
   var existentes = mensajesPorSegmento();
@@ -1356,7 +1541,7 @@ function asegurarMensajesSituacion() {
     h.getRange(Math.max(h.getLastRow(), 3) + 1, 1, faltan.length, 2).setValues(faltan);
     _mensajes = null;
   }
-  props.setProperty('MENSAJES_SITUACION_V3', '1');
+  props.setProperty('MENSAJES_SITUACION_V4', '1');
 }
 
 /** Lo que la app recibe de cada contacto. */
@@ -1528,6 +1713,14 @@ function ejecutar(accion, d) {
     case 'agendar': return conBloqueo(function () { return accionAgendar(d); });
     case 'sugerirCalificacion': return accionSugerirCalificacion(d);
     case 'interpretarNota': return accionInterpretarNota(d);
+    case 'importar': return conBloqueo(function () { return accionImportar(d); });
+    case 'rescatar': return accionRescatar();
+    case 'ideaEstado': return accionIdeaEstado(d);
+    case 'arranque': return accionArranque();
+    case 'iniciarArranque': return conBloqueo(function () { return accionIniciarArranque(d); });
+    case 'marcarArranque': return conBloqueo(function () { return accionMarcarArranque(d); });
+    case 'reporteMes': return accionReporteMes(d);
+    case 'logros': return accionLogros();
     case 'cumple': return conBloqueo(function () { return accionCumple(d); });
     case 'etiquetar': return conBloqueo(function () { return accionEtiquetar(d); });
     case 'etiquetas': return contarEtiquetas(contactosRapidos()).slice(0, 60);
@@ -1644,6 +1837,8 @@ function accionHoy() {
       o.diasCumple = x.dias;
       return o;
     }),
+    rescatar: interesadosOlvidados(contactos, hoy, DIAS_RESCATE).length,
+    arranque: arranquePendiente(hoy),
     estadisticas: s
   };
 }
@@ -1688,6 +1883,7 @@ function accionRegistrar(d) {
   agregarCalificacionAuto(c, r.cambios, calificacionAuto(c, r.cambios.estado,
     r.cambios.noContesto || c.noContesto, d.resultado));
   escribirCambios(c.fila, r.cambios);
+  if (r.cambios.estado === 'Inscrito' && c.estado !== 'Inscrito') iniciarArranqueSiFalta(c, fecha);
   var g = r.registro;
   libro().getSheetByName(HOJA_REGISTRO).appendRow([aFechaHoja(g.fecha), g.hora, g.sno,
     g.nombre, g.telefono, g.canal, g.resultado, g.estado, g.nota, g.proximoPaso,
@@ -1954,6 +2150,155 @@ function accionRestaurar(d) {
   return { contacto: paraApp(actualizado, mensajesPorSegmento()) };
 }
 
+function accionRescatar() {
+  var mensajes = mensajesPorSegmento();
+  return interesadosOlvidados(contactosRapidos(), hoyISO(), DIAS_RESCATE).slice(0, 150).map(function (x) {
+    var o = paraApp(x.c, mensajes);
+    o.diasSinContacto = x.dias;
+    return o;
+  });
+}
+
+/** Idea para el estado de WhatsApp: una por día (se guarda); "otra" pide una nueva. */
+function accionIdeaEstado(d) {
+  var props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('GEMINI_API_KEY')) {
+    throw new Error('Falta la clave de Gemini: en la hoja usa Mi Red App → 2. Guardar clave de Gemini.');
+  }
+  var hoy = hoyISO();
+  var guardada = null;
+  try { guardada = JSON.parse(props.getProperty('IDEA_ESTADO') || 'null'); } catch (e) { guardada = null; }
+  if (guardada && guardada.fecha === hoy && !d.otra) return guardada;
+  var salto = guardada && guardada.fecha === hoy ? (guardada.salto || 0) + 1 : 0;
+  var tema = temaDelDia(hoy, salto);
+  var texto = llamarGemini(promptEstado(tema), { temperature: 0.9 });
+  if (!texto) throw new Error('Gemini no respondió. Inténtalo de nuevo en un momento.');
+  var idea = { fecha: hoy, tema: tema, texto: texto.replace(/\*\*/g, '').replace(/^"|"$/g, '').trim(), salto: salto };
+  props.setProperty('IDEA_ESTADO', JSON.stringify(idea));
+  return idea;
+}
+
+function hojaArranque() {
+  return crearHoja(HOJA_ARRANQUE, ['SNo', 'Nombre', 'Inicio'].concat(PASOS_ARRANQUE.map(function (p) { return p[1]; })), '#d0e0e3');
+}
+
+function leerArranque(h) {
+  if (h.getLastRow() < 2) return [];
+  return h.getRange(2, 1, h.getLastRow() - 1, 3 + PASOS_ARRANQUE.length).getValues().map(function (r, i) {
+    return { fila: i + 2, sno: String(r[0]), nombre: String(r[1]), inicio: aISO(r[2]),
+      hechos: r.slice(3).map(function (x) { return aISO(x); }) };
+  }).filter(function (x) { return x.inicio; });
+}
+
+/** Empieza el plan de arranque de un inscrito (si no lo tiene ya). */
+function iniciarArranqueSiFalta(c, fecha) {
+  var h = hojaArranque();
+  var existe = leerArranque(h).some(function (x) { return x.sno === String(c.sno); });
+  if (!existe) {
+    h.appendRow([String(c.sno), c.nombre, aFechaHoja(fecha)].concat(PASOS_ARRANQUE.map(function () { return ''; })));
+  }
+  return !existe;
+}
+
+function accionArranque() {
+  var hoy = hoyISO();
+  return leerArranque(hojaArranque()).map(function (x) { return estadoArranque(x, hoy); })
+    .sort(function (a, b) {
+      var ca = a.siguiente ? 0 : 1; var cb = b.siguiente ? 0 : 1;
+      return ca - cb || (b.siguiente ? b.siguiente.atraso : 0) - (a.siguiente ? a.siguiente.atraso : 0) ||
+        (a.inicio < b.inicio ? 1 : -1);
+    });
+}
+
+/** Pasos de arranque que ya tocan (para Hoy). Sin pestaña, nada. */
+function arranquePendiente(hoy) {
+  var h = libro().getSheetByName(HOJA_ARRANQUE);
+  if (!h) return [];
+  return leerArranque(h).map(function (x) { return estadoArranque(x, hoy); })
+    .filter(function (x) { return x.vencido; })
+    .map(function (x) { return { sno: x.sno, nombre: x.nombre, paso: x.siguiente.nombre, atraso: x.siguiente.atraso }; });
+}
+
+function accionIniciarArranque(d) {
+  var c = buscarContacto(d.sno, d.fila);
+  if (!c) throw new Error('No se encontró el contacto');
+  var nuevo = iniciarArranqueSiFalta(c, hoyISO());
+  if (c.estado !== 'Inscrito') {
+    var cambios = { estado: 'Inscrito', proximoPaso: 'Acompañar el arranque', proximoSeguimiento: hoyISO() };
+    if (c.secuencia) cambios.secuencia = '';
+    guardarEnContacto(c, cambios);
+  }
+  return { nuevo: nuevo, plan: accionArranque() };
+}
+
+function accionMarcarArranque(d) {
+  var paso = Number(d.paso);
+  if (!(paso >= 0 && paso < PASOS_ARRANQUE.length)) throw new Error('Paso no válido');
+  var h = hojaArranque();
+  var x = leerArranque(h).filter(function (y) { return y.sno === String(d.sno); })[0];
+  if (!x) throw new Error('Esa persona no tiene plan de arranque');
+  h.getRange(x.fila, 4 + paso).setValue(d.hecho ? aFechaHoja(hoyISO()) : '');
+  return accionArranque();
+}
+
+function accionReporteMes(d) {
+  var hoy = hoyISO();
+  var mes = /^\d{4}-\d{2}$/.test(String(d.mes || '')) ? d.mes : hoy.slice(0, 7);
+  var antes = mesAnterior(mes, 1);
+  var registros = leerRegistros(antes + '-01');
+  var ventas = leerVentas();
+  var contactos = contactosRapidos();
+  var fin = finDeMes(mes) < hoy ? finDeMes(mes) : hoy;
+  return {
+    mes: mes, hoja: libro().getName(),
+    actual: numerosPeriodo(registros, ventas, contactos, mes + '-01', fin),
+    anterior: numerosPeriodo(registros, ventas, contactos, antes + '-01', finDeMes(antes))
+  };
+}
+
+function accionLogros() {
+  var hoy = hoyISO();
+  var registros = leerRegistros();
+  var ventas = leerVentas();
+  var contactos = contactosRapidos();
+  // Semana desde el lunes.
+  var p = hoy.split('-');
+  var dia = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay();
+  var lunes = sumarDias(hoy, -((dia + 6) % 7));
+  return {
+    hoy: hoy,
+    total: numerosPeriodo(registros, ventas, contactos, '2000-01-01', hoy),
+    semana: numerosPeriodo(registros, ventas, contactos, lunes, hoy),
+    mes: numerosPeriodo(registros, ventas, contactos, hoy.slice(0, 7) + '-01', hoy),
+    dias: porDia(registros, hoy, 120)
+  };
+}
+
+/** Contactos del celular (hasta 500 por envío), sin repetir números. */
+function accionImportar(d) {
+  var lista = (d.contactos || []).slice(0, 500);
+  var h = hojaContactos();
+  var total = Math.max(h.getLastRow() - 1, 0);
+  var existentes = {};
+  var maxSno = 0;
+  if (total) {
+    h.getRange(2, COL.telefono, total, 1).getValues().forEach(function (r) {
+      var k = String(r[0]).replace(/\D/g, '').slice(-10);
+      if (k.length >= 7) existentes[k] = true;
+    });
+    h.getRange(2, COL.sno, total, 1).getValues().forEach(function (r) {
+      maxSno = Math.max(maxSno, Number(r[0]) || 0);
+    });
+  }
+  var r = filasImportadas(lista, existentes, maxSno + 1, hoyISO());
+  if (r.filas.length) {
+    // A..U (la V puede tener la fórmula del nivel).
+    h.getRange(h.getLastRow() + 1, 1, r.filas.length, r.filas[0].length).setValues(r.filas);
+    olvidarCache();
+  }
+  return { agregados: r.filas.length, repetidos: r.repetidos, sinNumero: r.sinNumero };
+}
+
 /** Agrega la calificación automática a los cambios (si está activa y B no es fórmula). */
 function agregarCalificacionAuto(c, cambios, nueva) {
   if (!nueva) return;
@@ -2063,6 +2408,7 @@ function accionRegistrarVenta(d) {
       cambios.proximoPaso = 'Acompañar el arranque';
       cambios.proximoSeguimiento = sumarDias(hoy, 2);
       if (c.secuencia) cambios.secuencia = '';
+      iniciarArranqueSiFalta(c, fecha);
     } else if (tipo === 'Venta') {
       var etiquetas = normalizarEtiquetas(etiquetasDe(c).concat(['cliente']));
       if (etiquetas !== c.etiquetas) {
@@ -2474,7 +2820,8 @@ function onOpen() {
  * más de una vez: no borra ni cambia los datos existentes.
  */
 function configurarHoja() {
-  var h = hojaContactos();
+  var h = asegurarHojaContactos();
+  asegurarHojaMensajes();
   if (h.getMaxColumns() < TOTAL_COLUMNAS) {
     h.insertColumnsAfter(h.getMaxColumns(), TOTAL_COLUMNAS - h.getMaxColumns());
   }
@@ -2490,17 +2837,16 @@ function configurarHoja() {
   crearHoja(HOJA_DIARIO, ENCABEZADO_DIARIO, '#cfe2f3');
   var config = crearHoja(HOJA_CONFIG, ['Ajuste', 'Valor'], '#fce5cd');
   if (config.getLastRow() < 2) {
-    config.getRange(2, 1, 3, 2).setValues(Object.keys(CONFIG_POR_DEFECTO).map(function (k) {
-      return [k, CONFIG_POR_DEFECTO[k]];
-    }));
-    config.getRange(6, 1, 3, 1).setValues([
+    var ajustes = Object.keys(CONFIG_POR_DEFECTO).map(function (k) { return [k, CONFIG_POR_DEFECTO[k]]; });
+    config.getRange(2, 1, ajustes.length, 2).setValues(ajustes);
+    config.getRange(ajustes.length + 3, 1, 3, 1).setValues([
       ['La app usa estas pestañas: ' + HOJA_REGISTRO + ' (cada llamada o WhatsApp) y ' + HOJA_DIARIO + ' (resumen de cada día).'],
       ['La clave de Gemini NO va aquí: se guarda con el menú Mi Red App → Guardar clave de Gemini.'],
       ['Las columnas W a AJ de "' + HOJA_CONTACTOS + '" las mantiene la app.']
     ]);
   }
   agregarEstadoEquivocado();
-  PropertiesService.getScriptProperties().deleteProperty('MENSAJES_SITUACION_V3');
+  PropertiesService.getScriptProperties().deleteProperty('MENSAJES_SITUACION_V4');
   asegurarMensajesSituacion();
   olvidarCache();
 
@@ -2611,7 +2957,9 @@ if (typeof module !== 'undefined') {
     normalizarCumple: normalizarCumple, proximosCumples: proximosCumples,
     normalizarEtiquetas: normalizarEtiquetas, contarEtiquetas: contarEtiquetas, coincidencias: coincidencias,
     siguientePasoSecuencia: siguientePasoSecuencia, iniciarSecuencia: iniciarSecuencia,
-    avanzarSecuencia: avanzarSecuencia, calificacionAuto: calificacionAuto, promptPersona: promptPersona,
+    avanzarSecuencia: avanzarSecuencia, calificacionAuto: calificacionAuto, filasImportadas: filasImportadas,
+    diasEntre: diasEntre, interesadosOlvidados: interesadosOlvidados, estadoArranque: estadoArranque,
+    numerosPeriodo: numerosPeriodo, finDeMes: finDeMes, temaDelDia: temaDelDia, promptEstado: promptEstado, promptPersona: promptPersona,
     resumenVentas: resumenVentas, mesAnterior: mesAnterior, valorNumero: valorNumero
   };
 }

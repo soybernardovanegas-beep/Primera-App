@@ -45,6 +45,7 @@ class SheetContact {
     this.tags = const [],
     this.sequenceStart,
     this.daysToBirthday,
+    this.daysWithoutContact,
   });
 
   factory SheetContact.fromJson(Map<String, dynamic> j) => SheetContact(
@@ -81,7 +82,11 @@ class SheetContact {
         tags: [for (final t in (j['etiquetas'] is List ? j['etiquetas'] as List : const [])) '$t'],
         sequenceStart: _date(j['secuencia']),
         daysToBirthday: j['diasCumple'] == null ? null : _int(j['diasCumple']),
+        daysWithoutContact: j['diasSinContacto'] == null ? null : _int(j['diasSinContacto']),
       );
+
+  /// Días sin contacto (solo en "Interesados por rescatar").
+  final int? daysWithoutContact;
 
   /// Cumpleaños 'dd/mm' ('' si no se sabe).
   final String birthday;
@@ -208,6 +213,8 @@ class TodayData {
     this.situations = const {},
     this.bestHours,
     this.birthdays = const [],
+    this.rescueCount = 0,
+    this.startupDue = const [],
   });
 
   factory TodayData.fromJson(Map<String, dynamic> j) => TodayData(
@@ -238,7 +245,18 @@ class TodayData {
           for (final c in (j['cumpleanos'] as List? ?? const []))
             SheetContact.fromJson(Map<String, dynamic>.from(c as Map)),
         ],
+        rescueCount: _int(j['rescatar']),
+        startupDue: [
+          for (final x in (j['arranque'] as List? ?? const []))
+            StartupDue.fromJson(Map<String, dynamic>.from(x as Map)),
+        ],
       );
+
+  /// Interesados sin contacto hace 14 días o más.
+  final int rescueCount;
+
+  /// Pasos del plan de arranque que ya tocan.
+  final List<StartupDue> startupDue;
 
   final List<SheetContact> appointments;
 
@@ -836,4 +854,182 @@ class WeekPlan {
 
   /// Cuántos contactos faltaron en los días ya pasados.
   final int behindBy;
+}
+
+// --- Rescatar, arranque, reporte y logros ---
+
+/// Paso de arranque que ya toca (para Hoy).
+class StartupDue {
+  const StartupDue({required this.sno, required this.name, required this.step, required this.delay});
+
+  factory StartupDue.fromJson(Map<String, dynamic> j) => StartupDue(
+        sno: '${j['sno'] ?? ''}',
+        name: '${j['nombre'] ?? ''}',
+        step: '${j['paso'] ?? ''}',
+        delay: _int(j['atraso']),
+      );
+
+  final String sno;
+  final String name;
+  final String step;
+  final int delay;
+}
+
+class StartupStep {
+  const StartupStep({required this.name, required this.due, this.done});
+
+  factory StartupStep.fromJson(Map<String, dynamic> j) => StartupStep(
+        name: '${j['nombre'] ?? ''}',
+        due: _date(j['vence']) ?? DateTime.now(),
+        done: _date(j['hecho']),
+      );
+
+  final String name;
+  final DateTime due;
+  final DateTime? done;
+}
+
+/// Plan de 30 días de un inscrito.
+class StartupPlan {
+  const StartupPlan({
+    required this.sno,
+    required this.name,
+    required this.start,
+    required this.steps,
+    this.nextName,
+    this.delay = 0,
+    this.overdue = false,
+  });
+
+  factory StartupPlan.fromJson(Map<String, dynamic> j) {
+    final next = j['siguiente'] is Map ? Map<String, dynamic>.from(j['siguiente'] as Map) : null;
+    return StartupPlan(
+      sno: '${j['sno'] ?? ''}',
+      name: '${j['nombre'] ?? ''}',
+      start: _date(j['inicio']) ?? DateTime.now(),
+      steps: [
+        for (final s in (j['pasos'] as List? ?? const []))
+          StartupStep.fromJson(Map<String, dynamic>.from(s as Map)),
+      ],
+      nextName: next == null ? null : '${next['nombre']}',
+      delay: next == null ? 0 : _int(next['atraso']),
+      overdue: j['vencido'] == true,
+    );
+  }
+
+  final String sno;
+  final String name;
+  final DateTime start;
+  final List<StartupStep> steps;
+  final String? nextName;
+  final int delay;
+  final bool overdue;
+
+  int get doneCount => steps.where((s) => s.done != null).length;
+  bool get complete => steps.isNotEmpty && doneCount == steps.length;
+}
+
+/// Números de un periodo (mes, semana o todo).
+class PeriodNumbers {
+  const PeriodNumbers({
+    this.from,
+    this.to,
+    this.contacts = 0,
+    this.calls = 0,
+    this.whatsapps = 0,
+    this.conversations = 0,
+    this.interested = 0,
+    this.appointments = 0,
+    this.presentations = 0,
+    this.enrolled = 0,
+    this.salesCount = 0,
+    this.sales = 0,
+    this.commissions = 0,
+    this.activeDays = 0,
+  });
+
+  factory PeriodNumbers.fromJson(Map<String, dynamic> j) => PeriodNumbers(
+        from: _date(j['desde']),
+        to: _date(j['hasta']),
+        contacts: _int(j['contactos']),
+        calls: _int(j['llamadas']),
+        whatsapps: _int(j['whatsapps']),
+        conversations: _int(j['conversaciones']),
+        interested: _int(j['interesados']),
+        appointments: _int(j['citas']),
+        presentations: _int(j['presentaciones']),
+        enrolled: _int(j['inscritos']),
+        salesCount: _int(j['numeroVentas']),
+        sales: _num(j['ventas']),
+        commissions: _num(j['comisiones']),
+        activeDays: _int(j['diasActivos']),
+      );
+
+  final DateTime? from;
+  final DateTime? to;
+  final int contacts;
+  final int calls;
+  final int whatsapps;
+  final int conversations;
+  final int interested;
+  final int appointments;
+  final int presentations;
+  final int enrolled;
+  final int salesCount;
+  final double sales;
+  final double commissions;
+  final int activeDays;
+
+  double get income => sales + commissions;
+}
+
+class MonthReport {
+  const MonthReport({required this.month, required this.sheetName, required this.current, required this.previous});
+
+  factory MonthReport.fromJson(Map<String, dynamic> j) => MonthReport(
+        month: '${j['mes'] ?? ''}',
+        sheetName: '${j['hoja'] ?? ''}',
+        current: PeriodNumbers.fromJson(Map<String, dynamic>.from(j['actual'] as Map? ?? const {})),
+        previous: PeriodNumbers.fromJson(Map<String, dynamic>.from(j['anterior'] as Map? ?? const {})),
+      );
+
+  /// 'aaaa-mm'.
+  final String month;
+  final String sheetName;
+  final PeriodNumbers current;
+  final PeriodNumbers previous;
+}
+
+class AchievementsData {
+  const AchievementsData({required this.total, required this.week, required this.month, required this.days});
+
+  factory AchievementsData.fromJson(Map<String, dynamic> j) {
+    PeriodNumbers p(String k) => PeriodNumbers.fromJson(Map<String, dynamic>.from(j[k] as Map? ?? const {}));
+    return AchievementsData(
+      total: p('total'),
+      week: p('semana'),
+      month: p('mes'),
+      days: [
+        for (final d in (j['dias'] as List? ?? const []))
+          DayCount(_date((d as Map)['fecha']), _int(d['contactos']), _int(d['conversaciones'])),
+      ],
+    );
+  }
+
+  final PeriodNumbers total;
+  final PeriodNumbers week;
+  final PeriodNumbers month;
+
+  /// De hoy hacia atrás.
+  final List<DayCount> days;
+}
+
+class StatusIdea {
+  const StatusIdea({required this.topic, required this.text});
+
+  factory StatusIdea.fromJson(Map<String, dynamic> j) =>
+      StatusIdea(topic: '${j['tema'] ?? ''}', text: '${j['texto'] ?? ''}');
+
+  final String topic;
+  final String text;
 }

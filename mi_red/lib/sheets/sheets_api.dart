@@ -406,6 +406,52 @@ class SheetsApi {
     return (date: '${d['fecha'] ?? ''}', name: '${d['nombre'] ?? ''}');
   }
 
+  // --- Importar, rescatar, arranque, reporte y logros ---
+
+  /// Sube contactos del celular a la hoja (en tandas de 500).
+  Future<({int added, int repeated, int noNumber})> importContacts(
+    List<Map<String, dynamic>> contacts, {
+    void Function(int done, int total)? onProgress,
+  }) async {
+    var added = 0, repeated = 0, noNumber = 0;
+    for (var i = 0; i < contacts.length; i += 500) {
+      final part = contacts.sublist(i, i + 500 > contacts.length ? contacts.length : i + 500);
+      final d = Map<String, dynamic>.from(await _call('importar', {'contactos': part}) as Map);
+      added += (d['agregados'] as num? ?? 0).toInt();
+      repeated += (d['repetidos'] as num? ?? 0).toInt();
+      noNumber += (d['sinNumero'] as num? ?? 0).toInt();
+      onProgress?.call(i + part.length, contacts.length);
+    }
+    return (added: added, repeated: repeated, noNumber: noNumber);
+  }
+
+  Future<List<SheetContact>> rescue() async => [
+        for (final c in (await _call('rescatar') as List))
+          SheetContact.fromJson(Map<String, dynamic>.from(c as Map)),
+      ];
+
+  Future<StatusIdea> statusIdea({bool another = false}) async => StatusIdea.fromJson(
+      Map<String, dynamic>.from(await _call('ideaEstado', {if (another) 'otra': true}) as Map));
+
+  static List<StartupPlan> _plans(Object? d) => [
+        for (final x in (d as List? ?? const []))
+          StartupPlan.fromJson(Map<String, dynamic>.from(x as Map)),
+      ];
+
+  Future<List<StartupPlan>> startup() async => _plans(await _call('arranque'));
+
+  Future<List<StartupPlan>> startStartup(SheetContact c) async =>
+      _plans((await _call('iniciarArranque', {'sno': c.sno, 'fila': c.row}) as Map)['plan']);
+
+  Future<List<StartupPlan>> markStartup(String sno, int step, bool done) async =>
+      _plans(await _call('marcarArranque', {'sno': sno, 'paso': step, 'hecho': done}));
+
+  Future<MonthReport> monthReport(String month) async =>
+      MonthReport.fromJson(Map<String, dynamic>.from(await _call('reporteMes', {'mes': month}) as Map));
+
+  Future<AchievementsData> achievements() async =>
+      AchievementsData.fromJson(Map<String, dynamic>.from(await _call('logros') as Map));
+
   // --- Limpieza ---
 
   Future<CleanupData> cleanup() async =>

@@ -223,3 +223,36 @@ columna B es una fórmula, no se toca.
   8). También desde el menú "Hacer copia de seguridad ahora" o en Ajustes de
   la app. Necesita el permiso de Google Drive: usa una vez
   "1. Configurar la hoja".
+
+## Empezar desde cero: contactos del celular y hoja nueva
+
+En la pantalla de conexión, **Empezar paso a paso** guía a una persona nueva:
+
+1. **Cuenta de Google**: si no tiene, el botón abre la página oficial para crearla.
+2. **Contactos del celular**: la app lee toda la agenda (pide el permiso de
+   contactos) y los guarda solo en el teléfono, sin repetir números.
+3. **Crear la hoja**: una hoja vacía (sheets.new) o el archivo .xlsx que arma
+   la app con la pestaña "Contactos calificados" ya en el formato correcto.
+4. **El programa**: la app trae este Código.gs para copiarlo o enviárselo (es
+   más cómodo pegarlo desde un computador). Después: Mi Red App → 1.
+   Configurar la hoja, publicar como aplicación web y "Ver datos de conexión".
+   En una hoja vacía, "Configurar la hoja" crea las pestañas que faltan.
+5. **Conectar**: al conectar, la app ofrece subir los contactos guardados
+   (en tandas de 500; los repetidos no se duplican). Llegan a Calificar.
+
+Con la hoja ya conectada: Ajustes → **Importar contactos del celular**.
+
+## Rescatar interesados, idea de estado, arranque, reporte y logros
+
+- **Interesados por rescatar** (Hoy): Interesado, Agendado o en seguimiento de
+  la presentación, sin contacto hace 14 días o más y sin seguimiento ni cita
+  futura. Mensaje "Situación: Retomar" en la pestaña Mensajes.
+- **Idea para tu estado** (Hoy): Gemini propone un texto corto; el tema rota
+  cada día y la idea del día se guarda (el botón ↻ pide otra).
+- **Plan de arranque**: pestaña **Arranque** (SNo, Nombre, Inicio y la fecha
+  en que se cumplió cada paso: Bienvenida día 0, Primer pedido día 2, Lista de
+  100 día 7, Primera presentación día 14, Primera venta día 30). Empieza solo
+  al registrar a alguien como Inscrito o una Inscripción, o desde la ficha.
+- **Reporte del mes** (Avance): PDF con los números del mes y del anterior.
+- **Retos y logros** (Avance): rachas con tu meta diaria, retos de la semana y
+  del mes, e insignias.

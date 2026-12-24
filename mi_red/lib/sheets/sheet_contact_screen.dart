@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../widgets/common.dart';
+import 'growth_screens.dart';
 import 'sales_screen.dart';
 import 'sheets_api.dart';
 import 'sheets_extras.dart';
@@ -195,6 +196,30 @@ class _SheetContactScreenState extends State<SheetContactScreen> {
                 onPressed: c.phone.isEmpty ? null : () => shareProduct(context, widget.api, c),
                 icon: const Icon(Icons.local_cafe_outlined),
                 label: const Text('Enviar producto'),
+              ),
+              TextButton.icon(
+                onPressed: () async {
+                  final ok = c.status == 'Inscrito' ||
+                      await confirm(
+                        context,
+                        title: '¿Empezar el plan de arranque de ${c.name}?',
+                        message: 'Queda como Inscrito y se arma su plan de 30 días: bienvenida, primer pedido, '
+                            'lista de 100, primera presentación y primera venta.',
+                        action: 'Empezar',
+                      );
+                  if (!ok || !context.mounted) return;
+                  try {
+                    final plans = await widget.api.startStartup(_contact);
+                    if (!context.mounted) return;
+                    await Navigator.of(context).push(MaterialPageRoute(
+                        builder: (_) => StartupScreen(api: widget.api, initial: plans)));
+                    _load();
+                  } catch (e) {
+                    if (context.mounted) showSnack(context, '$e');
+                  }
+                },
+                icon: const Icon(Icons.rocket_launch_outlined),
+                label: const Text('Plan de arranque'),
               ),
               TextButton.icon(
                 onPressed: () async {

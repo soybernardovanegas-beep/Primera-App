@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../widgets/common.dart';
 import 'catalog_screen.dart';
+import 'growth_screens.dart';
 import 'sales_screen.dart';
 import 'sheets_api.dart';
 import 'sheets_models.dart';
@@ -277,6 +278,29 @@ class _ProgressScreenState extends State<ProgressScreen> {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context)
                     .push(MaterialPageRoute(builder: (_) => SalesScreen(api: widget.api))),
+              ),
+              ListTile(
+                leading: const Icon(Icons.emoji_events_outlined, color: gold),
+                title: const Text('Retos y logros'),
+                subtitle: const Text('Rachas, retos de la semana y del mes, insignias'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => AchievementsScreen(api: widget.api))),
+              ),
+              ListTile(
+                leading: const Icon(Icons.picture_as_pdf_outlined, color: gold),
+                title: const Text('Reporte del mes para tu líder'),
+                subtitle: const Text('PDF con tus números para enviar por WhatsApp'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => showMonthReportSheet(context, widget.api),
+              ),
+              ListTile(
+                leading: const Icon(Icons.rocket_launch_outlined, color: gold),
+                title: const Text('Arranque de tu equipo'),
+                subtitle: const Text('Plan de 30 días de cada inscrito'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => StartupScreen(api: widget.api))),
               ),
               ListTile(
                 leading: const Icon(Icons.local_cafe_outlined, color: gold),

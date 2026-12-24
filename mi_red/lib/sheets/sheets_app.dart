@@ -13,6 +13,7 @@ import 'sheets_contacts_screen.dart';
 import 'sheets_models.dart';
 import 'sheets_native.dart';
 import 'sheets_offline.dart';
+import 'sheets_onboarding.dart';
 import 'sheets_reminders.dart';
 import 'today_screen.dart';
 
@@ -114,6 +115,19 @@ class _SheetsSetupScreenState extends State<SheetsSetupScreen> {
       await connection.save();
       if (!mounted) return;
       showSnack(context, 'Conectado a "${info.name}" ✅');
+      final saved = await PhoneContactsStore.load();
+      if (saved.isNotEmpty && mounted) {
+        final upload = await confirm(
+          context,
+          title: 'Tienes ${saved.length} contactos guardados del celular',
+          message: '¿Los subimos ahora a tu hoja "${info.name}"? Los que ya estén no se repiten.',
+          action: 'Subir',
+        );
+        if (upload && mounted) {
+          await Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => ImportPhoneContactsScreen(api: SheetsApi(connection))));
+        }
+      }
       widget.onConnected(connection);
     } catch (e) {
       if (mounted) {
@@ -153,7 +167,30 @@ class _SheetsSetupScreenState extends State<SheetsSetupScreen> {
                 'los dos datos aquí.',
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text('¿Primera vez? ¿Aún no tienes la hoja?',
+                          style: TextStyle(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 4),
+                      const Text('Trae los contactos de tu celular y crea tu hoja de Google paso a paso. '
+                          'Si no tienes cuenta de Google, ahí mismo la creas.'),
+                      const SizedBox(height: 8),
+                      FilledButton.tonalIcon(
+                        onPressed: () => Navigator.of(context)
+                            .push(MaterialPageRoute(builder: (_) => const GoogleSheetGuideScreen())),
+                        icon: const Icon(Icons.rocket_launch_outlined),
+                        label: const Text('Empezar paso a paso'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
               TextFormField(
                 controller: _url,
                 keyboardType: TextInputType.url,
@@ -576,6 +613,14 @@ class _SheetsSettingsScreenState extends State<SheetsSettingsScreen> {
         Card(
           child: Column(
             children: [
+              ListTile(
+                leading: const Icon(Icons.contacts_outlined, color: gold),
+                title: const Text('Importar contactos del celular'),
+                subtitle: const Text('Toda tu agenda a la hoja, sin repetir los que ya están'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => ImportPhoneContactsScreen(api: widget.api))),
+              ),
               ListTile(
                 leading: const Icon(Icons.cleaning_services_outlined, color: gold),
                 title: const Text('Limpieza de la hoja'),

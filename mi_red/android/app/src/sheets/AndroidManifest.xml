@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Importar todos los contactos del teléfono (solo en Mi Red Sheets). -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <application>
         <!-- Widget de la pantalla de inicio (solo en Mi Red Sheets). -->
         <receiver

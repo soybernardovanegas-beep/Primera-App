@@ -1,5 +1,6 @@
 package com.primeraapp.mi_red
 
+import android.Manifest
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.ActivityNotFoundException
@@ -7,6 +8,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.ContactsContract
 import android.speech.RecognizerIntent
@@ -17,6 +20,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var pickResult: MethodChannel.Result? = null
     private var dictateResult: MethodChannel.Result? = null
+    private var contactsResult: MethodChannel.Result? = null
     private var channel: MethodChannel? = null
     private var pendingAction: String? = null
 
@@ -42,6 +46,7 @@ class MainActivity : FlutterActivity() {
         c.setMethodCallHandler { call, result ->
             when (call.method) {
                 "pickContact" -> pickContact(result)
+                "readAllContacts" -> readAllContacts(result)
                 "dictate" -> dictate(call.argument<String>("prompt") ?: "", result)
                 "takeLaunchAction" -> {
                     result.success(pendingAction)
@@ -98,6 +103,90 @@ class MainActivity : FlutterActivity() {
         } catch (e: ActivityNotFoundException) {
             pickResult = null
             result.success(null)
+        }
+    }
+
+    // Todos los contactos del teléfono (para importarlos). Pide el permiso de
+    // leer contactos la primera vez; solo existe en Mi Red Sheets.
+    private fun readAllContacts(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            contactsResult?.success(null)
+            contactsResult = result
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), READ_CONTACTS)
+            return
+        }
+        sendAllContacts(result)
+    }
+
+    private fun sendAllContacts(result: MethodChannel.Result) {
+        Thread {
+            try {
+                val list = queryAllContacts()
+                runOnUiThread { result.success(list) }
+            } catch (e: Exception) {
+                runOnUiThread { result.error("contactos", e.message ?: "No se pudieron leer los contactos", null) }
+            }
+        }.start()
+    }
+
+    private fun queryAllContacts(): List<Map<String, Any>> {
+        val names = LinkedHashMap<Long, String>()
+        val phones = HashMap<Long, MutableList<String>>()
+        val emails = HashMap<Long, String>()
+        contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(
+                ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            ),
+            null, null,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " COLLATE LOCALIZED ASC"
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                val number = c.getString(2) ?: continue
+                if (!names.containsKey(id)) names[id] = c.getString(1) ?: ""
+                val list = phones.getOrPut(id) { mutableListOf() }
+                val digits = number.filter { it.isDigit() }
+                if (list.none { it.filter { ch -> ch.isDigit() }.takeLast(10) == digits.takeLast(10) }) list.add(number)
+            }
+        }
+        run {
+            contentResolver.query(
+                ContactsContract.CommonDataKinds.Email.CONTENT_URI,
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Email.CONTACT_ID,
+                    ContactsContract.CommonDataKinds.Email.ADDRESS
+                ),
+                null, null, null
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    if (names.containsKey(id) && !emails.containsKey(id)) emails[id] = c.getString(1) ?: ""
+                }
+            }
+        }
+        return names.map { (id, name) ->
+            mapOf(
+                "nombre" to name,
+                "telefonos" to (phones[id] ?: mutableListOf<String>()),
+                "email" to (emails[id] ?: "")
+            )
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != READ_CONTACTS) return
+        val result = contactsResult ?: return
+        contactsResult = null
+        if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            sendAllContacts(result)
+        } else {
+            result.error("sin_permiso", "Sin permiso para leer los contactos", null)
         }
     }
 
@@ -166,5 +255,6 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val PICK_CONTACT = 4711
         private const val DICTATE = 4712
+        private const val READ_CONTACTS = 4713
     }
 }

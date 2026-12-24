@@ -4,7 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mi_red/sheets/events_screen.dart';
+import 'package:excel/excel.dart';
+import 'package:mi_red/sheets/achievements.dart';
+import 'package:mi_red/sheets/report_pdf.dart';
 import 'package:mi_red/sheets/sheets_extras.dart';
+import 'package:mi_red/sheets/sheets_onboarding.dart';
 import 'package:mi_red/sheets/sheets_offline.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -323,6 +327,96 @@ void main() {
       final listo = WeekPlan.build(today: DateTime(2026, 12, 26), dailyGoal: 10,
           doneByDay: {'2026-12-21': 60}, workDays: 6);
       expect(listo.perDayFromToday, 0);
+    });
+  });
+
+  group('mejoras 4', () {
+    test('contactos del celular → formato de la hoja', () {
+      expect(formatPhoneCo('320 111 2233'), '+57 320 111 2233');
+      expect(formatPhoneCo('+1 555 1234'), '+1 555 1234');
+      final list = cleanPhoneContacts(const [
+        PhoneContact(name: 'Ana', phones: ['3201112233', '6012223344']),
+        PhoneContact(name: 'Ana repetida', phones: ['+57 320 111 2233']),
+        PhoneContact(name: 'Sin número', phones: []),
+        PhoneContact(name: '', phones: ['3157778899'], email: 'x@y.co'),
+      ]);
+      expect(list.map((c) => c.name), ['Ana', '']);
+      final rows = sheetRows(list, DateTime(2026, 12, 24));
+      expect(rows.first.length, sheetHeader.length);
+      expect(rows.first[4], 'Ana');
+      expect(rows.first[5], '+57 320 111 2233');
+      expect(rows.first[6], '6012223344');
+      expect(rows.first[13], 'https://wa.me/573201112233');
+      expect(rows.first[14], '1');
+      expect(rows.last[4], '+57 315 777 8899');
+      expect(rows.last[9], 'x@y.co');
+      expect(list.first.toSheet('Amigos'), {
+        'nombre': 'Ana', 'telefono': '3201112233', 'otros': ['6012223344'], 'segmento': 'Amigos',
+      });
+      final xlsx = Excel.decodeBytes(buildContactsXlsx(list, DateTime(2026, 12, 24)));
+      final sheet = xlsx.tables['Contactos calificados']!;
+      expect(sheet.maxRows, 3);
+      expect(sheet.rows.first[4]!.value.toString(), 'Nombre');
+      expect(sheet.rows[1][5]!.value.toString(), '+57 320 111 2233');
+    });
+
+    test('hoy con rescatar y arranque; plan de arranque', () {
+      final t = TodayData.fromJson({
+        'hoy': '2026-12-24', 'tamanoBloque': 25, 'bloque': [], 'seguimientos': [], 'estadisticas': {},
+        'rescatar': 3, 'arranque': [{'sno': '7', 'nombre': 'Ana', 'paso': 'Primer pedido', 'atraso': 2}],
+      });
+      expect(t.rescueCount, 3);
+      expect(t.startupDue.single.step, 'Primer pedido');
+      final p = StartupPlan.fromJson({
+        'sno': '7', 'nombre': 'Ana', 'inicio': '2026-12-10', 'vencido': true,
+        'pasos': [
+          {'nombre': 'Bienvenida', 'vence': '2026-12-10', 'hecho': '2026-12-10'},
+          {'nombre': 'Primer pedido', 'vence': '2026-12-12', 'hecho': ''},
+        ],
+        'siguiente': {'nombre': 'Primer pedido', 'atraso': 12},
+      });
+      expect(p.doneCount, 1);
+      expect(p.complete, isFalse);
+      expect(p.nextName, 'Primer pedido');
+      expect(p.delay, 12);
+      expect(SheetContact.fromJson({'sno': '1', 'diasSinContacto': 20}).daysWithoutContact, 20);
+    });
+
+    test('retos e insignias', () {
+      const goals = DailyGoals(contacts: 10, conversations: 2);
+      final d = AchievementsData.fromJson({
+        'total': {'contactos': 150, 'inscritos': 1, 'numeroVentas': 0, 'presentaciones': 2, 'citas': 1},
+        'semana': {'llamadas': 40, 'conversaciones': 25},
+        'mes': {'presentaciones': 2, 'inscritos': 1},
+        'dias': [
+          {'fecha': '2026-12-24', 'contactos': 3, 'conversaciones': 0},
+          for (var i = 23; i >= 15; i--) {'fecha': '2026-12-$i', 'contactos': 12, 'conversaciones': 3},
+          {'fecha': '2026-12-14', 'contactos': 0, 'conversaciones': 0},
+        ],
+      });
+      expect(goals.streak(d.days), 9);
+      expect(bestStreak(d.days, goals), 9);
+      final ch = challengesFor(d, goals);
+      expect(ch.first.done, isTrue);
+      expect(ch[2].current, 40);
+      expect(ch[3].done, isTrue);
+      final unlocked = {for (final b in badgesFor(d, goals)) if (b.unlocked) b.id};
+      expect(unlocked, {'primer_contacto', 'cien', 'primera_cita', 'primera_presentacion', 'primer_inscrito', 'racha7'});
+    });
+
+    test('reporte del mes en PDF', () async {
+      final r = MonthReport.fromJson({
+        'mes': '2026-12', 'hoja': 'lista',
+        'actual': {'contactos': 120, 'conversaciones': 30, 'presentaciones': 4, 'inscritos': 1, 'ventas': 170000, 'comisiones': 20000},
+        'anterior': {'contactos': 80},
+      });
+      expect(monthLabel('2026-12'), 'diciembre de 2026');
+      final rows = reportRows(r);
+      expect(rows.first, ['Contactos (llamadas + WhatsApp)', '120', '80']);
+      expect(rows.firstWhere((x) => x[0] == 'Ventas')[1], '\$ 170.000');
+      expect(reportText(r, 'Laura'), contains('4 presentaciones, 1 inscritos'));
+      final pdf = await buildMonthReportPdf(r, name: 'Laura Ñandú');
+      expect(String.fromCharCodes(pdf.take(4)), '%PDF');
     });
   });
 }
