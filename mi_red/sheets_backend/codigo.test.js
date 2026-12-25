@@ -657,3 +657,19 @@ test('Gemini: errores explicados y sin pensar en flash', () => {
   assert.deepEqual(g.configGemini({ temperature: 0, json: true }, 'gemini-2.5-flash').thinkingConfig, { thinkingBudget: 0 });
   assert.equal(g.configGemini({ temperature: 0 }, 'gemini-2.5-pro').thinkingConfig, undefined);
 });
+
+test('Gemini: elige un modelo flash estable de la lista de la clave', () => {
+  const gc = ['generateContent'];
+  const lista = [
+    { name: 'models/gemini-2.0-flash', supportedGenerationMethods: gc },
+    { name: 'models/gemini-3-flash-preview', supportedGenerationMethods: gc },
+    { name: 'models/gemini-3-flash', supportedGenerationMethods: gc },
+    { name: 'models/gemini-3-flash-lite', supportedGenerationMethods: gc },
+    { name: 'models/gemini-3-pro', supportedGenerationMethods: gc },
+    { name: 'models/gemini-3-flash-image', supportedGenerationMethods: gc },
+    { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] }
+  ];
+  assert.equal(g.elegirModeloGemini(lista), 'gemini-3-flash');
+  assert.equal(g.elegirModeloGemini([{ name: 'models/gemini-3-pro', supportedGenerationMethods: gc }]), 'gemini-3-pro');
+  assert.equal(g.elegirModeloGemini([]), '');
+});

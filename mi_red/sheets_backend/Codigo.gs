@@ -1926,14 +1926,57 @@ function explicarErrorGemini(codigo, cuerpo, modelo) {
   if (codigo === 429) {
     return 'Se acabó por ahora la cuota gratis de Gemini (por minuto o por día). Espera un rato y vuelve a intentarlo.';
   }
-  if (codigo === 404 || /not found|is not supported/.test(d)) {
-    return 'El modelo de Gemini "' + modelo + '" no está disponible. En la pestaña "App Mi Red" pon gemini-2.5-flash en "Modelo de Gemini".';
+  if (codigo === 404 || /not found/.test(d)) {
+    return 'Tu clave de Gemini no tiene disponible el modelo "' + modelo + '" y no encontré otro para usar. ' +
+      'Revisa la clave en Google AI Studio. (Google dijo: ' + detalle.slice(0, 120) + ')';
   }
   if (codigo === 403) {
     return 'Tu clave no tiene permiso para usar Gemini. Crea una clave nueva en Google AI Studio y guárdala de nuevo.';
   }
   if (codigo >= 500) return 'Los servidores de Gemini están ocupados. Inténtalo de nuevo en un momento.';
   return 'Gemini respondió con un error (' + codigo + '): ' + detalle.slice(0, 160);
+}
+
+/**
+ * De la lista de modelos de la clave (respuesta de ListModels), el mejor
+ * "flash" estable que genere texto; si no hay, cualquier Gemini que genere texto.
+ */
+function elegirModeloGemini(modelos) {
+  var aptos = (modelos || []).filter(function (m) {
+    var n = String(m.name || '').replace(/^models\//, '');
+    return /^gemini-/.test(n) && (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0 &&
+      !/(image|tts|audio|live|embed|vision|robotics|computer)/.test(n);
+  }).map(function (m) {
+    var n = String(m.name).replace(/^models\//, '');
+    var v = parseFloat((n.match(/^gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]) || 0;
+    var puntos = v * 10 + (/flash/.test(n) ? 100 : 0) - (/lite/.test(n) ? 50 : 0) -
+      (/(preview|exp)/.test(n) ? 30 : 0) - (/-\d{3,}$/.test(n) ? 1 : 0);
+    return { nombre: n, puntos: puntos };
+  }).sort(function (a, b) { return b.puntos - a.puntos; });
+  return aptos.length ? aptos[0].nombre : '';
+}
+
+/** Pregunta a Google qué modelos puede usar la clave y elige uno. */
+function buscarModeloGemini(clave) {
+  try {
+    var r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',
+      { muteHttpExceptions: true, headers: { 'x-goog-api-key': clave } });
+    if (r.getResponseCode() !== 200) return '';
+    return elegirModeloGemini(JSON.parse(r.getContentText()).models);
+  } catch (e) {
+    return '';
+  }
+}
+
+/** Guarda el modelo en la pestaña "App Mi Red". */
+function guardarModeloGemini(modelo) {
+  var h = crearHoja(HOJA_CONFIG, ['Ajuste', 'Valor'], '#fce5cd');
+  var filas = h.getLastRow() >= 2 ? h.getRange(2, 1, h.getLastRow() - 1, 1).getValues() : [];
+  for (var i = 0; i < filas.length; i++) {
+    if (String(filas[i][0]) === 'Modelo de Gemini') { h.getRange(i + 2, 2).setValue(modelo); _config = null; return; }
+  }
+  h.appendRow(['Modelo de Gemini', modelo]);
+  _config = null;
 }
 
 /** Opciones de generación. Los modelos "flash" no piensan (así no gastan las palabras en pensar). */
@@ -1951,22 +1994,33 @@ function llamarGemini(prompt, opciones) {
   var modelo = String(leerConfig()['Modelo de Gemini'] || 'gemini-2.5-flash').trim();
   var config = configGemini(opciones, modelo);
   try {
-    var respuesta = UrlFetchApp.fetch(
-      'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelo) + ':generateContent',
-      {
-        method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-        headers: { 'x-goog-api-key': clave },
-        payload: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: config
-        })
-      });
-    if (respuesta.getResponseCode() !== 200) {
-      console.warn('Gemini respondió ' + respuesta.getResponseCode() + ': ' + respuesta.getContentText().slice(0, 300));
-      _errorGemini = explicarErrorGemini(respuesta.getResponseCode(), respuesta.getContentText(), modelo);
+    var r = pedirGemini(clave, modelo, prompt, config);
+    // El modelo no acepta "sin pensar": se repite sin esa opción.
+    if (r.codigo === 400 && config.thinkingConfig && /thinking/i.test(r.cuerpo)) {
+      delete config.thinkingConfig;
+      r = pedirGemini(clave, modelo, prompt, config);
+    }
+    // El modelo ya no existe para esta clave: se busca otro y se guarda.
+    if (r.codigo === 404 || (r.codigo === 400 && /not found|not supported for generateContent/i.test(r.cuerpo))) {
+      var otro = buscarModeloGemini(clave);
+      if (otro && otro !== modelo) {
+        console.log('Modelo de Gemini cambiado: ' + modelo + ' → ' + otro);
+        modelo = otro;
+        config = configGemini(opciones, modelo);
+        r = pedirGemini(clave, modelo, prompt, config);
+        if (r.codigo === 400 && config.thinkingConfig && /thinking/i.test(r.cuerpo)) {
+          delete config.thinkingConfig;
+          r = pedirGemini(clave, modelo, prompt, config);
+        }
+        if (r.codigo === 200) guardarModeloGemini(modelo);
+      }
+    }
+    if (r.codigo !== 200) {
+      console.warn('Gemini respondió ' + r.codigo + ': ' + r.cuerpo.slice(0, 300));
+      _errorGemini = explicarErrorGemini(r.codigo, r.cuerpo, modelo);
       return null;
     }
-    var datos = JSON.parse(respuesta.getContentText());
+    var datos = JSON.parse(r.cuerpo);
     var candidato = (datos.candidates || [])[0] || {};
     var partes = (candidato.content || {}).parts || [];
     var texto = partes.filter(function (p) { return !p.thought; })
@@ -1984,6 +2038,20 @@ function llamarGemini(prompt, opciones) {
     _errorGemini = 'No se pudo conectar con Gemini: ' + String(e && e.message ? e.message : e).slice(0, 120);
     return null;
   }
+}
+
+function pedirGemini(clave, modelo, prompt, config) {
+  var respuesta = UrlFetchApp.fetch(
+    'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelo) + ':generateContent',
+    {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { 'x-goog-api-key': clave },
+      payload: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: config
+      })
+    });
+  return { codigo: respuesta.getResponseCode(), cuerpo: String(respuesta.getContentText() || '') };
 }
 
 // ---------------------------------------------------------------------------
@@ -3561,6 +3629,6 @@ if (typeof module !== 'undefined') {
     segundaOportunidad: segundaOportunidad, promptPregunta: promptPregunta, aplicarPregunta: aplicarPregunta,
     porSemana: porSemana, correoResumenSemanal: correoResumenSemanal, htmlVideo: htmlVideo, finDeMes: finDeMes, temaDelDia: temaDelDia, promptEstado: promptEstado, promptPersona: promptPersona,
     resumenVentas: resumenVentas, mesAnterior: mesAnterior, valorNumero: valorNumero, primeraDesde: primeraDesde,
-    explicarErrorGemini: explicarErrorGemini, configGemini: configGemini
+    explicarErrorGemini: explicarErrorGemini, configGemini: configGemini, elegirModeloGemini: elegirModeloGemini
   };
 }
