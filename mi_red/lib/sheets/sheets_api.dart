@@ -452,6 +452,45 @@ class SheetsApi {
   Future<AchievementsData> achievements() async =>
       AchievementsData.fromJson(Map<String, dynamic>.from(await _call('logros') as Map));
 
+  // --- Video, termómetro, segunda oportunidad, preguntas, tablero y correo ---
+
+  Future<List<SheetContact>> secondChance() async => [
+        for (final c in (await _call('segundaOportunidad') as List))
+          SheetContact.fromJson(Map<String, dynamic>.from(c as Map)),
+      ];
+
+  Future<ThermometerData> thermometer() async =>
+      ThermometerData.fromJson(Map<String, dynamic>.from(await _call('termometro') as Map));
+
+  /// Dirección que abre el video de [c] y avisa a la hoja cuando lo abre.
+  Future<String> videoLink(SheetContact c, String url, {bool save = false}) async {
+    final d = Map<String, dynamic>.from(await _call('enlaceVideo', {
+      'sno': c.sno,
+      'fila': c.row,
+      'url': url,
+      if (save) 'guardar': true,
+    }) as Map);
+    return videoUrlFor(connection.url, '${d['codigo']}');
+  }
+
+  static String videoUrlFor(String webAppUrl, String code) {
+    final u = Uri.parse(webAppUrl);
+    return u.replace(queryParameters: {...u.queryParameters, 'v': code}).toString();
+  }
+
+  /// Enlace guardado del video de presentación ('' si no hay).
+  Future<String> savedVideoUrl() async =>
+      '${(await _call('videos') as Map)['enlace'] ?? ''}';
+
+  Future<AskResult> ask(String question) async =>
+      AskResult.fromJson(Map<String, dynamic>.from(await _call('preguntar', {'pregunta': question}) as Map));
+
+  Future<void> refreshDashboard() => _call('tablero');
+
+  /// Envía ya el resumen semanal; devuelve el correo al que llegó.
+  Future<String> sendWeeklySummary() async =>
+      '${(await _call('resumenSemanal') as Map)['correo'] ?? ''}';
+
   // --- Limpieza ---
 
   Future<CleanupData> cleanup() async =>

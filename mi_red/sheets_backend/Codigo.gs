@@ -91,8 +91,21 @@ var MENSAJES_SITUACION = [
   ['Presentación día 1', 'Hola {nombre}, ¿qué te pareció la presentación? Cuéntame qué dudas te quedaron y te las resuelvo.'],
   ['Presentación día 3', 'Hola {nombre}, te comparto cómo le ha ido a personas que empezaron como tú. ¿Te gustaría que te cuente su historia?'],
   ['Presentación día 7', 'Hola {nombre}, ¿ya pensaste si arrancamos juntos? Si quieres, te acompaño hoy a hacer tu inscripción.'],
-  ['Retomar', 'Hola {nombre}, ¿cómo vas? Hace unos días hablamos y no quería dejarte sin respuesta. ¿Sigues interesado? Tengo novedades para contarte.']
+  ['Retomar', 'Hola {nombre}, ¿cómo vas? Hace unos días hablamos y no quería dejarte sin respuesta. ¿Sigues interesado? Tengo novedades para contarte.'],
+  ['Segunda oportunidad', 'Hola {nombre}, ¡tiempo sin saludarte! Hace unos meses te conté de mi negocio y entendí que no era el momento. ¿Cómo has estado? Si en algún momento quieres saber las novedades, aquí estoy.'],
+  ['Video', 'Hola {nombre}, te comparto el video de la presentación. Son pocos minutos y ahí se entiende todo: {enlace}']
 ];
+
+// No interesados: se vuelven a mostrar después de estos días.
+var DIAS_SEGUNDA_OPORTUNIDAD = 90;
+// Etiqueta para que alguien no vuelva a salir en "Segunda oportunidad".
+var ETIQUETA_NO_VOLVER = 'no volver';
+
+// Enlaces de video con seguimiento (se abren por la aplicación web).
+var HOJA_VIDEOS = 'Videos';
+var ENCABEZADO_VIDEOS = ['Código', 'SNo', 'Nombre', 'Video', 'Enviado',
+  'Primera vez que lo abrió', 'Veces', 'Última vez'];
+var HOJA_TABLERO = 'Tablero';
 
 // Interesados sin contacto hace estos días = "por rescatar".
 var DIAS_RESCATE = 14;
@@ -165,11 +178,14 @@ var CONFIG_POR_DEFECTO = {
   'Calificación automática (Sí/No)': 'Sí',
   'Meta de ingresos del mes': 0,
   'Siguiente rango': '',
-  'Volumen para el siguiente rango': 0
+  'Volumen para el siguiente rango': 0,
+  'Resumen semanal por correo (Sí/No)': 'Sí',
+  'Enlace del video de presentación': ''
 };
 // Ajustes que la app puede cambiar.
 var AJUSTES_DESDE_APP = ['Meta de ingresos del mes', 'Siguiente rango',
-  'Volumen para el siguiente rango', 'Calificación automática (Sí/No)'];
+  'Volumen para el siguiente rango', 'Calificación automática (Sí/No)',
+  'Resumen semanal por correo (Sí/No)', 'Enlace del video de presentación'];
 
 // ---------------------------------------------------------------------------
 // Lógica pura (sin acceso a la hoja; se prueba con node en el repositorio)
@@ -1073,6 +1089,198 @@ function promptEstado(tema) {
     'Responde solo con el texto.';
 }
 
+// --- Termómetro, segunda oportunidad, preguntas, tablero y resumen semanal ------------
+
+/** Último contacto conocido ('' si nunca). */
+function ultimoToque(c) {
+  return [c.ultimoContacto, c.fechaContesto, c.secuencia].filter(Boolean).sort().pop() || '';
+}
+
+/**
+ * Qué tan cerca está de inscribirse (0-100), o null si ya no aplica.
+ * videoVisto = fecha 'aaaa-mm-dd' en que abrió el video (o '').
+ */
+function temperatura(c, hoy, videoVisto) {
+  if (['Inscrito', 'No interesado', ESTADO_EQUIVOCADO].indexOf(c.estado) >= 0 ||
+    c.numeroEquivocado || c.descartado) return null;
+  var p = { 'Agendado': 50, 'Interesado': 35, 'Respondió': 15 }[c.estado] || 0;
+  if (c.secuencia) p += 25;
+  if (videoVisto && diasEntre(videoVisto, hoy) <= 7) p += 20;
+  if (c.cita && c.cita.slice(0, 10) >= hoy) p += 15;
+  var ultimo = ultimoToque(c);
+  if (ultimo) {
+    var d = diasEntre(ultimo, hoy);
+    p += d <= 3 ? 10 : -Math.min(40, (d - 3) * 2);
+  }
+  p -= Math.min(15, (c.noContesto || 0) * 5);
+  return Math.max(0, Math.min(100, Math.round(p)));
+}
+
+function nivelTemperatura(t) {
+  return t === null || t === undefined ? '' : t >= 60 ? 'caliente' : t >= 30 ? 'tibio' : 'frío';
+}
+
+/** No interesados hace dias o más (sin la etiqueta "no volver"). */
+function segundaOportunidad(contactos, hoy, dias) {
+  return contactos.map(function (c) {
+    if (c.estado !== 'No interesado' || c.numeroEquivocado || c.descartado) return null;
+    if (etiquetasDe(c).some(function (t) { return normalizar(t) === ETIQUETA_NO_VOLVER; })) return null;
+    if (c.proximoSeguimiento && c.proximoSeguimiento > hoy) return null;
+    var ultimo = [c.ultimoContacto, c.fechaContesto].filter(Boolean).sort().pop();
+    if (!ultimo) return null;
+    var d = diasEntre(ultimo, hoy);
+    return d >= dias ? { c: c, dias: d } : null;
+  }).filter(Boolean).sort(function (a, b) { return a.dias - b.dias; });
+}
+
+/** Lo que se le pide a Gemini: convertir la pregunta en un filtro (sin datos personales). */
+function promptPregunta(pregunta, hoy, segmentos) {
+  return 'Eres el buscador de un CRM de networking en Colombia. Hoy es ' + hoy + '. ' +
+    'Convierte la pregunta en un filtro JSON. No respondas otra cosa.\n' +
+    'Campos (todos opcionales):\n' +
+    '- fuente: "contactos" (personas) o "registros" (llamadas y WhatsApp hechos)\n' +
+    '- estado: lista de ' + JSON.stringify(['Pendiente', 'No contesta'].concat(ESTADOS_CONTESTO, [ESTADO_EQUIVOCADO])) + '\n' +
+    '- calificacion: lista de "A","B","C","D"\n' +
+    '- ciudad, segmento, etiqueta, texto: textos\n' +
+    '- sinContactoDias: número (sin contacto hace al menos esos días, o nunca)\n' +
+    '- nuncaContactado, vioPresentacion, conCita: true/false\n' +
+    '- desde, hasta: "aaaa-mm-dd" (en registros: fecha del registro; en contactos: último contacto)\n' +
+    '- canal: "Llamada" o "WhatsApp"; resultado: "Contestó","No contestó","Respondió","Mensaje enviado"\n' +
+    '- orden: "reciente", "antiguo" o "prioridad"\n' +
+    '- explicacion: frase corta en español de lo que vas a buscar\n' +
+    'Segmentos que existen: ' + JSON.stringify(segmentos.slice(0, 40)) + '\n' +
+    'Pregunta: ' + String(pregunta).slice(0, 300);
+}
+
+/** Aplica el filtro de la pregunta. Devuelve {fuente, total, contactos, registros}. */
+function aplicarPregunta(contactos, registros, f, hoy) {
+  f = f || {};
+  var lista = function (x) { return Array.isArray(x) ? x.map(String) : x ? [String(x)] : []; };
+  var estados = lista(f.estado);
+  var cal = lista(f.calificacion).map(function (x) { return x.toUpperCase(); });
+  var ciudad = normalizar(f.ciudad || '');
+  var segmento = normalizar(f.segmento || '');
+  var etiqueta = normalizar(String(f.etiqueta || '').replace(/^#/, ''));
+  var texto = normalizar(f.texto || '');
+  var fecha = function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? String(x) : ''; };
+  var desde = fecha(f.desde);
+  var hasta = fecha(f.hasta);
+  var pasa = function (c) {
+    if (estados.length && estados.indexOf(c.estado || 'Pendiente') < 0) return false;
+    if (cal.length && cal.indexOf(String(c.calificacion).toUpperCase()) < 0) return false;
+    if (ciudad && normalizar(c.ciudad).indexOf(ciudad) < 0) return false;
+    if (segmento && normalizar(c.segmento).indexOf(segmento) < 0) return false;
+    if (etiqueta && !etiquetasDe(c).some(function (t) { return normalizar(t) === etiqueta; })) return false;
+    if (texto && normalizar(c.nombre + ' ' + c.notas + ' ' + c.proximoPaso).indexOf(texto) < 0) return false;
+    if (f.vioPresentacion === true && !c.secuencia) return false;
+    if (f.conCita === true && !(c.cita && c.cita.slice(0, 10) >= hoy)) return false;
+    var ultimo = ultimoToque(c);
+    if (f.nuncaContactado === true && ultimo) return false;
+    if (Number(f.sinContactoDias) > 0 && ultimo && diasEntre(ultimo, hoy) < Number(f.sinContactoDias)) return false;
+    return true;
+  };
+  var base = contactos.filter(function (c) { return !c.descartado; });
+  if (f.fuente === 'registros') {
+    var r = registros.filter(function (x) {
+      if (desde && x.fecha < desde) return false;
+      if (hasta && x.fecha > hasta) return false;
+      if (f.canal && x.canal !== f.canal) return false;
+      if (f.resultado && x.resultado !== f.resultado) return false;
+      if (estados.length && estados.indexOf(x.estado) < 0) return false;
+      return true;
+    });
+    var snos = {};
+    r.forEach(function (x) { snos[x.sno] = true; });
+    var gente = base.filter(function (c) { return snos[c.sno]; });
+    return { fuente: 'registros', total: gente.length, registros: r.length, contactos: gente };
+  }
+  var res = base.filter(function (c) {
+    if (!pasa(c)) return false;
+    var u = ultimoToque(c);
+    if (desde && !(u && u >= desde)) return false;
+    if (hasta && !(u && u <= hasta)) return false;
+    return true;
+  });
+  if (f.orden === 'reciente' || f.orden === 'antiguo') {
+    var signo = f.orden === 'reciente' ? -1 : 1;
+    res.sort(function (a, b) {
+      var x = ultimoToque(a), y = ultimoToque(b);
+      return x === y ? 0 : (x < y ? -1 : 1) * signo;
+    });
+  } else {
+    res.sort(compararCandidatos);
+  }
+  return { fuente: 'contactos', total: res.length, registros: 0, contactos: res };
+}
+
+/** Contactos y conversaciones por semana (lunes) de las últimas n semanas. */
+function porSemana(registros, hoy, semanas) {
+  var p = hoy.split('-');
+  var dia = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay();
+  var lunes = sumarDias(hoy, -((dia + 6) % 7));
+  var lista = [];
+  for (var i = semanas - 1; i >= 0; i--) {
+    var ini = sumarDias(lunes, -7 * i);
+    var fin = sumarDias(ini, 6);
+    var r = registros.filter(function (x) { return x.fecha >= ini && x.fecha <= fin; });
+    lista.push({ semana: ddmm(ini), contactos: r.length, conversaciones: r.filter(esConversacion).length });
+  }
+  return lista;
+}
+
+/** Correo del resumen semanal. d = {semana, anterior, rescatar, segunda, arranque, cumples, calientes, enlace}. */
+function correoResumenSemanal(d) {
+  var a = d.semana, b = d.anterior;
+  var flecha = function (x, y) { return x > y ? ' ⬆️' : x < y ? ' ⬇️' : ''; };
+  var filas = [
+    ['Contactos', a.contactos, b.contactos], ['Conversaciones', a.conversaciones, b.conversaciones],
+    ['Interesados', a.interesados, b.interesados], ['Citas', a.citas, b.citas],
+    ['Presentaciones', a.presentaciones, b.presentaciones], ['Inscritos', a.inscritos, b.inscritos],
+    ['Ventas', a.numeroVentas, b.numeroVentas], ['Días trabajados', a.diasActivos, b.diasActivos]
+  ];
+  var pendientes = [];
+  if (d.rescatar) pendientes.push(d.rescatar + ' interesados por rescatar (14 días o más sin contacto)');
+  if (d.segunda) pendientes.push(d.segunda + ' no interesados para una segunda oportunidad');
+  (d.arranque || []).forEach(function (x) { pendientes.push('Arranque de ' + x.nombre + ': ' + x.paso); });
+  (d.cumples || []).forEach(function (x) { pendientes.push('🎂 ' + x.nombre + ' cumple ' + (x.dias === 0 ? 'hoy' : 'en ' + x.dias + ' días')); });
+  var esc = function (t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+  var texto = 'Tu semana en Mi Red (' + ddmm(a.desde) + ' al ' + ddmm(a.hasta) + ')\n\n' +
+    filas.map(function (f) { return f[0] + ': ' + f[1] + ' (semana anterior ' + f[2] + ')'; }).join('\n') +
+    (pendientes.length ? '\n\nPara esta semana:\n- ' + pendientes.join('\n- ') : '') +
+    ((d.calientes || []).length ? '\n\nLos más cerca de inscribirse: ' + d.calientes.join(', ') : '');
+  var html = '<div style="font-family:Arial,sans-serif;max-width:560px">' +
+    '<h2 style="color:#3E2C23">Tu semana en Mi Red</h2><p>Del ' + ddmm(a.desde) + ' al ' + ddmm(a.hasta) + '</p>' +
+    '<table style="border-collapse:collapse;width:100%">' +
+    '<tr style="background:#3E2C23;color:#fff"><th align="left" style="padding:6px">Indicador</th><th style="padding:6px">Esta semana</th><th style="padding:6px">Anterior</th></tr>' +
+    filas.map(function (f, i) {
+      return '<tr style="background:' + (i % 2 ? '#fff' : '#F6F1E7') + '"><td style="padding:6px">' + f[0] +
+        '</td><td align="center" style="padding:6px"><b>' + f[1] + '</b>' + flecha(f[1], f[2]) +
+        '</td><td align="center" style="padding:6px">' + f[2] + '</td></tr>';
+    }).join('') + '</table>' +
+    (pendientes.length ? '<h3>Para esta semana</h3><ul>' + pendientes.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') +
+    ((d.calientes || []).length ? '<h3>🔥 Los más cerca de inscribirse</h3><p>' + esc(d.calientes.join(', ')) + '</p>' : '') +
+    (d.enlace ? '<p><a href="' + esc(d.enlace) + '">Abrir mi hoja</a></p>' : '') +
+    '<p style="color:#888;font-size:12px">Lo envía tu hoja de Mi Red cada domingo. Se apaga en la pestaña "App Mi Red".</p></div>';
+  return {
+    asunto: 'Tu semana en Mi Red: ' + a.contactos + ' contactos, ' + a.inscritos + ' inscritos',
+    texto: texto, html: html
+  };
+}
+
+/** Página que abre el video y avisa a la hoja (solo cuenta si el navegador ejecuta el script). */
+function htmlVideo(nombre, url, codigo) {
+  var esc = function (t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+  return '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<style>body{font-family:Arial,sans-serif;text-align:center;padding:40px 20px;background:#17120F;color:#fff}' +
+    'a{display:inline-block;margin-top:24px;padding:16px 32px;background:#C9A227;color:#17120F;border-radius:28px;' +
+    'font-size:20px;text-decoration:none;font-weight:bold}</style></head><body>' +
+    '<h2>Hola' + (nombre ? ' ' + esc(nombre) : '') + ' 👋</h2><p>Aquí está el video de la presentación.</p>' +
+    '<a href="' + esc(url) + '" target="_top">▶ Ver el video</a>' +
+    '<script>google.script.run.withSuccessHandler(function(){try{window.top.location.href=' +
+    JSON.stringify(url).replace(/</g, '\\u003c') + ';}catch(e){}}).registrarVideo(' + JSON.stringify(codigo) + ');</script>' +
+    '</body></html>';
+}
+
 // --- Importar contactos del celular ---------------------------------------------
 
 /**
@@ -1530,7 +1738,7 @@ function mensajesPorSituacion(mensajes) {
 /** Agrega a la pestaña Mensajes las situaciones que falten (una sola vez). */
 function asegurarMensajesSituacion() {
   var props = PropertiesService.getScriptProperties();
-  if (props.getProperty('MENSAJES_SITUACION_V4') === '1') return;
+  if (props.getProperty('MENSAJES_SITUACION_V5') === '1') return;
   var h = libro().getSheetByName(HOJA_MENSAJES);
   if (!h) return;
   var existentes = mensajesPorSegmento();
@@ -1541,7 +1749,7 @@ function asegurarMensajesSituacion() {
     h.getRange(Math.max(h.getLastRow(), 3) + 1, 1, faltan.length, 2).setValues(faltan);
     _mensajes = null;
   }
-  props.setProperty('MENSAJES_SITUACION_V4', '1');
+  props.setProperty('MENSAJES_SITUACION_V5', '1');
 }
 
 /** Lo que la app recibe de cada contacto. */
@@ -1674,7 +1882,11 @@ function llamarGemini(prompt, opciones) {
 // API para la app (aplicación web)
 // ---------------------------------------------------------------------------
 
-function doGet(e) { return responder(e && e.parameter ? e.parameter : {}); }
+function doGet(e) {
+  var p = e && e.parameter ? e.parameter : {};
+  if (p.v) return paginaVideo(String(p.v));
+  return responder(p);
+}
 
 function doPost(e) {
   var datos = {};
@@ -1715,6 +1927,13 @@ function ejecutar(accion, d) {
     case 'interpretarNota': return accionInterpretarNota(d);
     case 'importar': return conBloqueo(function () { return accionImportar(d); });
     case 'rescatar': return accionRescatar();
+    case 'segundaOportunidad': return accionSegundaOportunidad();
+    case 'termometro': return accionTermometro();
+    case 'enlaceVideo': return conBloqueo(function () { return accionEnlaceVideo(d); });
+    case 'videos': return accionVideos();
+    case 'preguntar': return accionPreguntar(d);
+    case 'tablero': return actualizarTablero();
+    case 'resumenSemanal': return enviarResumenSemanal(true);
     case 'ideaEstado': return accionIdeaEstado(d);
     case 'arranque': return accionArranque();
     case 'iniciarArranque': return conBloqueo(function () { return accionIniciarArranque(d); });
@@ -1838,6 +2057,8 @@ function accionHoy() {
       return o;
     }),
     rescatar: interesadosOlvidados(contactos, hoy, DIAS_RESCATE).length,
+    segundaOportunidad: segundaOportunidad(contactos, hoy, DIAS_SEGUNDA_OPORTUNIDAD).length,
+    videos: videosDesdeAyer(hoy),
     arranque: arranquePendiente(hoy),
     estadisticas: s
   };
@@ -1860,7 +2081,10 @@ function accionContacto(sno, fila) {
   var c = buscarContacto(sno, fila);
   if (!c) throw new Error('No se encontró el contacto');
   var historial = leerRegistros().filter(function (r) { return r.sno === String(sno); }).reverse();
-  return { contacto: paraApp(c, mensajesPorSegmento()), historial: historial };
+  var o = paraApp(c, mensajesPorSegmento());
+  var t = temperatura(c, hoyISO(), videosVistos()[c.sno]);
+  if (t !== null) o.temperatura = t;
+  return { contacto: o, historial: historial };
 }
 
 function accionRegistrar(d) {
@@ -2148,6 +2372,245 @@ function accionRestaurar(d) {
   var actualizado = conCambios(c, { descartado: false });
   actualizarCache(actualizado);
   return { contacto: paraApp(actualizado, mensajesPorSegmento()) };
+}
+
+function accionSegundaOportunidad() {
+  var mensajes = mensajesPorSegmento();
+  return segundaOportunidad(contactosRapidos(), hoyISO(), DIAS_SEGUNDA_OPORTUNIDAD).slice(0, 150).map(function (x) {
+    var o = paraApp(x.c, mensajes);
+    o.diasSinContacto = x.dias;
+    return o;
+  });
+}
+
+/** {sno: 'aaaa-mm-dd'} de la última vez que cada uno abrió un video. */
+function videosVistos() {
+  var h = libro().getSheetByName(HOJA_VIDEOS);
+  var mapa = {};
+  if (!h || h.getLastRow() < 2) return mapa;
+  h.getRange(2, 1, h.getLastRow() - 1, ENCABEZADO_VIDEOS.length).getValues().forEach(function (r) {
+    var f = aISO(r[7]);
+    if (f && (!mapa[String(r[1])] || f > mapa[String(r[1])])) mapa[String(r[1])] = f;
+  });
+  return mapa;
+}
+
+function accionTermometro() {
+  var hoy = hoyISO();
+  var vistos = videosVistos();
+  var mensajes = mensajesPorSegmento();
+  var cuenta = { caliente: 0, tibio: 0, 'frío': 0 };
+  var lista = [];
+  contactosRapidos().forEach(function (c) {
+    var t = temperatura(c, hoy, vistos[c.sno]);
+    if (t === null || !ultimoToque(c)) return;
+    cuenta[nivelTemperatura(t)]++;
+    if (t > 0) lista.push({ c: c, t: t });
+  });
+  lista.sort(function (a, b) { return b.t - a.t; });
+  return {
+    cuenta: cuenta,
+    contactos: lista.slice(0, 40).map(function (x) {
+      var o = paraApp(x.c, mensajes);
+      o.temperatura = x.t;
+      return o;
+    })
+  };
+}
+
+function hojaVideos() { return crearHoja(HOJA_VIDEOS, ENCABEZADO_VIDEOS, '#f4cccc'); }
+
+/** Crea un enlace de video con seguimiento para un contacto. La app arma la dirección (?v=código). */
+function accionEnlaceVideo(d) {
+  var c = buscarContacto(d.sno, d.fila);
+  if (!c) throw new Error('No se encontró el contacto');
+  var url = String(d.url || '').trim();
+  if (!/^https:\/\/\S+$/.test(url)) throw new Error('Pega el enlace del video (empieza por https://)');
+  var codigo = Utilities.getUuid().replace(/-/g, '').slice(0, 14);
+  hojaVideos().appendRow([codigo, c.sno, c.nombre, url, new Date(), '', 0, '']);
+  if (d.guardar) accionGuardarAjuste({ nombre: 'Enlace del video de presentación', valor: url });
+  var linea = ddmm(hoyISO()) + ' le envié el video';
+  guardarEnContacto(c, { notas: c.notas ? c.notas + '\n' + linea : linea });
+  return { codigo: codigo };
+}
+
+/** Lo que abre la persona (sin token). */
+function paginaVideo(codigo) {
+  var fila = buscarVideo(codigo);
+  if (!fila) {
+    return HtmlService.createHtmlOutput('<p style="font-family:Arial;text-align:center;padding:40px">Este enlace ya no está disponible.</p>');
+  }
+  return HtmlService.createHtmlOutput(htmlVideo(primerNombre(String(fila.valores[2])), String(fila.valores[3]), codigo))
+    .setTitle('Video de la presentación')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+function buscarVideo(codigo) {
+  var h = libro().getSheetByName(HOJA_VIDEOS);
+  if (!h || h.getLastRow() < 2 || !/^[0-9a-f]{8,20}$/.test(codigo)) return null;
+  var valores = h.getRange(2, 1, h.getLastRow() - 1, ENCABEZADO_VIDEOS.length).getValues();
+  for (var i = 0; i < valores.length; i++) {
+    if (String(valores[i][0]) === codigo) return { hoja: h, fila: i + 2, valores: valores[i] };
+  }
+  return null;
+}
+
+/** Lo llama la página del video desde el navegador de la persona. */
+function registrarVideo(codigo) {
+  return conBloqueo(function () {
+    var v = buscarVideo(String(codigo || ''));
+    if (!v) return false;
+    var ahora = new Date();
+    var primera = v.valores[5] === '' || v.valores[5] === null;
+    v.hoja.getRange(v.fila, 6, 1, 3).setValues([[primera ? ahora : v.valores[5], (Number(v.valores[6]) || 0) + 1, ahora]]);
+    if (primera) {
+      var c = buscarContacto(String(v.valores[1]));
+      if (c) {
+        var linea = ddmm(hoyISO()) + ' ' + horaActual() + ' abrió el video 🎬';
+        guardarEnContacto(c, {
+          notas: c.notas ? c.notas + '\n' + linea : linea,
+          proximoSeguimiento: hoyISO(),
+          proximoPaso: 'Vio el video: llámalo hoy'
+        });
+      }
+    }
+    return true;
+  });
+}
+
+/** Resumen de los videos enviados (los más recientes primero). */
+function accionVideos() {
+  var h = libro().getSheetByName(HOJA_VIDEOS);
+  var enlace = String(leerConfig()['Enlace del video de presentación'] || '');
+  if (!h || h.getLastRow() < 2) return { recientes: [], enviados: 0, abiertos: 0, enlace: enlace };
+  var filas = h.getRange(2, 1, h.getLastRow() - 1, ENCABEZADO_VIDEOS.length).getValues();
+  return {
+    enlace: enlace,
+    enviados: filas.length,
+    abiertos: filas.filter(function (r) { return r[5] !== ''; }).length,
+    recientes: filas.slice(-100).reverse().map(function (r) {
+      return { sno: String(r[1]), nombre: String(r[2]), enviado: aFechaHora(r[4]),
+        abierto: aFechaHora(r[5]), veces: Number(r[6]) || 0, ultima: aFechaHora(r[7]) };
+    })
+  };
+}
+
+/** Quiénes abrieron un video desde ayer (para Hoy). */
+function videosDesdeAyer(hoy) {
+  var h = libro().getSheetByName(HOJA_VIDEOS);
+  if (!h || h.getLastRow() < 2) return [];
+  var ayer = sumarDias(hoy, -1);
+  var vistos = {};
+  h.getRange(2, 1, h.getLastRow() - 1, ENCABEZADO_VIDEOS.length).getValues().forEach(function (r) {
+    var u = aFechaHora(r[7]);
+    if (u && u.slice(0, 10) >= ayer) vistos[String(r[1])] = { sno: String(r[1]), nombre: String(r[2]), cuando: u, veces: Number(r[6]) || 0 };
+  });
+  return Object.keys(vistos).map(function (k) { return vistos[k]; })
+    .sort(function (a, b) { return a.cuando < b.cuando ? 1 : -1; });
+}
+
+function accionPreguntar(d) {
+  var pregunta = String(d.pregunta || '').trim();
+  if (!pregunta) throw new Error('Escribe tu pregunta');
+  if (!PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY')) {
+    throw new Error('Falta la clave de Gemini: en la hoja usa Mi Red App → 2. Guardar clave de Gemini.');
+  }
+  var hoy = hoyISO();
+  var contactos = contactosRapidos();
+  var segmentos = {};
+  contactos.forEach(function (c) { if (c.segmento) segmentos[c.segmento] = true; });
+  var texto = llamarGemini(promptPregunta(pregunta, hoy, Object.keys(segmentos)), { temperature: 0, json: true });
+  if (!texto) throw new Error('Gemini no respondió. Inténtalo de nuevo en un momento.');
+  var filtro;
+  try {
+    filtro = JSON.parse(String(texto).replace(/^```(json)?/i, '').replace(/```\s*$/, '').trim());
+  } catch (e) { throw new Error('No entendí la pregunta. Prueba con otras palabras.'); }
+  if (!filtro || typeof filtro !== 'object') throw new Error('No entendí la pregunta. Prueba con otras palabras.');
+  var registros = filtro.fuente === 'registros' ? leerRegistros(/^\d{4}-\d{2}-\d{2}$/.test(String(filtro.desde || '')) ? filtro.desde : '') : [];
+  var r = aplicarPregunta(contactos, registros, filtro, hoy);
+  var mensajes = mensajesPorSegmento();
+  return {
+    explicacion: String(filtro.explicacion || '').slice(0, 200),
+    fuente: r.fuente, total: r.total, registros: r.registros,
+    contactos: r.contactos.slice(0, 60).map(function (c) { return paraApp(c, mensajes); })
+  };
+}
+
+/** Pestaña "Tablero" con tablas y gráficos (se rehace cada vez). */
+function actualizarTablero() {
+  var hoy = hoyISO();
+  var h = libro().getSheetByName(HOJA_TABLERO) || libro().insertSheet(HOJA_TABLERO);
+  h.getCharts().forEach(function (g) { h.removeChart(g); });
+  h.clear();
+  var registros = leerRegistros(sumarDias(hoy, -89));
+  var ventas = leerVentas();
+  var mes = hoy.slice(0, 7);
+  var tablas = [
+    { col: 1, titulo: 'Embudo', tipo: Charts.ChartType.BAR,
+      filas: [['Etapa', 'Contactos']].concat(embudo(contactosRapidos()).etapas.map(function (e) { return [e.etapa, e.contactos]; })) },
+    { col: 4, titulo: 'Contactos por semana', tipo: Charts.ChartType.COLUMN,
+      filas: [['Semana', 'Contactos', 'Conversaciones']].concat(porSemana(registros, hoy, 12).map(function (s) {
+        return ['Sem. ' + s.semana, s.contactos, s.conversaciones]; })) },
+    { col: 8, titulo: 'Ingresos por mes', tipo: Charts.ChartType.COLUMN,
+      filas: [['Mes', 'Ventas', 'Comisiones']].concat([5, 4, 3, 2, 1, 0].map(function (i) {
+        var r = resumenVentas(ventas, mesAnterior(mes, i)); return ['Mes ' + r.mes, r.ventas, r.comisiones]; })) },
+    { col: 12, titulo: 'Llamadas por hora (90 días)', tipo: Charts.ChartType.COLUMN,
+      filas: [['Hora', 'Llamadas', 'Contestaron']].concat(horario(registros).porHora.slice(7, 22).map(function (x) {
+        return [x.hora + ' h', x.llamadas, x.contestaron]; })) }
+  ];
+  h.getRange(1, 1).setValue('Tablero de Mi Red · actualizado ' + ddmm(hoy) + ' ' + horaActual() +
+    ' (se actualiza solo cada mañana; no escribas aquí)').setFontWeight('bold');
+  tablas.forEach(function (t, i) {
+    h.getRange(3, t.col).setValue(t.titulo).setFontWeight('bold');
+    var rango = h.getRange(4, t.col, t.filas.length, t.filas[0].length);
+    rango.setValues(t.filas);
+    h.getRange(4, t.col, 1, t.filas[0].length).setFontWeight('bold').setBackground('#fff2cc');
+    h.insertChart(h.newChart().setChartType(t.tipo).addRange(rango)
+      .setPosition(22 + Math.floor(i / 2) * 20, 1 + (i % 2) * 8, 0, 0)
+      .setOption('title', t.titulo).setOption('legend', { position: 'bottom' }).build());
+  });
+  return { ok: true, actualizado: hoy + ' ' + horaActual() };
+}
+
+/** Correo con la semana; desdeApp = true lo envía aunque esté apagado. */
+function enviarResumenSemanal(desdeApp) {
+  if (desdeApp !== true && String(leerConfig()['Resumen semanal por correo (Sí/No)']).trim().toLowerCase() === 'no') return { enviado: false };
+  var correo = Session.getEffectiveUser().getEmail();
+  if (!correo) throw new Error('No se pudo saber tu correo');
+  var hoy = hoyISO();
+  var p = hoy.split('-');
+  var dia = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay();
+  var lunes = sumarDias(hoy, -((dia + 6) % 7));
+  var registros = leerRegistros(sumarDias(lunes, -7));
+  var ventas = leerVentas();
+  var contactos = contactosRapidos();
+  var vistos = videosVistos();
+  var calientes = contactos.map(function (c) { return { c: c, t: temperatura(c, hoy, vistos[c.sno]) }; })
+    .filter(function (x) { return x.t !== null && x.t >= 60; })
+    .sort(function (a, b) { return b.t - a.t; }).slice(0, 5)
+    .map(function (x) { return x.c.nombre; });
+  var m = correoResumenSemanal({
+    semana: numerosPeriodo(registros, ventas, contactos, lunes, hoy),
+    anterior: numerosPeriodo(registros, ventas, contactos, sumarDias(lunes, -7), sumarDias(lunes, -1)),
+    rescatar: interesadosOlvidados(contactos, hoy, DIAS_RESCATE).length,
+    segunda: segundaOportunidad(contactos, hoy, DIAS_SEGUNDA_OPORTUNIDAD).length,
+    arranque: arranquePendiente(hoy),
+    cumples: proximosCumples(contactos, hoy, 7).slice(0, 10).map(function (x) { return { nombre: x.c.nombre, dias: x.dias }; }),
+    calientes: calientes,
+    enlace: libro().getUrl()
+  });
+  MailApp.sendEmail({ to: correo, subject: m.asunto, body: m.texto, htmlBody: m.html, name: 'Mi Red' });
+  return { enviado: true, correo: correo };
+}
+
+function resumenSemanalDesdeMenu() {
+  var r = enviarResumenSemanal(true);
+  SpreadsheetApp.getUi().alert('Resumen enviado a ' + r.correo);
+}
+
+function tableroDesdeMenu() {
+  actualizarTablero();
+  libro().setActiveSheet(libro().getSheetByName(HOJA_TABLERO));
 }
 
 function accionRescatar() {
@@ -2811,6 +3274,8 @@ function onOpen() {
     .addItem('Preparar el bloque de hoy', 'prepararDiaDesdeMenu')
     .addItem('Generar el registro de hoy', 'registrarHoyDesdeMenu')
     .addItem('Hacer copia de seguridad ahora', 'copiaDesdeMenu')
+    .addItem('Actualizar el tablero', 'tableroDesdeMenu')
+    .addItem('Enviarme el resumen semanal ahora', 'resumenSemanalDesdeMenu')
     .addToUi();
 }
 
@@ -2846,7 +3311,7 @@ function configurarHoja() {
     ]);
   }
   agregarEstadoEquivocado();
-  PropertiesService.getScriptProperties().deleteProperty('MENSAJES_SITUACION_V4');
+  PropertiesService.getScriptProperties().deleteProperty('MENSAJES_SITUACION_V5');
   asegurarMensajesSituacion();
   olvidarCache();
 
@@ -2857,6 +3322,8 @@ function configurarHoja() {
   hojaVentas();
   hojaCatalogo();
   carpetaCopias(); // pide el permiso de Google Drive para las copias
+  hojaVideos();
+  actualizarTablero();
   instalarActivadores();
   SpreadsheetApp.getUi().alert('Listo',
     'La hoja quedó configurada para Mi Red Sheets.\n\nSiguiente paso: publica el programa como ' +
@@ -2896,13 +3363,17 @@ function agregarEstadoEquivocado() {
 function instalarActivadores() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
     var f = t.getHandlerFunction();
-    if (f === 'prepararDia' || f === 'registrarHoy' || f === 'copiaSeguridad') ScriptApp.deleteTrigger(t);
+    if (['prepararDia', 'registrarHoy', 'copiaSeguridad', 'actualizarTablero', 'enviarResumenSemanal'].indexOf(f) >= 0) {
+      ScriptApp.deleteTrigger(t);
+    }
   });
   var hora = Number(leerConfig()['Hora del resumen diario (0-23)']);
   ScriptApp.newTrigger('prepararDia').timeBased().everyDays(1).atHour(4).create();
   ScriptApp.newTrigger('registrarHoy').timeBased().everyDays(1)
     .atHour(hora >= 0 && hora <= 23 ? hora : 21).create();
   ScriptApp.newTrigger('copiaSeguridad').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).create();
+  ScriptApp.newTrigger('actualizarTablero').timeBased().everyDays(1).atHour(5).create();
+  ScriptApp.newTrigger('enviarResumenSemanal').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(18).create();
 }
 
 function guardarClaveGemini() {
@@ -2959,7 +3430,9 @@ if (typeof module !== 'undefined') {
     siguientePasoSecuencia: siguientePasoSecuencia, iniciarSecuencia: iniciarSecuencia,
     avanzarSecuencia: avanzarSecuencia, calificacionAuto: calificacionAuto, filasImportadas: filasImportadas,
     diasEntre: diasEntre, interesadosOlvidados: interesadosOlvidados, estadoArranque: estadoArranque,
-    numerosPeriodo: numerosPeriodo, finDeMes: finDeMes, temaDelDia: temaDelDia, promptEstado: promptEstado, promptPersona: promptPersona,
+    numerosPeriodo: numerosPeriodo, temperatura: temperatura, nivelTemperatura: nivelTemperatura,
+    segundaOportunidad: segundaOportunidad, promptPregunta: promptPregunta, aplicarPregunta: aplicarPregunta,
+    porSemana: porSemana, correoResumenSemanal: correoResumenSemanal, htmlVideo: htmlVideo, finDeMes: finDeMes, temaDelDia: temaDelDia, promptEstado: promptEstado, promptPersona: promptPersona,
     resumenVentas: resumenVentas, mesAnterior: mesAnterior, valorNumero: valorNumero
   };
 }

@@ -569,3 +569,76 @@ test('números del mes y tema del día', () => {
   assert.equal(g.temaDelDia('2026-12-24', 1), g.temaDelDia('2026-12-25'));
   assert.match(g.promptEstado('x'), /NO prometas curas/);
 });
+
+test('termómetro de cierre', () => {
+  const base = { estado: 'Pendiente', ultimoContacto: '', fechaContesto: '', secuencia: '', cita: '', noContesto: 0 };
+  const hoy = '2026-12-24';
+  const caliente = g.temperatura({ ...base, estado: 'Agendado', ultimoContacto: '2026-12-23', secuencia: '2026-12-20', cita: '2026-12-27 18:00' }, hoy, '');
+  assert.equal(caliente, 100);
+  assert.equal(g.nivelTemperatura(caliente), 'caliente');
+  const tibio = g.temperatura({ ...base, estado: 'Interesado', ultimoContacto: '2026-12-14' }, hoy, '');
+  assert.equal(tibio, 21); // 35 - 14
+  assert.equal(g.temperatura({ ...base, estado: 'Interesado', ultimoContacto: '2026-12-14' }, hoy, '2026-12-23'), 41);
+  assert.equal(g.temperatura({ ...base, estado: 'No contesta', ultimoContacto: '2026-12-24', noContesto: 4 }, hoy, ''), 0);
+  assert.equal(g.temperatura({ ...base, estado: 'Inscrito' }, hoy, ''), null);
+  assert.equal(g.nivelTemperatura(30), 'tibio');
+  assert.equal(g.nivelTemperatura(5), 'frío');
+});
+
+test('segunda oportunidad', () => {
+  const base = { estado: 'No interesado', ultimoContacto: '2026-09-01', fechaContesto: '', proximoSeguimiento: '', etiquetas: '' };
+  const r = g.segundaOportunidad([
+    { ...base, nombre: 'Viejo' },
+    { ...base, nombre: 'Reciente', ultimoContacto: '2026-11-01' },
+    { ...base, nombre: 'No volver', etiquetas: 'café, No volver' },
+    { ...base, nombre: 'Interesado', estado: 'Interesado' },
+    { ...base, nombre: 'Más viejo', ultimoContacto: '2026-06-01' },
+  ], '2026-12-24', 90);
+  assert.deepEqual(r.map((x) => x.c.nombre), ['Viejo', 'Más viejo']);
+  assert.equal(r[0].dias, 114);
+});
+
+test('pregúntale a tu hoja: filtros', () => {
+  const hoy = '2026-12-24';
+  const cs = [
+    { sno: '1', nombre: 'Ana', ciudad: 'Pereira', estado: 'Interesado', calificacion: 'A', ultimoContacto: '2026-12-01', etiquetas: 'café', segmento: 'Referido', notas: '', proximoPaso: '' },
+    { sno: '2', nombre: 'Beto', ciudad: 'Pereira', estado: 'Pendiente', calificacion: 'B', ultimoContacto: '', etiquetas: '', segmento: 'Otro', notas: '', proximoPaso: '' },
+    { sno: '3', nombre: 'Caro', ciudad: 'Bogotá', estado: 'Respondió', calificacion: 'A', ultimoContacto: '2026-12-22', secuencia: '2026-12-20', etiquetas: '', segmento: 'Otro', notas: 'quiere ingresos', proximoPaso: '' },
+    { sno: '4', nombre: 'Dani', ciudad: 'pereira', estado: 'Interesado', descartado: true, etiquetas: '', segmento: '', notas: '', proximoPaso: '' },
+  ];
+  const nombres = (f) => g.aplicarPregunta(cs, [], f, hoy).contactos.map((c) => c.nombre);
+  assert.deepEqual(nombres({ ciudad: 'pereira', nuncaContactado: true }), ['Beto']);
+  assert.deepEqual(nombres({ ciudad: 'Pereira', estado: ['Interesado'] }), ['Ana']);
+  assert.deepEqual(nombres({ vioPresentacion: true }), ['Caro']);
+  assert.deepEqual(nombres({ etiqueta: '#Café' }), ['Ana']);
+  assert.deepEqual(nombres({ texto: 'ingresos' }), ['Caro']);
+  assert.deepEqual(nombres({ sinContactoDias: 14, calificacion: ['a'] }), ['Ana']);
+  assert.deepEqual(nombres({ desde: '2026-12-15', orden: 'reciente' }), ['Caro']);
+  const reg = [
+    { fecha: '2026-11-03', sno: '1', canal: 'Llamada', resultado: 'Contestó', estado: 'Interesado' },
+    { fecha: '2026-11-20', sno: '3', canal: 'WhatsApp', resultado: 'Respondió', estado: 'Interesado' },
+    { fecha: '2026-12-02', sno: '2', canal: 'Llamada', resultado: 'No contestó', estado: 'No contesta' },
+  ];
+  const r = g.aplicarPregunta(cs, reg, { fuente: 'registros', desde: '2026-11-01', hasta: '2026-11-30', estado: ['Interesado'] }, hoy);
+  assert.equal(r.registros, 2);
+  assert.deepEqual(r.contactos.map((c) => c.nombre).sort(), ['Ana', 'Caro']);
+  const p = g.promptPregunta('¿a quién de Pereira no he llamado?', hoy, ['Referido']);
+  assert.match(p, /Pereira/);
+  assert.match(p, /Referido/);
+});
+
+test('semanas, correo semanal y página del video', () => {
+  const reg = [{ fecha: '2026-12-21', canal: 'Llamada', resultado: 'Contestó' }, { fecha: '2026-12-14', canal: 'Llamada', resultado: 'No contestó' }];
+  const s = g.porSemana(reg, '2026-12-24', 3);
+  assert.deepEqual(s.map((x) => [x.semana, x.contactos, x.conversaciones]), [['07/12', 0, 0], ['14/12', 1, 0], ['21/12', 1, 1]]);
+  const n = (x) => ({ desde: '2026-12-21', hasta: '2026-12-27', contactos: x, conversaciones: 1, interesados: 0, citas: 0, presentaciones: 0, inscritos: 1, numeroVentas: 0, diasActivos: 2 });
+  const m = g.correoResumenSemanal({ semana: n(40), anterior: n(30), rescatar: 2, segunda: 0, arranque: [{ nombre: 'Ana', paso: 'Primer pedido' }], cumples: [], calientes: ['Caro <b>'], enlace: 'https://docs.google.com/x' });
+  assert.equal(m.asunto, 'Tu semana en Mi Red: 40 contactos, 1 inscritos');
+  assert.match(m.html, /40<\/b> ⬆️/);
+  assert.match(m.html, /Caro &lt;b&gt;/);
+  assert.match(m.texto, /Arranque de Ana: Primer pedido/);
+  const h = g.htmlVideo('Ana "<x>', 'https://youtu.be/abc?a=1&b=2', 'abc123');
+  assert.match(h, /Hola Ana &quot;&lt;x&gt;/);
+  assert.match(h, /href="https:\/\/youtu.be\/abc\?a=1&amp;b=2"/);
+  assert.match(h, /registrarVideo\("abc123"\)/);
+});

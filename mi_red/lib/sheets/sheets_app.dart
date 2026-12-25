@@ -456,6 +456,25 @@ class _SheetsSettingsScreenState extends State<SheetsSettingsScreen> {
   }
 
   bool _backingUp = false;
+  bool _busyExtra = false;
+
+  Future<void> _extra(Future<String> Function() action) async {
+    setState(() => _busyExtra = true);
+    try {
+      final msg = await action();
+      if (mounted) showSnack(context, msg);
+    } catch (e) {
+      if (!mounted) return;
+      final t = '$e';
+      showSnack(
+          context,
+          t.contains('MailApp') || t.toLowerCase().contains('permis') || t.contains('authoriz')
+              ? 'Falta un permiso nuevo: en la hoja usa una vez Mi Red App → 1. Configurar la hoja y acéptalo.'
+              : t);
+    } finally {
+      if (mounted) setState(() => _busyExtra = false);
+    }
+  }
 
   Future<void> _backup() async {
     setState(() => _backingUp = true);
@@ -535,6 +554,37 @@ class _SheetsSettingsScreenState extends State<SheetsSettingsScreen> {
                     : const Icon(Icons.backup_outlined),
                 label: const Text('Hacer una copia ahora'),
               ),
+            ],
+          ),
+        ),
+        SectionCard(
+          title: 'Tablero y resumen semanal',
+          icon: Icons.insights_outlined,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('La pestaña "Tablero" de tu hoja tiene gráficos que se actualizan solos cada mañana. '
+                  'Cada domingo a las 6 p. m. te llega a tu correo de Google el resumen de tu semana '
+                  '(se apaga en la pestaña "App Mi Red").'),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                OutlinedButton.icon(
+                  onPressed: _busyExtra ? null : () => _extra(() async {
+                    await widget.api.refreshDashboard();
+                    return 'Tablero actualizado: ábrelo en la pestaña "Tablero" de tu hoja';
+                  }),
+                  icon: const Icon(Icons.bar_chart),
+                  label: const Text('Actualizar tablero'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _busyExtra ? null : () => _extra(() async {
+                    final mail = await widget.api.sendWeeklySummary();
+                    return 'Resumen enviado a $mail ✅';
+                  }),
+                  icon: const Icon(Icons.mail_outline),
+                  label: const Text('Enviarme el resumen ahora'),
+                ),
+              ]),
             ],
           ),
         ),

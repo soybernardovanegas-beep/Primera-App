@@ -7,6 +7,7 @@ import 'call_session_screen.dart';
 import 'progress_screen.dart' show GoalsStore;
 import 'events_screen.dart';
 import 'growth_screens.dart';
+import 'insight_screens.dart';
 import 'sheet_contact_screen.dart';
 import 'sheets_extras.dart';
 import 'sheets_native.dart';
@@ -230,9 +231,21 @@ class _TodayScreenState extends State<TodayScreen> {
                     ),
                   ),
           ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          Wrap(
+            alignment: WrapAlignment.end,
             children: [
+              TextButton.icon(
+                onPressed: () => Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => AskSheetScreen(api: widget.api))),
+                icon: const Icon(Icons.manage_search),
+                label: const Text('Pregúntale'),
+              ),
+              TextButton.icon(
+                onPressed: () => Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => ThermometerScreen(api: widget.api))),
+                icon: const Icon(Icons.thermostat),
+                label: const Text('Termómetro'),
+              ),
               TextButton.icon(
                 onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => EventsScreen(api: widget.api))),
@@ -313,6 +326,49 @@ class _TodayScreenState extends State<TodayScreen> {
                 onTap: () async {
                   await Navigator.of(context).push(MaterialPageRoute(
                       builder: (_) => RescueScreen(api: widget.api, situations: data.situations)));
+                  _load();
+                },
+              ),
+            ),
+          if (data.videosOpened.isNotEmpty)
+            SectionCard(
+              title: 'Abrieron tu video',
+              icon: Icons.ondemand_video_outlined,
+              child: Column(children: [
+                for (final v in data.videosOpened)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Text('🎬', style: TextStyle(fontSize: 22)),
+                    title: Text(v.name),
+                    subtitle: Text([
+                      if (v.when != null) appointmentLabel(v.when!),
+                      if (v.times > 1) '${v.times} veces',
+                      'llámalo ahora que lo tiene fresco',
+                    ].join(' · ')),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      try {
+                        final c = (await widget.api.contact(SheetContact.fromJson({'sno': v.sno, 'nombre': v.name}))).$1;
+                        if (!context.mounted) return;
+                        await _open(c);
+                      } catch (e) {
+                        if (context.mounted) showSnack(context, '$e');
+                      }
+                    },
+                  ),
+              ]),
+            ),
+          if (data.secondChanceCount > 0)
+            Card(
+              child: ListTile(
+                leading: const Text('🔄', style: TextStyle(fontSize: 24)),
+                title: Text('${data.secondChanceCount} para una segunda oportunidad'),
+                subtitle: const Text('Dijeron que no hace 3 meses o más'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  await Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => RescueScreen(api: widget.api, situations: data.situations, secondChance: true)));
                   _load();
                 },
               ),

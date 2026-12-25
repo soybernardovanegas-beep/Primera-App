@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../widgets/common.dart';
 import 'growth_screens.dart';
+import 'insight_screens.dart';
 import 'sales_screen.dart';
 import 'sheets_api.dart';
 import 'sheets_extras.dart';
@@ -148,6 +149,7 @@ class _SheetContactScreenState extends State<SheetContactScreen> {
                 const Pill(label: '⚠️ Número equivocado', color: Color(0xFFEF5350), dense: false),
               if (c.isBirthdayOn(DateTime.now()))
                 const Pill(label: '🎂 Cumple hoy', color: Color(0xFFEC407A), dense: false),
+              if (c.temperature != null) TemperaturePill(c.temperature!),
               for (final t in c.tags) Pill(label: '#$t', color: const Color(0xFF26A69A), dense: false),
             ]),
             const SizedBox(height: 16),
@@ -191,6 +193,11 @@ class _SheetContactScreenState extends State<SheetContactScreen> {
                 onPressed: _sawPresentation,
                 icon: const Icon(Icons.slideshow_outlined),
                 label: const Text('Vio la presentación'),
+              ),
+              TextButton.icon(
+                onPressed: c.phone.isEmpty ? null : () => sendTrackedVideo(context, widget.api, c),
+                icon: const Icon(Icons.ondemand_video_outlined),
+                label: const Text('Enviar video'),
               ),
               TextButton.icon(
                 onPressed: c.phone.isEmpty ? null : () => shareProduct(context, widget.api, c),

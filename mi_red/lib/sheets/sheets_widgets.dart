@@ -230,11 +230,23 @@ Future<SheetContact?> showLogResultSheet(
   SheetsApi api,
   SheetContact contact, {
   required bool whatsapp,
+  bool trackCall = false,
 }) {
   return showModalBottomSheet<SheetContact>(
     context: context,
     isScrollControlled: true,
-    builder: (_) => _LogResultSheet(api: api, contact: contact, whatsapp: whatsapp),
+    builder: (_) => _LogResultSheet(api: api, contact: contact, whatsapp: whatsapp, trackCall: trackCall),
+  );
+}
+
+/// Sugerencia a partir del tiempo fuera de la app durante una llamada:
+/// 45 segundos o más se toma como que contestó.
+({bool answered, String note}) callSuggestion(Duration away) {
+  final answered = away.inSeconds >= 45;
+  final minutes = (away.inSeconds / 60).round();
+  return (
+    answered: answered,
+    note: answered ? 'Llamada de ${minutes < 1 ? 1 : minutes} min' : '',
   );
 }
 
@@ -243,17 +255,49 @@ class _LogResultSheet extends StatefulWidget {
     required this.api,
     required this.contact,
     required this.whatsapp,
+    this.trackCall = false,
   });
 
   final SheetsApi api;
   final SheetContact contact;
   final bool whatsapp;
 
+  /// Se acaba de abrir la llamada: medir el tiempo fuera de la app.
+  final bool trackCall;
+
   @override
   State<_LogResultSheet> createState() => _LogResultSheetState();
 }
 
-class _LogResultSheetState extends State<_LogResultSheet> {
+class _LogResultSheetState extends State<_LogResultSheet> with WidgetsBindingObserver {
+  DateTime? _leftAt;
+  Duration? _away;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.trackCall) WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _leftAt ??= DateTime.now();
+    } else if (state == AppLifecycleState.resumed && _leftAt != null && _away == null) {
+      final away = DateTime.now().difference(_leftAt!);
+      WidgetsBinding.instance.removeObserver(this);
+      if (away.inSeconds < 3 || !mounted) return;
+      final s = callSuggestion(away);
+      setState(() {
+        _away = away;
+        if (_result == null && !_whatsapp) {
+          _result = s.answered ? ContactResult.answered : ContactResult.noAnswer;
+        }
+        if (s.note.isNotEmpty && _noteController.text.trim().isEmpty) _noteController.text = s.note;
+      });
+    }
+  }
+
   final _noteController = TextEditingController();
   final _stepController = TextEditingController();
   late bool _whatsapp = widget.whatsapp;
@@ -305,6 +349,7 @@ class _LogResultSheetState extends State<_LogResultSheet> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _noteController.dispose();
     _stepController.dispose();
     super.dispose();
@@ -400,6 +445,16 @@ class _LogResultSheetState extends State<_LogResultSheet> {
           children: [
             Text('¿Cómo te fue con ${widget.contact.name}?',
                 style: theme.textTheme.titleLarge),
+            if (_away != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  _away!.inSeconds >= 45
+                      ? '⏱ Estuviste ${(_away!.inSeconds / 60).round() < 1 ? 1 : (_away!.inSeconds / 60).round()} min en la llamada: marqué "Contestó". Cámbialo si no fue así.'
+                      : '⏱ La llamada duró menos de 45 segundos: marqué "No contestó". Cámbialo si no fue así.',
+                  style: TextStyle(color: theme.colorScheme.outline),
+                ),
+              ),
             const SizedBox(height: 12),
             SegmentedButton<bool>(
               showSelectedIcon: false,
@@ -548,7 +603,7 @@ Future<SheetContact?> contactAndLog(
     await callPhone(context, contact.phone);
   }
   if (!context.mounted) return null;
-  var updated = await showLogResultSheet(context, api, contact, whatsapp: whatsapp);
+  var updated = await showLogResultSheet(context, api, contact, whatsapp: whatsapp, trackCall: !whatsapp);
   if (updated != null && context.mounted) {
     final next = [
       if (updated.nextStep.isNotEmpty) updated.nextStep,

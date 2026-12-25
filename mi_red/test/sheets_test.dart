@@ -419,4 +419,40 @@ void main() {
       expect(String.fromCharCodes(pdf.take(4)), '%PDF');
     });
   });
+
+  group('mejoras 5', () {
+    test('hoy con videos y segunda oportunidad; termómetro y preguntas', () {
+      final t = TodayData.fromJson({
+        'hoy': '2026-12-24', 'tamanoBloque': 25, 'bloque': [], 'seguimientos': [], 'estadisticas': {},
+        'segundaOportunidad': 4,
+        'videos': [{'sno': '63', 'nombre': 'Ana', 'cuando': '2026-12-24 19:46', 'veces': 2}],
+      });
+      expect(t.secondChanceCount, 4);
+      expect(t.videosOpened.single.when, DateTime(2026, 12, 24, 19, 46));
+      expect(t.videosOpened.single.times, 2);
+      final th = ThermometerData.fromJson({
+        'cuenta': {'caliente': 1, 'tibio': 2, 'frío': 3},
+        'contactos': [{'sno': '1', 'nombre': 'Ana', 'temperatura': 72}],
+      });
+      expect([th.hot, th.warm, th.cold], [1, 2, 3]);
+      expect(th.contacts.single.temperature, 72);
+      expect(temperatureLevel(72), 'caliente');
+      expect(temperatureLevel(30), 'tibio');
+      expect(temperatureEmoji(10), '❄️');
+      final a = AskResult.fromJson({'explicacion': 'x', 'fuente': 'registros', 'total': 2, 'registros': 5, 'contactos': []});
+      expect(a.byRecords, isTrue);
+      expect(a.records, 5);
+    });
+
+    test('enlace del video y duración de la llamada', () {
+      expect(SheetsApi.videoUrlFor('https://script.google.com/macros/s/ABC/exec', 'a1b2c3'),
+          'https://script.google.com/macros/s/ABC/exec?v=a1b2c3');
+      expect(callSuggestion(const Duration(seconds: 20)).answered, isFalse);
+      expect(callSuggestion(const Duration(seconds: 20)).note, '');
+      final s = callSuggestion(const Duration(minutes: 4, seconds: 10));
+      expect(s.answered, isTrue);
+      expect(s.note, 'Llamada de 4 min');
+      expect(callSuggestion(const Duration(seconds: 50)).note, 'Llamada de 1 min');
+    });
+  });
 }

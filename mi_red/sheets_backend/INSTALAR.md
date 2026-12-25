@@ -256,3 +256,34 @@ Con la hoja ya conectada: Ajustes → **Importar contactos del celular**.
 - **Reporte del mes** (Avance): PDF con los números del mes y del anterior.
 - **Retos y logros** (Avance): rachas con tu meta diaria, retos de la semana y
   del mes, e insignias.
+
+## Video con seguimiento, termómetro, segunda oportunidad y más
+
+- **Enviar video** (ficha del contacto): crea un enlace propio
+  (`dirección-de-la-app-web?v=código`) y lo manda por WhatsApp con el mensaje
+  "Situación: Video" (`{enlace}` se cambia por el enlace). Cuando la persona
+  lo abre en su navegador, la pestaña **Videos** anota la fecha y las veces,
+  el contacto queda con seguimiento hoy ("Vio el video: llámalo hoy") y sale
+  en Hoy. La vista previa de WhatsApp no cuenta como abierto. Solo se sabe
+  que abrió el enlace, no cuánto vio. El enlace del video se guarda en
+  "App Mi Red" → "Enlace del video de presentación".
+- **Termómetro de cierre** (Hoy → Termómetro y en la ficha): 0 a 100. Suma
+  Agendado 50, Interesado 35, Respondió 15, vio la presentación 25, abrió el
+  video en los últimos 7 días 20, cita futura 15, contacto en los últimos 3
+  días 10; resta 2 por día sin contacto después del tercero (máx. 40) y 5 por
+  llamada sin respuesta (máx. 15). 60+ caliente, 30+ tibio.
+- **Segunda oportunidad** (Hoy): No interesado hace 90 días o más. Mensaje
+  "Situación: Segunda oportunidad". La etiqueta `no volver` lo saca de la lista.
+- **Duración de la llamada**: al volver a la app después de llamar, si
+  estuviste 45 segundos o más se marca "Contestó" y la nota "Llamada de N min";
+  si fue menos, "No contestó". Siempre se puede cambiar antes de guardar.
+- **Pregúntale a tu hoja** (Hoy → Pregúntale): Gemini solo recibe la
+  pregunta y la lista de segmentos; la convierte en un filtro y la búsqueda se
+  hace en la hoja.
+- **Tablero**: pestaña con embudo, contactos por semana, ingresos por mes y
+  llamadas por hora, con gráficos. Se rehace cada mañana a las 5 a. m., desde
+  el menú "Actualizar el tablero" o en Ajustes de la app. No escribas en ella.
+- **Resumen semanal por correo**: cada domingo a las 6 p. m. llega al correo
+  de la cuenta dueña de la hoja. Se apaga con "Resumen semanal por correo
+  (Sí/No)" = No. Necesita el permiso de enviar correos: usa una vez
+  "1. Configurar la hoja".

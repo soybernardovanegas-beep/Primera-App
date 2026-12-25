@@ -46,6 +46,7 @@ class SheetContact {
     this.sequenceStart,
     this.daysToBirthday,
     this.daysWithoutContact,
+    this.temperature,
   });
 
   factory SheetContact.fromJson(Map<String, dynamic> j) => SheetContact(
@@ -83,7 +84,11 @@ class SheetContact {
         sequenceStart: _date(j['secuencia']),
         daysToBirthday: j['diasCumple'] == null ? null : _int(j['diasCumple']),
         daysWithoutContact: j['diasSinContacto'] == null ? null : _int(j['diasSinContacto']),
+        temperature: j['temperatura'] == null ? null : _int(j['temperatura']),
       );
+
+  /// Termómetro de cierre (0-100), cuando la hoja lo calcula.
+  final int? temperature;
 
   /// Días sin contacto (solo en "Interesados por rescatar").
   final int? daysWithoutContact;
@@ -215,6 +220,8 @@ class TodayData {
     this.birthdays = const [],
     this.rescueCount = 0,
     this.startupDue = const [],
+    this.secondChanceCount = 0,
+    this.videosOpened = const [],
   });
 
   factory TodayData.fromJson(Map<String, dynamic> j) => TodayData(
@@ -246,6 +253,11 @@ class TodayData {
             SheetContact.fromJson(Map<String, dynamic>.from(c as Map)),
         ],
         rescueCount: _int(j['rescatar']),
+        secondChanceCount: _int(j['segundaOportunidad']),
+        videosOpened: [
+          for (final x in (j['videos'] as List? ?? const []))
+            VideoOpen.fromJson(Map<String, dynamic>.from(x as Map)),
+        ],
         startupDue: [
           for (final x in (j['arranque'] as List? ?? const []))
             StartupDue.fromJson(Map<String, dynamic>.from(x as Map)),
@@ -254,6 +266,12 @@ class TodayData {
 
   /// Interesados sin contacto hace 14 días o más.
   final int rescueCount;
+
+  /// No interesados hace 90 días o más.
+  final int secondChanceCount;
+
+  /// Quiénes abrieron tu video desde ayer.
+  final List<VideoOpen> videosOpened;
 
   /// Pasos del plan de arranque que ya tocan.
   final List<StartupDue> startupDue;
@@ -1032,4 +1050,71 @@ class StatusIdea {
 
   final String topic;
   final String text;
+}
+
+// --- Video, termómetro y preguntas ---
+
+/// Alguien abrió el video que le enviaste.
+class VideoOpen {
+  const VideoOpen({required this.sno, required this.name, this.when, this.times = 0});
+
+  factory VideoOpen.fromJson(Map<String, dynamic> j) => VideoOpen(
+        sno: '${j['sno'] ?? ''}',
+        name: '${j['nombre'] ?? ''}',
+        when: _date('${j['cuando'] ?? j['ultima'] ?? ''}'.replaceFirst(' ', 'T')),
+        times: _int(j['veces']),
+      );
+
+  final String sno;
+  final String name;
+  final DateTime? when;
+  final int times;
+}
+
+/// Nivel del termómetro: caliente (60+), tibio (30+) o frío.
+String temperatureLevel(int t) => t >= 60 ? 'caliente' : t >= 30 ? 'tibio' : 'frío';
+
+String temperatureEmoji(int t) => t >= 60 ? '🔥' : t >= 30 ? '🌤' : '❄️';
+
+class ThermometerData {
+  const ThermometerData({required this.hot, required this.warm, required this.cold, required this.contacts});
+
+  factory ThermometerData.fromJson(Map<String, dynamic> j) {
+    final c = Map<String, dynamic>.from(j['cuenta'] as Map? ?? const {});
+    return ThermometerData(
+      hot: _int(c['caliente']),
+      warm: _int(c['tibio']),
+      cold: _int(c['frío']),
+      contacts: [
+        for (final x in (j['contactos'] as List? ?? const []))
+          SheetContact.fromJson(Map<String, dynamic>.from(x as Map)),
+      ],
+    );
+  }
+
+  final int hot;
+  final int warm;
+  final int cold;
+  final List<SheetContact> contacts;
+}
+
+class AskResult {
+  const AskResult({required this.explanation, required this.total, required this.records, required this.byRecords, required this.contacts});
+
+  factory AskResult.fromJson(Map<String, dynamic> j) => AskResult(
+        explanation: '${j['explicacion'] ?? ''}',
+        total: _int(j['total']),
+        records: _int(j['registros']),
+        byRecords: j['fuente'] == 'registros',
+        contacts: [
+          for (final x in (j['contactos'] as List? ?? const []))
+            SheetContact.fromJson(Map<String, dynamic>.from(x as Map)),
+        ],
+      );
+
+  final String explanation;
+  final int total;
+  final int records;
+  final bool byRecords;
+  final List<SheetContact> contacts;
 }

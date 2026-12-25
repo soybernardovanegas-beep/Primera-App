@@ -13,6 +13,9 @@ import 'sheets_api.dart';
 import 'sheets_models.dart';
 import 'sheets_widgets.dart' show fillMessage;
 
+const _segunda = 'Hola {nombre}, ¡tiempo sin saludarte! Hace unos meses te conté de mi negocio y entendí '
+    'que no era el momento. ¿Cómo has estado? Si en algún momento quieres saber las novedades, aquí estoy.';
+
 const _retomar = 'Hola {nombre}, ¿cómo vas? Hace unos días hablamos y no quería dejarte sin '
     'respuesta. ¿Sigues interesado? Tengo novedades para contarte.';
 
@@ -21,10 +24,13 @@ String _shortDate(DateTime d) => DateFormat("EEE d 'de' MMM", 'es').format(d);
 // --- 5. Interesados por rescatar ---
 
 class RescueScreen extends StatefulWidget {
-  const RescueScreen({super.key, required this.api, this.situations = const {}});
+  const RescueScreen({super.key, required this.api, this.situations = const {}, this.secondChance = false});
 
   final SheetsApi api;
   final Map<String, String> situations;
+
+  /// true: "Segunda oportunidad" (no interesados hace 90 días o más).
+  final bool secondChance;
 
   @override
   State<RescueScreen> createState() => _RescueScreenState();
@@ -42,7 +48,7 @@ class _RescueScreenState extends State<RescueScreen> {
 
   Future<void> _load() async {
     try {
-      final l = await widget.api.rescue();
+      final l = widget.secondChance ? await widget.api.secondChance() : await widget.api.rescue();
       if (mounted) setState(() => _list = l);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
@@ -53,7 +59,7 @@ class _RescueScreenState extends State<RescueScreen> {
   Widget build(BuildContext context) {
     final list = _list;
     return Scaffold(
-      appBar: AppBar(title: const Text('Interesados por rescatar')),
+      appBar: AppBar(title: Text(widget.secondChance ? 'Segunda oportunidad' : 'Interesados por rescatar')),
       body: list == null
           ? Center(child: _error == null ? const CircularProgressIndicator() : Text(_error!))
           : RefreshIndicator(
@@ -61,8 +67,11 @@ class _RescueScreenState extends State<RescueScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
                 children: [
-                  const Text('Dijeron "me interesa", agendaron o vieron la presentación, y llevan 14 días '
-                      'o más sin que les escribas. Los más recientes van primero: son los más fáciles de retomar.'),
+                  Text(widget.secondChance
+                      ? 'Dijeron "no me interesa" hace 3 meses o más. Muchas veces no era el momento: un saludo '
+                          'sin presión puede abrir la puerta. Si alguien no debe volver a salir, toca ⋮ → No volver a mostrar.'
+                      : 'Dijeron "me interesa", agendaron o vieron la presentación, y llevan 14 días '
+                          'o más sin que les escribas. Los más recientes van primero: son los más fáciles de retomar.'),
                   const SizedBox(height: 12),
                   if (list.isEmpty)
                     const EmptyState(icon: Icons.celebration_outlined, message: '¡Nadie por rescatar! Vas al día.'),
@@ -80,14 +89,36 @@ class _RescueScreenState extends State<RescueScreen> {
                               builder: (_) => SheetContactScreen(api: widget.api, contact: c)));
                           _load();
                         },
-                        trailing: IconButton(
-                          tooltip: 'Escribirle',
-                          icon: const Icon(Icons.chat_outlined, color: Color(0xFF2EBD85)),
-                          onPressed: c.phone.isEmpty
-                              ? null
-                              : () => whatsappPhone(context, c.phone,
-                                  text: fillMessage(widget.situations['Retomar'] ?? _retomar, c)),
-                        ),
+                        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                          IconButton(
+                            tooltip: 'Escribirle',
+                            icon: const Icon(Icons.chat_outlined, color: Color(0xFF2EBD85)),
+                            onPressed: c.phone.isEmpty
+                                ? null
+                                : () => whatsappPhone(context, c.phone,
+                                    text: fillMessage(
+                                        widget.secondChance
+                                            ? widget.situations['Segunda oportunidad'] ?? _segunda
+                                            : widget.situations['Retomar'] ?? _retomar,
+                                        c)),
+                          ),
+                          if (widget.secondChance)
+                            PopupMenuButton<String>(
+                              onSelected: (_) async {
+                                try {
+                                  await widget.api.setTags(c, {...c.tags, 'no volver'}.toList());
+                                  if (!context.mounted) return;
+                                  setState(() => _list = [...?_list]..remove(c));
+                                  showSnack(context, '${c.name} ya no saldrá aquí');
+                                } catch (e) {
+                                  if (context.mounted) showSnack(context, '$e');
+                                }
+                              },
+                              itemBuilder: (_) => const [
+                                PopupMenuItem(value: 'no', child: Text('No volver a mostrar')),
+                              ],
+                            ),
+                        ]),
                       ),
                     ),
                 ],
