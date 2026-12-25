@@ -3390,7 +3390,13 @@ function configurarHoja() {
   }
   hojaVentas();
   hojaCatalogo();
-  carpetaCopias(); // pide el permiso de Google Drive para las copias
+  // Las copias de seguridad necesitan permiso de Google Drive. Sin él, todo
+  // lo demás se configura igual y solo quedan sin copias.
+  try {
+    carpetaCopias();
+  } catch (e) {
+    console.log('Sin permiso de Google Drive: no habrá copias de seguridad semanales. ' + e);
+  }
   hojaVideos();
   actualizarTablero();
   instalarActivadores();
