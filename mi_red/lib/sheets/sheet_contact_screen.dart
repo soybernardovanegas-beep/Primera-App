@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../widgets/common.dart';
+import 'actions_widgets.dart';
 import 'clients_screens.dart';
 import 'growth_screens.dart';
 import 'insight_screens.dart';
@@ -335,6 +336,7 @@ class _SheetContactScreenState extends State<SheetContactScreen> {
                       : Text(followUpLabel(c.nextFollowUp!)),
                 ),
               ),
+            ContactActionsCard(key: ValueKey('acciones-${c.sno}'), api: widget.api, contact: c, onChanged: _load),
             SectionCard(
               title: 'Contacto',
               icon: Icons.history_toggle_off,

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:mi_red/sheets/actions_widgets.dart';
+import 'package:mi_red/widgets/common.dart' show timeLabel;
 import 'package:mi_red/sheets/clients_screens.dart';
 import 'package:mi_red/sheets/events_screen.dart';
 import 'package:mi_red/sheets/partners_screens.dart';
@@ -1051,6 +1053,137 @@ void main() {
       expect(find.text('35 días sin moverse'), findsOneWidget);
       expect(find.text('Otra vez'), findsOneWidget);
       expect(find.text('Escribirle'), findsOneWidget);
+    });
+  });
+
+  group('próximas acciones', () {
+    setUpAll(() => initializeDateFormatting('es'));
+
+    SheetsApi fake(List<Map<String, dynamic>> sent, Object? Function(Map<String, dynamic>) reply) => SheetsApi(
+          const SheetsConnection(url: 'https://x', token: 't'),
+          client: MockClient((req) async {
+            final body = jsonDecode(req.body) as Map<String, dynamic>;
+            sent.add(body);
+            return http.Response.bytes(utf8.encode(jsonEncode({'ok': true, 'datos': reply(body)})), 200,
+                headers: {'content-type': 'application/json; charset=utf-8'});
+          }),
+        );
+
+    Future<void> settle(WidgetTester tester) async {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+    }
+
+    String clean(String s) => s.replaceAll(RegExp(r'[\u00a0\u202f]'), ' ');
+
+    test('cuándo toca cada acción', () {
+      final today = DateTime(2026, 12, 24);
+      NextAction a(String f, [String h = '']) => NextAction.fromJson({'id': 'A', 'fecha': f, 'hora': h, 'texto': 'x'});
+      expect(actionWhen(a('2026-12-24'), today), 'Hoy');
+      expect(clean(actionWhen(a('2026-12-25', '19:30'), today)), 'Mañana · ${clean(timeLabel(DateTime(2026, 12, 25, 19, 30)))}');
+      expect(actionWhen(a('2026-12-23'), today), 'Atrasada: Ayer');
+      expect(actionWhen(a('2026-12-21'), today), startsWith('Atrasada: lun'));
+      expect(a('2026-12-23').overdue(today), isTrue);
+      expect(a('2026-12-24').overdue(today), isFalse);
+      expect(a('2026-12-25', '07:05').when, DateTime(2026, 12, 25, 7, 5));
+      final t = TodayData.fromJson({
+        'hoy': '2026-12-24',
+        'acciones': [
+          {'id': 'A1', 'fecha': '2026-12-24', 'texto': 'Llamar', 'sno': '7', 'contacto': 'Laura', 'telefono': '+57 300'},
+        ],
+      });
+      expect(t.actions.single.contactName, 'Laura');
+    });
+
+    testWidgets('en la ficha: agregar una acción con fecha y marcarla hecha', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.5;
+      addTearDown(tester.view.reset);
+      final sent = <Map<String, dynamic>>[];
+      var created = false;
+      final api = fake(sent, (b) => switch (b['accion']) {
+            'acciones' => {
+                'pendientes': [
+                  {'id': 'A1', 'fecha': '2026-12-23', 'texto': 'Enviarle el video', 'sno': '7', 'fila': 9},
+                  if (created) {'id': 'A2', 'fecha': '2026-12-27', 'texto': 'Llamar', 'sno': '7', 'fila': 9},
+                ],
+                'hechas': [],
+              },
+            'guardarAccion' => () {
+                created = true;
+                return {'accion': {'id': 'A2', 'fecha': b['fecha'], 'hora': b['hora'], 'texto': b['texto'], 'sno': '7'}};
+              }(),
+            _ => {'ok': true},
+          });
+      final c = SheetContact.fromJson({'sno': '7', 'fila': 9, 'nombre': 'Laura Gómez', 'primerNombre': 'Laura'});
+      var changes = 0;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: ListView(children: [
+            ContactActionsCard(api: api, contact: c, now: DateTime(2026, 12, 24, 10), onChanged: () => changes++),
+          ]),
+        ),
+      ));
+      await settle(tester);
+      expect(sent.first['accion'], 'acciones');
+      expect(sent.first['sno'], '7');
+      expect(find.text('Enviarle el video'), findsOneWidget);
+      expect(find.text('Atrasada: Ayer'), findsOneWidget);
+
+      await tester.tap(find.text('Agregar acción'));
+      await tester.pumpAndSettle();
+      expect(find.text('Próxima acción con Laura'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Llamar'));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'En 3 días'));
+      await tester.pump();
+      await tester.tap(find.text('Guardar'));
+      await settle(tester);
+      final save = sent.firstWhere((b) => b['accion'] == 'guardarAccion');
+      expect(save['texto'], 'Llamar');
+      expect(save['fecha'], '2026-12-27');
+      expect(save['hora'], '');
+      expect(save['sno'], '7');
+      expect(save['fila'], 9);
+      expect(find.text('Llamar'), findsOneWidget);
+
+      await tester.tap(find.byType(Checkbox).first);
+      await settle(tester);
+      final done = sent.lastWhere((b) => b['accion'] == 'hacerAccion');
+      expect(done['id'], 'A1');
+      expect(done['hecha'], isTrue);
+      expect(changes, 1);
+
+      await tester.tap(find.byTooltip('Opciones de la acción').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pasar a mañana'));
+      await settle(tester);
+      final moved = sent.lastWhere((b) => b['accion'] == 'guardarAccion');
+      expect(moved['id'], 'A1');
+      expect(moved['fecha'], '2026-12-25');
+      expect(moved.containsKey('sno'), isFalse);
+    });
+
+    testWidgets('Hoy muestra las acciones con el nombre del contacto', (tester) async {
+      final api = fake([], (b) => {'ok': true});
+      final t = TodayData.fromJson({
+        'hoy': '2026-12-24',
+        'acciones': [
+          {'id': 'A1', 'fecha': '2026-12-22', 'texto': 'Llamar', 'sno': '7', 'contacto': 'Laura', 'telefono': '+57 300'},
+          {'id': 'A2', 'fecha': '2026-12-24', 'hora': '18:00', 'texto': 'Enviar video', 'sno': '8', 'contacto': 'Ana'},
+        ],
+      });
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: ListView(children: [
+            TodayActionsCard(api: api, actions: t.actions, today: t.today, onChanged: () {}, onOpenContact: (_) {}),
+          ]),
+        ),
+      ));
+      expect(find.text('Tus acciones de hoy'), findsOneWidget);
+      expect(find.text('1 atrasada'), findsOneWidget);
+      expect(find.text('Laura: Llamar'), findsOneWidget);
+      expect(find.text('Ana: Enviar video'), findsOneWidget);
+      expect(find.byTooltip('WhatsApp'), findsOneWidget);
     });
   });
 }

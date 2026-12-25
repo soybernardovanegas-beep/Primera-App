@@ -239,6 +239,7 @@ class TodayData {
     this.askReferrals = const [],
     this.lowStock = const [],
     this.quietPartners = 0,
+    this.actions = const [],
   });
 
   factory TodayData.fromJson(Map<String, dynamic> j) => TodayData(
@@ -290,6 +291,10 @@ class TodayData {
             StockItem.fromJson(Map<String, dynamic>.from(x as Map)),
         ],
         quietPartners: _int(j['sociosQuietos']),
+        actions: [
+          for (final x in (j['acciones'] as List? ?? const []))
+            NextAction.fromJson(Map<String, dynamic>.from(x as Map)),
+        ],
         videosOpened: [
           for (final x in (j['videos'] as List? ?? const []))
             VideoOpen.fromJson(Map<String, dynamic>.from(x as Map)),
@@ -329,6 +334,9 @@ class TodayData {
 
   /// Socios quietos a los que aún no les has escrito.
   final int quietPartners;
+
+  /// Próximas acciones de hoy y las atrasadas.
+  final List<NextAction> actions;
 
   /// Citas que hay que confirmar: las de mañana y las de hoy que no han pasado.
   List<SheetContact> appointmentsToConfirm(DateTime now) {
@@ -1999,4 +2007,58 @@ List<PlanPerson> parsePeopleLines(String text) {
     out.add(PlanPerson(name, phone));
   }
   return out;
+}
+
+
+/// Una próxima acción con fecha (y hora opcional) de un contacto.
+class NextAction {
+  const NextAction({
+    this.id = '',
+    required this.date,
+    this.time = '',
+    required this.text,
+    this.sno = '',
+    this.contactName = '',
+    this.row = 0,
+    this.phone = '',
+    this.done = false,
+    this.doneAt,
+  });
+
+  factory NextAction.fromJson(Map<String, dynamic> j) => NextAction(
+        id: '${j['id'] ?? ''}',
+        date: _date(j['fecha']) ?? DateTime.now(),
+        time: '${j['hora'] ?? ''}',
+        text: '${j['texto'] ?? ''}',
+        sno: '${j['sno'] ?? ''}',
+        contactName: '${j['contacto'] ?? ''}',
+        row: _int(j['fila']),
+        phone: '${j['telefono'] ?? ''}',
+        done: j['hecha'] == true,
+        doneAt: _date(j['hechaEl']),
+      );
+
+  final String id;
+  final DateTime date;
+
+  /// 'HH:mm' o ''.
+  final String time;
+  final String text;
+  final String sno;
+  final String contactName;
+  final int row;
+  final String phone;
+  final bool done;
+  final DateTime? doneAt;
+
+  bool overdue(DateTime today) => !done && DateTime(date.year, date.month, date.day)
+      .isBefore(DateTime(today.year, today.month, today.day));
+
+  /// Fecha y hora juntas (la hora es opcional).
+  DateTime get when {
+    final m = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(time);
+    return m == null
+        ? DateTime(date.year, date.month, date.day)
+        : DateTime(date.year, date.month, date.day, int.parse(m.group(1)!), int.parse(m.group(2)!));
+  }
 }

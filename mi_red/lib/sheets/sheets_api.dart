@@ -359,6 +359,40 @@ class SheetsApi {
 
   Future<void> useObjection(SavedObjection o) => _call('usarObjecion', {'fila': o.row});
 
+  // --- Próximas acciones de cada contacto ---
+
+  Future<({List<NextAction> pending, List<NextAction> done})> actions({SheetContact? contact}) async {
+    final d = Map<String, dynamic>.from(await _call('acciones', {'sno': ?contact?.sno}) as Map);
+    List<NextAction> list(Object? l) => [
+          for (final x in (l as List? ?? const [])) NextAction.fromJson(Map<String, dynamic>.from(x as Map)),
+        ];
+    return (pending: list(d['pendientes']), done: list(d['hechas']));
+  }
+
+  /// Crea (sin id) o cambia una acción. La hora es 'HH:mm' o ''.
+  Future<NextAction> saveAction({
+    String id = '',
+    SheetContact? contact,
+    required String text,
+    required DateTime date,
+    String time = '',
+  }) async {
+    final d = Map<String, dynamic>.from(await _call('guardarAccion', {
+      if (id.isNotEmpty) 'id': id,
+      if (id.isEmpty && contact != null) 'sno': contact.sno,
+      if (id.isEmpty && contact != null) 'fila': contact.row,
+      'texto': text,
+      'fecha': isoDate(date),
+      'hora': time,
+    }) as Map);
+    return NextAction.fromJson(Map<String, dynamic>.from(d['accion'] as Map));
+  }
+
+  Future<void> completeAction(NextAction a, {bool done = true}) =>
+      _call('hacerAccion', {'id': a.id, 'hecha': done, if (a.row > 0) 'fila': a.row});
+
+  Future<void> deleteAction(NextAction a) => _call('borrarAccion', {'id': a.id});
+
   // --- Referidos, seguimiento de venta, testimonios, inventario, viaje, segmentos y socios quietos ---
 
   /// list: 'postventa' o 'referidos'; result: 'bien', 'mal', 'pedido' o 'listo'.

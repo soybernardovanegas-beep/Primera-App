@@ -927,3 +927,20 @@ test('socios quietos y los que volvieron', () => {
   const p = g.promptReactivar({ nombre: 'Andrés Gómez', rango: 'Plata' }, 70, 200);
   assert.ok(/70 días/.test(p) && /Andrés/.test(p) && !/Gómez/.test(p));
 });
+
+test('próximas acciones: hora y orden', () => {
+  assert.equal(g.horaValida('7:05'), '07:05');
+  assert.equal(g.horaValida('19:30'), '19:30');
+  assert.equal(g.horaValida('25:00'), '');
+  assert.equal(g.horaValida('mañana'), '');
+  const a = [
+    { id: 'A1', fecha: '2026-12-26', hora: '', texto: 'Enviar video', creada: '2026-12-20' },
+    { id: 'A2', fecha: '2026-12-24', hora: '18:00', texto: 'Llamar', creada: '2026-12-20' },
+    { id: 'A3', fecha: '2026-12-24', hora: '09:00', texto: 'Pedir producto', creada: '2026-12-21' },
+    { id: 'A4', fecha: '2026-12-22', hora: '', texto: 'Atrasada', creada: '2026-12-19' },
+    { id: 'A5', fecha: '2026-12-23', hora: '', texto: 'Hecha', hecha: true, creada: '2026-12-19' },
+    { id: 'A6', fecha: '2026-12-24', hora: '', texto: 'Sin hora', creada: '2026-12-18' },
+  ];
+  assert.deepEqual(g.accionesPendientes(a, '2026-12-24').map((x) => x.id), ['A4', 'A3', 'A2', 'A6']);
+  assert.deepEqual(g.accionesPendientes(a, '').map((x) => x.id), ['A4', 'A3', 'A2', 'A6', 'A1']);
+});

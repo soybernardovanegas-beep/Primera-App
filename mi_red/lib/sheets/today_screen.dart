@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../widgets/common.dart';
+import 'actions_widgets.dart';
 import 'call_session_screen.dart';
 import 'clients_screens.dart';
 import 'progress_screen.dart' show GoalsStore;
@@ -377,6 +378,21 @@ class _TodayScreenState extends State<TodayScreen> {
                   ),
               ]),
             ),
+          TodayActionsCard(
+            api: widget.api,
+            actions: data.actions,
+            today: data.today,
+            onChanged: _load,
+            onOpenContact: (a) async {
+              try {
+                final c = (await widget.api.contact(SheetContact.fromJson({'sno': a.sno, 'fila': a.row, 'nombre': a.contactName}))).$1;
+                if (!mounted) return;
+                await _open(c);
+              } catch (e) {
+                if (mounted) showSnack(this.context, '$e');
+              }
+            },
+          ),
           ConfirmAppointmentsCard(api: widget.api, data: data, onChanged: _load),
           RepurchaseCard(api: widget.api, items: data.repurchases, onChanged: _load),
           ClientNoticesCard(api: widget.api, data: data, onChanged: _load),

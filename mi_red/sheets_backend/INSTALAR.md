@@ -379,3 +379,14 @@ Con la hoja ya conectada: Ajustes → **Importar contactos del celular**.
   más sin producción ni seguimientos ("Días para reactivar socios"). Gemini
   escribe un mensaje para reactivarlos; después la app te muestra si
   "volvió a moverse". En Hoy sale un aviso cuando hay socios quietos.
+
+## Próximas acciones de cada contacto
+
+- En la ficha de cada contacto, la sección **Próximas acciones** → "Agregar
+  acción": escribes qué vas a hacer (o tocas una de las rápidas: Llamar,
+  Enviarle el video…), eliges el día (Hoy, Mañana, En 3 días, En 1 semana u
+  otra fecha) y, si quieres, la hora. Un contacto puede tener varias.
+- Quedan en la pestaña nueva **Acciones** (se crea sola). En Hoy sale "Tus
+  acciones de hoy" con las de hoy y las atrasadas.
+- La casilla la marca como hecha y queda en las notas del contacto ("Hecho:
+  …"). El menú permite pasarla a mañana, a 1 semana, editarla o borrarla.

@@ -2158,6 +2158,10 @@ function ejecutar(accion, d) {
     case 'responderObjecion': return accionResponderObjecion(d);
     case 'guardarObjecion': return conBloqueo(function () { return accionGuardarObjecion(d); });
     case 'usarObjecion': return conBloqueo(function () { return accionUsarObjecion(d); });
+    case 'acciones': return accionAcciones(d);
+    case 'guardarAccion': return conBloqueo(function () { return accionGuardarAccion(d); });
+    case 'hacerAccion': return conBloqueo(function () { return accionHacerAccion(d); });
+    case 'borrarAccion': return conBloqueo(function () { return accionBorrarAccion(d); });
     case 'marcarCliente': return conBloqueo(function () { return accionMarcarCliente(d); });
     case 'agregarReferidos': return conBloqueo(function () { return accionAgregarReferidos(d); });
     case 'referidos': return accionReferidos();
@@ -2298,6 +2302,7 @@ function accionHoy() {
     }),
     mensajeConfirmarCita: String(leerConfig()['Mensaje para confirmar cita'] || ''),
     recompras: recomprasHoy(hoy, contactos),
+    acciones: accionesDeHoy(hoy, contactos),
     postVenta: avisos.postVenta,
     pedirReferidos: avisos.pedirReferidos,
     inventarioBajo: inventarioBajo(),
@@ -4882,6 +4887,130 @@ function accionMensajeReactivar(d) {
 }
 
 // ---------------------------------------------------------------------------
+// Próximas acciones con fecha
+// ---------------------------------------------------------------------------
+
+var HOJA_ACCIONES = 'Acciones';
+var ENCABEZADO_ACCIONES = ['ID', 'Fecha', 'Hora', 'Acción', 'SNo', 'Contacto', 'Hecha (Sí/No)', 'Creada', 'Hecha el'];
+
+/** Hora 'HH:mm' válida o ''. */
+function horaValida(h) {
+  var m = String(h || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return '';
+  return (m[1].length === 1 ? '0' : '') + m[1] + ':' + m[2];
+}
+
+/** Pendientes hasta "hasta" (incluidas las atrasadas), por fecha y hora. */
+function accionesPendientes(acciones, hasta) {
+  return acciones.filter(function (a) { return !a.hecha && a.fecha && (!hasta || a.fecha <= hasta); })
+    .sort(function (a, b) {
+      return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : (a.hora || '99:99') < (b.hora || '99:99') ? -1 :
+        (a.hora || '99:99') > (b.hora || '99:99') ? 1 : (a.creada < b.creada ? -1 : 1);
+    });
+}
+
+function hojaAcciones() { return crearHoja(HOJA_ACCIONES, ENCABEZADO_ACCIONES, '#cfe2f3'); }
+
+function aHora(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, zona(), 'HH:mm');
+  return horaValida(v);
+}
+
+function leerAcciones() {
+  return filasDe(libro().getSheetByName(HOJA_ACCIONES), ENCABEZADO_ACCIONES.length).map(function (r, i) {
+    return { fila: i + 2, id: String(r[0]), fecha: aISO(r[1]), hora: aHora(r[2]), texto: String(r[3]).trim(),
+      sno: String(r[4]).trim(), contacto: String(r[5]).trim(),
+      hecha: String(r[6]).trim().toLowerCase() === 'sí' || String(r[6]).trim().toLowerCase() === 'si',
+      creada: aISO(r[7]), hechaEl: aISO(r[8]) };
+  }).filter(function (a) { return a.id && a.texto; });
+}
+
+function accionParaApp(a, porSno) {
+  var c = a.sno && porSno ? porSno[a.sno] : null;
+  return { id: a.id, fecha: a.fecha, hora: a.hora, texto: a.texto, sno: a.sno, contacto: c ? c.nombre : a.contacto,
+    fila: c ? c.fila : 0, telefono: c ? c.telefono : '', hecha: a.hecha, hechaEl: a.hechaEl };
+}
+
+function indicePorSno(contactos) {
+  var r = {};
+  contactos.forEach(function (c) { r[c.sno] = c; });
+  return r;
+}
+
+/** Acciones de hoy y atrasadas (para Hoy). */
+function accionesDeHoy(hoy, contactos) {
+  var porSno = indicePorSno(contactos);
+  return accionesPendientes(leerAcciones(), hoy).slice(0, 40).map(function (a) { return accionParaApp(a, porSno); });
+}
+
+/** Todas las pendientes y las hechas de los últimos 14 días; con sno, solo las de ese contacto. */
+function accionAcciones(d) {
+  var hoy = hoyISO();
+  var sno = String(d.sno || '');
+  var todas = leerAcciones().filter(function (a) { return !sno || a.sno === sno; });
+  var porSno = indicePorSno(contactosRapidos());
+  return {
+    pendientes: accionesPendientes(todas, '').slice(0, 300).map(function (a) { return accionParaApp(a, porSno); }),
+    hechas: todas.filter(function (a) { return a.hecha && a.hechaEl && a.hechaEl >= sumarDias(hoy, -14); })
+      .sort(function (a, b) { return a.hechaEl < b.hechaEl ? 1 : -1; }).slice(0, 50)
+      .map(function (a) { return accionParaApp(a, porSno); })
+  };
+}
+
+function buscarAccion(id) {
+  var a = leerAcciones().filter(function (x) { return x.id === String(id); })[0];
+  if (!a) throw new Error('No se encontró la acción');
+  return a;
+}
+
+/** Crea o cambia una acción (texto, fecha 'aaaa-mm-dd', hora opcional, contacto opcional). */
+function accionGuardarAccion(d) {
+  var texto = String(d.texto || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  var fecha = String(d.fecha || '');
+  if (!texto) throw new Error('Escribe la acción');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) throw new Error('Elige la fecha');
+  var hora = horaValida(d.hora);
+  var h = hojaAcciones();
+  if (d.id) {
+    var a = buscarAccion(d.id);
+    h.getRange(a.fila, 2, 1, 3).setValues([[aFechaHoja(fecha), hora, texto]]);
+    h.getRange(a.fila, 3).setNumberFormat('@');
+    return { accion: accionParaApp({ id: a.id, fecha: fecha, hora: hora, texto: texto, sno: a.sno, contacto: a.contacto,
+      hecha: a.hecha, hechaEl: a.hechaEl }, indicePorSno(contactosRapidos())) };
+  }
+  var c = d.sno ? buscarContacto(d.sno, d.fila) : null;
+  if (d.sno && !c) throw new Error('No se encontró el contacto');
+  var id = nuevoId('A');
+  h.appendRow([id, aFechaHoja(fecha), hora, texto, c ? c.sno : '', c ? c.nombre : '', 'No', aFechaHoja(hoyISO()), '']);
+  h.getRange(h.getLastRow(), 3).setNumberFormat('@');
+  var nueva = { id: id, fecha: fecha, hora: hora, texto: texto, sno: c ? c.sno : '', contacto: c ? c.nombre : '',
+    hecha: false, hechaEl: '' };
+  return { accion: accionParaApp(nueva, c ? indicePorSno([c]) : null) };
+}
+
+/** Marca una acción como hecha (o la vuelve a abrir); si es de un contacto, queda en sus notas. */
+function accionHacerAccion(d) {
+  var a = buscarAccion(d.id);
+  var hecha = d.hecha !== false;
+  var hoy = hoyISO();
+  hojaAcciones().getRange(a.fila, 7, 1, 3).setValues([[hecha ? 'Sí' : 'No', aFechaHoja(a.creada || hoy), hecha ? aFechaHoja(hoy) : '']]);
+  if (hecha && a.sno) {
+    var c = buscarContacto(a.sno, d.fila);
+    if (c) {
+      var l = ddmm(hoy) + ' Hecho: ' + a.texto;
+      guardarEnContacto(c, { notas: c.notas ? c.notas + '\n' + l : l });
+    }
+  }
+  return { ok: true };
+}
+
+function accionBorrarAccion(d) {
+  var a = buscarAccion(d.id);
+  hojaAcciones().deleteRow(a.fila);
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
 // Instalación y menú
 // ---------------------------------------------------------------------------
 
@@ -5079,6 +5208,7 @@ if (typeof module !== 'undefined') {
     tablaCompetencia: tablaCompetencia, diasRestantesMes: diasRestantesMes, planRango: planRango,
     recomprasPendientes: recomprasPendientes, rellenarMensaje: rellenarMensaje, promptObjecion: promptObjecion,
     leerObjecion: leerObjecion, objecionesParecidas: objecionesParecidas,
+    horaValida: horaValida, accionesPendientes: accionesPendientes,
     clientesPorAvisar: clientesPorAvisar, rankingReferidos: rankingReferidos, sugerirTestimonios: sugerirTestimonios,
     productoDeInventario: productoDeInventario, embudoPorSegmento: embudoPorSegmento, ciudadesDe: ciudadesDe,
     contactosDeViaje: contactosDeViaje, sociosQuietos: sociosQuietos, promptReactivar: promptReactivar, quitarTelefonos: quitarTelefonos, leerPlanSocios: leerPlanSocios
