@@ -649,3 +649,11 @@ test('registro: solo se leen las filas desde la fecha pedida', () => {
   assert.equal(g.primeraDesde(f, '2026-01-01'), 0);
   assert.equal(g.primeraDesde(f, '2027-01-01'), -1);
 });
+
+test('Gemini: errores explicados y sin pensar en flash', () => {
+  assert.match(g.explicarErrorGemini(400, JSON.stringify({ error: { message: 'API key not valid. Please pass a valid API key.' } }), 'gemini-2.5-flash'), /clave de Gemini no es válida/);
+  assert.match(g.explicarErrorGemini(429, '{"error":{"message":"Resource exhausted"}}', 'x'), /cuota/);
+  assert.match(g.explicarErrorGemini(404, '{"error":{"message":"models/x is not found"}}', 'gemini-9'), /gemini-9/);
+  assert.deepEqual(g.configGemini({ temperature: 0, json: true }, 'gemini-2.5-flash').thinkingConfig, { thinkingBudget: 0 });
+  assert.equal(g.configGemini({ temperature: 0 }, 'gemini-2.5-pro').thinkingConfig, undefined);
+});

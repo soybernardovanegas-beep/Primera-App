@@ -1908,12 +1908,48 @@ function resumirConGemini(s) {
 }
 
 /** Llama a Gemini con la clave guardada; devuelve el texto o null. */
+// Por qué falló la última llamada a Gemini (para mostrarlo en la app).
+var _errorGemini = '';
+
+function mensajeGemini() {
+  return _errorGemini || 'Gemini no respondió. Inténtalo de nuevo en un momento.';
+}
+
+/** Explica en español un error de Gemini (sin la clave). */
+function explicarErrorGemini(codigo, cuerpo, modelo) {
+  var detalle = '';
+  try { detalle = String((JSON.parse(cuerpo).error || {}).message || ''); } catch (e) { detalle = String(cuerpo || ''); }
+  var d = detalle.toLowerCase();
+  if (/api[_ ]key|api key not valid|invalid api key/.test(d) || (codigo === 400 && /key/.test(d))) {
+    return 'La clave de Gemini no es válida. Crea una nueva en Google AI Studio y guárdala con el menú de la hoja Mi Red App → 2. Guardar clave de Gemini.';
+  }
+  if (codigo === 429) {
+    return 'Se acabó por ahora la cuota gratis de Gemini (por minuto o por día). Espera un rato y vuelve a intentarlo.';
+  }
+  if (codigo === 404 || /not found|is not supported/.test(d)) {
+    return 'El modelo de Gemini "' + modelo + '" no está disponible. En la pestaña "App Mi Red" pon gemini-2.5-flash en "Modelo de Gemini".';
+  }
+  if (codigo === 403) {
+    return 'Tu clave no tiene permiso para usar Gemini. Crea una clave nueva en Google AI Studio y guárdala de nuevo.';
+  }
+  if (codigo >= 500) return 'Los servidores de Gemini están ocupados. Inténtalo de nuevo en un momento.';
+  return 'Gemini respondió con un error (' + codigo + '): ' + detalle.slice(0, 160);
+}
+
+/** Opciones de generación. Los modelos "flash" no piensan (así no gastan las palabras en pensar). */
+function configGemini(opciones, modelo) {
+  var config = { temperature: opciones.temperature, maxOutputTokens: 8192 };
+  if (opciones.json) config.responseMimeType = 'application/json';
+  if (/flash/i.test(modelo)) config.thinkingConfig = { thinkingBudget: 0 };
+  return config;
+}
+
 function llamarGemini(prompt, opciones) {
+  _errorGemini = '';
   var clave = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
   if (!clave) return null;
-  var config = { temperature: opciones.temperature, maxOutputTokens: 2048 };
-  if (opciones.json) config.responseMimeType = 'application/json';
   var modelo = String(leerConfig()['Modelo de Gemini'] || 'gemini-2.5-flash').trim();
+  var config = configGemini(opciones, modelo);
   try {
     var respuesta = UrlFetchApp.fetch(
       'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelo) + ':generateContent',
@@ -1927,14 +1963,25 @@ function llamarGemini(prompt, opciones) {
       });
     if (respuesta.getResponseCode() !== 200) {
       console.warn('Gemini respondió ' + respuesta.getResponseCode() + ': ' + respuesta.getContentText().slice(0, 300));
+      _errorGemini = explicarErrorGemini(respuesta.getResponseCode(), respuesta.getContentText(), modelo);
       return null;
     }
     var datos = JSON.parse(respuesta.getContentText());
-    var partes = (((datos.candidates || [])[0] || {}).content || {}).parts || [];
-    var texto = partes.map(function (p) { return p.text || ''; }).join('').trim();
+    var candidato = (datos.candidates || [])[0] || {};
+    var partes = (candidato.content || {}).parts || [];
+    var texto = partes.filter(function (p) { return !p.thought; })
+      .map(function (p) { return p.text || ''; }).join('').trim();
+    if (!texto) {
+      var razon = candidato.finishReason || ((datos.promptFeedback || {}).blockReason) || 'sin texto';
+      console.warn('Gemini no devolvió texto: ' + razon);
+      _errorGemini = razon === 'SAFETY' || (datos.promptFeedback || {}).blockReason
+        ? 'Gemini no quiso responder esa pregunta. Prueba con otras palabras.'
+        : 'Gemini no devolvió respuesta (' + razon + '). Inténtalo de nuevo.';
+    }
     return texto || null;
   } catch (e) {
     console.warn('No se pudo llamar a Gemini: ' + e);
+    _errorGemini = 'No se pudo conectar con Gemini: ' + String(e && e.message ? e.message : e).slice(0, 120);
     return null;
   }
 }
@@ -2341,7 +2388,7 @@ function accionSugerirCalificacion(d) {
   }
   var lm = hojaContactos().getRange(c.fila, COL.senales, 1, 2).getValues()[0];
   var texto = llamarGemini(promptCalificar(c, lm[0], lm[1]), { temperature: 0.3, json: true });
-  if (!texto) throw new Error('Gemini no respondió. Inténtalo de nuevo en un momento.');
+  if (!texto) throw new Error(mensajeGemini());
   return leerSugerencia(texto);
 }
 
@@ -2581,7 +2628,7 @@ function accionPreguntar(d) {
   var segmentos = {};
   contactos.forEach(function (c) { if (c.segmento) segmentos[c.segmento] = true; });
   var texto = llamarGemini(promptPregunta(pregunta, hoy, Object.keys(segmentos)), { temperature: 0, json: true });
-  if (!texto) throw new Error('Gemini no respondió. Inténtalo de nuevo en un momento.');
+  if (!texto) throw new Error(mensajeGemini());
   var filtro;
   try {
     filtro = JSON.parse(String(texto).replace(/^```(json)?/i, '').replace(/```\s*$/, '').trim());
@@ -2696,7 +2743,7 @@ function accionIdeaEstado(d) {
   var salto = guardada && guardada.fecha === hoy ? (guardada.salto || 0) + 1 : 0;
   var tema = temaDelDia(hoy, salto);
   var texto = llamarGemini(promptEstado(tema), { temperature: 0.9 });
-  if (!texto) throw new Error('Gemini no respondió. Inténtalo de nuevo en un momento.');
+  if (!texto) throw new Error(mensajeGemini());
   var idea = { fecha: hoy, tema: tema, texto: texto.replace(/\*\*/g, '').replace(/^"|"$/g, '').trim(), salto: salto };
   props.setProperty('IDEA_ESTADO', JSON.stringify(idea));
   return idea;
@@ -2873,7 +2920,7 @@ function accionResumenContacto(d) {
   var historial = leerRegistros().filter(function (r) { return r.sno === c.sno; });
   var senales = hojaContactos().getRange(c.fila, COL.senales).getValue();
   var texto = llamarGemini(promptPersona(c, historial, senales), { temperature: 0.3 });
-  if (!texto) throw new Error('Gemini no respondió. Inténtalo de nuevo en un momento.');
+  if (!texto) throw new Error(mensajeGemini());
   return { texto: texto.replace(/\*\*/g, '').trim() };
 }
 
@@ -3048,7 +3095,7 @@ function accionInterpretarNota(d) {
   var canal = d.canal === 'whatsapp' ? 'whatsapp' : 'llamada';
   var hoy = hoyISO();
   var respuesta = llamarGemini(promptNota(c, texto, canal, hoy), { temperature: 0.2, json: true });
-  if (!respuesta) throw new Error('Gemini no respondió. Inténtalo de nuevo en un momento.');
+  if (!respuesta) throw new Error(mensajeGemini());
   return leerNota(respuesta, canal, hoy);
 }
 
@@ -3513,6 +3560,7 @@ if (typeof module !== 'undefined') {
     numerosPeriodo: numerosPeriodo, temperatura: temperatura, nivelTemperatura: nivelTemperatura,
     segundaOportunidad: segundaOportunidad, promptPregunta: promptPregunta, aplicarPregunta: aplicarPregunta,
     porSemana: porSemana, correoResumenSemanal: correoResumenSemanal, htmlVideo: htmlVideo, finDeMes: finDeMes, temaDelDia: temaDelDia, promptEstado: promptEstado, promptPersona: promptPersona,
-    resumenVentas: resumenVentas, mesAnterior: mesAnterior, valorNumero: valorNumero, primeraDesde: primeraDesde
+    resumenVentas: resumenVentas, mesAnterior: mesAnterior, valorNumero: valorNumero, primeraDesde: primeraDesde,
+    explicarErrorGemini: explicarErrorGemini, configGemini: configGemini
   };
 }
