@@ -3400,17 +3400,11 @@ function configurarHoja() {
   hojaVideos();
   actualizarTablero();
   instalarActivadores();
-  // Desde el editor de Apps Script no hay ventanas: ahí el aviso sale en el registro.
-  try {
-    SpreadsheetApp.getUi();
-  } catch (e) {
-    console.log('Listo: la hoja quedó configurada para Mi Red Sheets.');
-    return;
-  }
-  SpreadsheetApp.getUi().alert('Listo',
-    'La hoja quedó configurada para Mi Red Sheets.\n\nSiguiente paso: publica el programa como ' +
-    'aplicación web (Implementar → Nueva implementación) y luego usa el menú ' +
-    '"Mi Red App → Ver datos de conexión para la app".', SpreadsheetApp.getUi().ButtonSet.OK);
+  // Aviso que no detiene el programa (un alert espera a que alguien toque
+  // Aceptar en la hoja y, ejecutado desde el editor, agotaba el tiempo).
+  console.log('Listo: la hoja quedó configurada para Mi Red Sheets.');
+  libro().toast('La hoja quedó configurada. Siguiente paso: Implementar → nueva versión de la aplicación web.',
+    'Mi Red: listo ✅', 15);
 }
 
 function crearHoja(nombre, encabezado, color) {
