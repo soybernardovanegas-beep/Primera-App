@@ -3333,6 +3333,13 @@ function configurarHoja() {
   hojaVideos();
   actualizarTablero();
   instalarActivadores();
+  // Desde el editor de Apps Script no hay ventanas: ahí el aviso sale en el registro.
+  try {
+    SpreadsheetApp.getUi();
+  } catch (e) {
+    console.log('Listo: la hoja quedó configurada para Mi Red Sheets.');
+    return;
+  }
   SpreadsheetApp.getUi().alert('Listo',
     'La hoja quedó configurada para Mi Red Sheets.\n\nSiguiente paso: publica el programa como ' +
     'aplicación web (Implementar → Nueva implementación) y luego usa el menú ' +
