@@ -6,6 +6,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mi_red/sheets/events_screen.dart';
 import 'package:mi_red/sheets/partners_screens.dart';
+import 'package:mi_red/sheets/team_screens.dart';
+import 'package:mi_red/sheets/sheets_reminders.dart';
 import 'package:excel/excel.dart';
 import 'package:mi_red/sheets/achievements.dart';
 import 'package:mi_red/sheets/report_pdf.dart';
@@ -595,6 +597,225 @@ void main() {
       await tester.tap(find.text('Guardar todo'));
       await tester.pump();
       expect(sent.where((b) => b['accion'] == 'aplicarPlanSocios'), isEmpty);
+    });
+  });
+
+  group('mejoras 8', () {
+    setUpAll(() => initializeDateFormatting('es'));
+
+    SheetsApi fake(List<Map<String, dynamic>> sent, Object? Function(Map<String, dynamic>) reply) => SheetsApi(
+          const SheetsConnection(url: 'https://x', token: 't'),
+          client: MockClient((req) async {
+            final body = jsonDecode(req.body) as Map<String, dynamic>;
+            sent.add(body);
+            return http.Response.bytes(utf8.encode(jsonEncode({'ok': true, 'datos': reply(body)})), 200,
+                headers: {'content-type': 'application/json; charset=utf-8'});
+          }),
+        );
+
+    Future<void> settle(WidgetTester tester) async {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+    }
+
+    void bigScreen(WidgetTester tester) {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.5;
+      addTearDown(tester.view.reset);
+    }
+
+    test('citas por confirmar, mensaje y aviso del día anterior', () {
+      final t = TodayData.fromJson({
+        'hoy': '2026-12-24',
+        'mensajeConfirmarCita': 'Hola {nombre}, ¿confirmamos {cuando} a las {hora}?',
+        'citas': [
+          {'sno': '1', 'nombre': 'Ana Ruiz', 'primerNombre': 'Ana', 'cita': '2026-12-25 19:00'},
+          {'sno': '2', 'nombre': 'Beto', 'cita': '2026-12-25 10:00', 'citaConfirmada': true},
+          {'sno': '3', 'nombre': 'Caro', 'cita': '2026-12-24 08:00'},
+          {'sno': '4', 'nombre': 'Dani', 'cita': '2026-12-28 08:00'},
+          {'sno': '5', 'nombre': 'Eva', 'cita': '2026-12-24 20:00'},
+        ],
+        'recompras': [
+          {'clave': 's:7', 'nombre': 'Ana Ruiz', 'ultima': '2026-11-20', 'dias': 34, 'producto': 'Café', 'telefono': '+57 300', 'mensaje': 'Hola Ana'},
+        ],
+      });
+      final list = t.appointmentsToConfirm(DateTime(2026, 12, 24, 9));
+      expect(list.map((c) => c.name), ['Ana Ruiz', 'Eva']);
+      final m = confirmMessage(t.confirmTemplate, list.first, t.today).replaceAll(RegExp(r'[\u00a0\u202f]'), ' ');
+      expect(m, 'Hola Ana, ¿confirmamos de mañana a las 7:00 p. m.?');
+      expect(confirmMessage('', list.last, t.today), contains('de hoy'));
+      expect(t.repurchases.single.lastSaleIso, '2026-11-20');
+      expect(t.repurchases.single.days, 34);
+      expect(SheetsReminders.dayBeforeReminder(DateTime(2026, 12, 26, 19), DateTime(2026, 12, 24, 9)), DateTime(2026, 12, 25, 18));
+      expect(SheetsReminders.dayBeforeReminder(DateTime(2026, 12, 25, 19), DateTime(2026, 12, 24, 19)), isNull);
+      final n = NoteSuggestion.fromJson({'resultado': 'contesto', 'estado': 'Agendado', 'cita': '2026-12-29 19:00'});
+      expect(n.appointment, DateTime(2026, 12, 29, 19));
+    });
+
+    test('ranking y texto de la competencia', () {
+      final rows = [
+        for (final r in [
+          {'id': 'S1', 'nombre': 'Andrés', 'puntos': 120, 'inscritos': 0, 'seguimientos': 3},
+          {'id': 'S2', 'nombre': 'Pedro', 'puntos': 80, 'inscritos': 2, 'seguimientos': 5},
+          {'id': 'S3', 'nombre': 'Luisa', 'puntos': 0, 'inscritos': 0, 'seguimientos': 0},
+        ])
+          CompetitionRow.fromJson(r),
+      ];
+      expect(competitionRanking(rows, CompetitionCategory.points).map((r) => r.name), ['Andrés', 'Pedro']);
+      expect(competitionRanking(rows, CompetitionCategory.signups).map((r) => r.name), ['Pedro']);
+      final text = competitionText('2026-12', CompetitionCategory.followUps,
+          competitionRanking(rows, CompetitionCategory.followUps));
+      expect(text, contains('🥇 Pedro: 5 seguimientos'));
+      expect(text, contains('🥈 Andrés: 3 seguimientos'));
+      expect(text, isNot(contains('Luisa')));
+    });
+
+    test('socio con patrocinador y plan de Gemini con "entró con"', () {
+      final p = Partner.fromJson({'id': 'S2', 'nombre': 'Pedro', 'socioDe': 'S1', 'socioDeNombre': 'Andrés',
+        'resumen': {'equipo': 1, 'equipoTotal': 2, 'mesGrupo': {'puntos': 200}}});
+      expect(p.direct, isFalse);
+      expect(p.summary.teamTotal, 2);
+      expect(p.summary.groupMonth.points, 200);
+      final a = PartnerPlanAction.fromJson({'tipo': 'socio', 'nombre': 'Luisa', 'socioDe': '', 'socioDeNombre': 'Pedro',
+        'socioDeNuevo': true, 'id': ''});
+      final j = a.toJson(isoDate);
+      expect(j['socioDeNombre'], 'Pedro');
+      expect(j['socioDeNuevo'], isTrue);
+    });
+
+    testWidgets('competencia: cambia de categoría', (tester) async {
+      bigScreen(tester);
+      final sent = <Map<String, dynamic>>[];
+      final api = fake(sent, (b) => {
+            'mes': '2026-12',
+            'socios': [
+              {'id': 'S1', 'nombre': 'Andrés', 'puntos': 120, 'inscritos': 0, 'seguimientos': 3},
+              {'id': 'S2', 'nombre': 'Pedro', 'puntos': 80, 'inscritos': 2, 'seguimientos': 5},
+            ],
+          });
+      await tester.pumpWidget(MaterialApp(home: CompetitionScreen(api: api, now: DateTime(2026, 12, 24))));
+      await settle(tester);
+      expect(sent.single['accion'], 'competencia');
+      expect(sent.single['mes'], '2026-12');
+      expect(find.text('120 pts'), findsOneWidget);
+      await tester.tap(find.text('Inscritos'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 inscritos'), findsOneWidget);
+      expect(find.text('Andrés'), findsNothing);
+      await tester.tap(find.text('Mes pasado'));
+      await settle(tester);
+      expect(sent.last['mes'], '2026-11');
+    });
+
+    testWidgets('plan de rango', (tester) async {
+      bigScreen(tester);
+      final sent = <Map<String, dynamic>>[];
+      final api = fake(sent, (b) => {
+            'rango': 'Plata',
+            'requisitos': {'personal': 100, 'grupo': 500, 'activos': 2, 'umbral': 100},
+            'plan': {
+              'personal': 60, 'grupo': 260, 'activos': 1, 'diasRestantes': 7, 'semanasRestantes': 1,
+              'faltan': {'personal': 40, 'grupo': 240, 'activos': 1}, 'porSemana': {'personal': 40, 'grupo': 240},
+              'cumple': false,
+              'aportes': [{'nombre': 'Andrés', 'puntos': 120, 'porcentaje': 46, 'directo': true}],
+              'cercaDeActivo': [{'nombre': 'Marta', 'puntos': 60, 'faltan': 40}],
+            },
+            'misPuntos': [{'fecha': '2026-12-20', 'cantidad': 60, 'notas': 'pedido'}],
+          });
+      await tester.pumpWidget(MaterialApp(home: RankPlanScreen(api: api)));
+      await settle(tester);
+      expect(find.text('Rumbo a Plata'), findsOneWidget);
+      expect(find.text('60 de 100 pts'), findsOneWidget);
+      expect(find.text('1 de 2 socios'), findsOneWidget);
+      expect(find.textContaining('Faltan 240 pts'), findsOneWidget);
+      expect(find.text('Marta'), findsOneWidget);
+    });
+
+    Finder selectable(String text) =>
+        find.byWidgetPredicate((w) => w is SelectableText && w.data == text);
+
+    testWidgets('me dijo…: responde y guarda la que sirvió', (tester) async {
+      bigScreen(tester);
+      final sent = <Map<String, dynamic>>[];
+      final api = fake(sent, (b) => switch (b['accion']) {
+            'objeciones' => [{'fila': 2, 'objecion': 'Eso es pirámide', 'respuesta': 'Te entiendo…', 'veces': 4}],
+            'responderObjecion' => {
+                'respuestas': ['Te entiendo, Ana. ¿Qué te preocupa?', 'Claro.', '¿Y si lo vemos juntos?'],
+                'parecidas': [],
+              },
+            _ => {'ok': true},
+          });
+      final c = SheetContact.fromJson({'sno': '7', 'fila': 9, 'nombre': 'Ana Ruiz', 'primerNombre': 'Ana', 'telefono': '+57 300 111 2233'});
+      await tester.pumpWidget(MaterialApp(home: ObjectionsScreen(api: api, contact: c)));
+      await settle(tester);
+      expect(find.text('Me dijo Ana…'), findsOneWidget);
+      expect(selectable('Te entiendo…'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'no tengo plata');
+      await tester.tap(find.text('¿Qué le respondo?'));
+      await settle(tester);
+      expect(sent.last['sno'], '7');
+      expect(selectable('Te entiendo, Ana. ¿Qué te preocupa?'), findsOneWidget);
+      await tester.tap(find.text('Me sirvió').first);
+      await settle(tester);
+      final g = sent.firstWhere((b) => b['accion'] == 'guardarObjecion');
+      expect(g['objecion'], 'no tengo plata');
+      expect(g['respuesta'], 'Te entiendo, Ana. ¿Qué te preocupa?');
+      expect(find.text('Guardada'), findsOneWidget);
+    });
+
+    testWidgets('tarjetas de Hoy: confirmar cita y recompra', (tester) async {
+      bigScreen(tester);
+      final sent = <Map<String, dynamic>>[];
+      final api = fake(sent, (b) => b['accion'] == 'confirmarCita'
+          ? {'contacto': {'sno': '1', 'nombre': 'Ana Ruiz', 'citaConfirmada': true}}
+          : {'ok': true});
+      final data = TodayData.fromJson({
+        'hoy': '2026-12-24',
+        'citas': [{'sno': '1', 'fila': 3, 'nombre': 'Ana Ruiz', 'cita': '2026-12-25 19:00'}],
+        'recompras': [{'clave': 'n:jorge', 'nombre': 'Don Jorge', 'ultima': '2026-11-28', 'dias': 26, 'producto': 'Cocoa'}],
+      });
+      var reloads = 0;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: ListView(children: [
+            ConfirmAppointmentsCard(api: api, data: data, onChanged: () => reloads++, now: DateTime(2026, 12, 24, 9)),
+            RepurchaseCard(api: api, items: data.repurchases, onChanged: () => reloads++),
+          ]),
+        ),
+      ));
+      expect(find.text('Confirma tus citas'), findsOneWidget);
+      expect(find.text('Don Jorge'), findsOneWidget);
+      expect(find.textContaining('Cocoa · hace 26 días'), findsOneWidget);
+      await tester.tap(find.text('Confirmó'));
+      await settle(tester);
+      expect(sent.last['accion'], 'confirmarCita');
+      expect(sent.last['sno'], '1');
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ya compró / no quiere'));
+      await settle(tester);
+      expect(sent.last['accion'], 'recompra');
+      expect(sent.last['clave'], 'n:jorge');
+      expect(sent.last['ultima'], '2026-11-28');
+      expect(sent.last['accion'] == 'recompra' ? sent.last['dias'] : null, 5);
+      expect(reloads, 2);
+    });
+
+    testWidgets('el panel muestra solo los socios directos', (tester) async {
+      bigScreen(tester);
+      final api = fake([], (b) => {
+            'hoy': '2026-12-24',
+            'socios': [
+              {'id': 'S1', 'nombre': 'Andrés', 'resumen': {'equipoTotal': 1, 'mesGrupo': {'puntos': 200}}},
+              {'id': 'S2', 'nombre': 'Pedro', 'socioDe': 'S1', 'socioDeNombre': 'Andrés', 'resumen': {}},
+            ],
+            'totales': {},
+          });
+      await tester.pumpWidget(MaterialApp(home: PartnersScreen(api: api)));
+      await settle(tester);
+      expect(find.text('Andrés'), findsOneWidget);
+      expect(find.text('Pedro'), findsNothing);
+      expect(find.textContaining('1 en su equipo · 200 pts del grupo'), findsOneWidget);
     });
   });
 }

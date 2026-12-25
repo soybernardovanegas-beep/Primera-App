@@ -5,6 +5,7 @@ import 'growth_screens.dart';
 import 'insight_screens.dart';
 import 'sales_screen.dart';
 import 'sheets_api.dart';
+import 'team_screens.dart' show ObjectionsScreen;
 import 'sheets_extras.dart';
 import 'sheets_models.dart';
 import 'sheets_widgets.dart';
@@ -227,6 +228,12 @@ class _SheetContactScreenState extends State<SheetContactScreen> {
                 },
                 icon: const Icon(Icons.rocket_launch_outlined),
                 label: const Text('Plan de arranque'),
+              ),
+              TextButton.icon(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => ObjectionsScreen(api: widget.api, contact: _contact))),
+                icon: const Icon(Icons.record_voice_over_outlined),
+                label: const Text('Me dijo…'),
               ),
               TextButton.icon(
                 onPressed: () async {

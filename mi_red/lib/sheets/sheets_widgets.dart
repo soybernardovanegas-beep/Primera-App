@@ -304,6 +304,7 @@ class _LogResultSheetState extends State<_LogResultSheet> with WidgetsBindingObs
   ContactResult? _result;
   String _status = 'Respondió';
   DateTime? _nextDate;
+  DateTime? _appointment;
   bool _saving = false;
   bool _thinking = false;
 
@@ -336,10 +337,16 @@ class _LogResultSheetState extends State<_LogResultSheet> with WidgetsBindingObs
         if (s.note.isNotEmpty) _noteController.text = s.note;
         if (s.nextDate != null) _nextDate = s.nextDate;
         if (s.nextStep.isNotEmpty) _stepController.text = s.nextStep;
+        if (s.appointment != null) {
+          _appointment = s.appointment;
+          _status = 'Agendado';
+        }
       });
-      showSnack(context, s.result == null
-          ? 'Gemini ordenó la nota. Elige cómo te fue y guarda.'
-          : 'Gemini llenó el resultado ✨ Revísalo y guarda.');
+      showSnack(context, s.appointment != null
+          ? 'Gemini entendió la cita 📅 Revísala y guarda: queda en tu calendario.'
+          : s.result == null
+              ? 'Gemini ordenó la nota. Elige cómo te fue y guarda.'
+              : 'Gemini llenó el resultado ✨ Revísalo y guarda.');
     } catch (e) {
       if (mounted) showSnack(context, '$e Tu texto quedó en la nota.');
     } finally {
@@ -422,6 +429,12 @@ class _LogResultSheetState extends State<_LogResultSheet> with WidgetsBindingObs
         nextDate: _nextDate,
         nextStep: _stepController.text,
       );
+      final at = _appointment;
+      if (at != null && _answered && at.isAfter(DateTime.now()) && mounted) {
+        final scheduled = await scheduleAppointmentAt(context, widget.api, updated, at);
+        if (mounted) Navigator.of(context).pop(scheduled ?? updated);
+        return;
+      }
       if (mounted) Navigator.of(context).pop(updated);
     } on QueuedOffline {
       if (mounted) Navigator.of(context).pop(widget.contact.pendingSync(DateTime.now()));
@@ -527,6 +540,27 @@ class _LogResultSheetState extends State<_LogResultSheet> with WidgetsBindingObs
                     ),
                 ],
               ),
+              if (_appointment != null) ...[
+                const SizedBox(height: 12),
+                InputChip(
+                  avatar: const Icon(Icons.event_available, color: gold),
+                  label: Text('Cita: ${appointmentLabel(_appointment!)}'),
+                  onPressed: () async {
+                    final a = _appointment!;
+                    final date = await showDatePicker(
+                      context: this.context,
+                      initialDate: a,
+                      firstDate: DateTime.now(),
+                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                    );
+                    if (date == null || !mounted) return;
+                    final time = await showTimePicker(context: this.context, initialTime: TimeOfDay.fromDateTime(a));
+                    if (time == null) return;
+                    setState(() => _appointment = DateTime(date.year, date.month, date.day, time.hour, time.minute));
+                  },
+                  onDeleted: () => setState(() => _appointment = null),
+                ),
+              ],
             ],
             if (_result != null || _noteController.text.trim().isNotEmpty) ...[
               const SizedBox(height: 16),
@@ -720,6 +754,16 @@ Future<SheetContact?> scheduleAppointment(
   );
   if (time == null || !context.mounted) return null;
   final at = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+  return scheduleAppointmentAt(context, api, c, at);
+}
+
+/// Agenda la cita en una fecha y hora ya elegidas (hoja + Google Calendar).
+Future<SheetContact?> scheduleAppointmentAt(
+  BuildContext context,
+  SheetsApi api,
+  SheetContact c,
+  DateTime at,
+) async {
   showSnack(context, 'Agendando…');
   try {
     final r = await api.schedule(c, at);

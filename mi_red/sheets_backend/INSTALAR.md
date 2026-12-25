@@ -321,3 +321,32 @@ Con la hoja ya conectada: Ajustes → **Importar contactos del celular**.
 - Los seguimientos de socios siguen los días 1, 3 y 7 desde la presentación
   y no se mezclan con tus contactos ni con tu bloque del día. En Hoy aparece
   un aviso cuando alguno toca.
+
+## Ronda 8: recompra, llamada hablada, objeciones, rango, equipo, competencia y citas
+
+- **Recompra**: en Hoy sale "Les toca volver a comprar" con los clientes de la
+  pestaña Ventas cuya última compra fue hace 25 días o más (se cambia en "App
+  Mi Red" → "Días para recompra"; el texto, en "Mensaje de recompra"). Al
+  escribirles por WhatsApp se recuerda otra vez en 5 días si no compran; "Ya
+  compró / no quiere" lo quita hasta la próxima venta.
+- **Registrar la llamada hablando**: en "¿Cómo te fue?" toca "Dictar cómo te
+  fue". Si dices algo como "quedamos el martes a las 7 de la noche", Gemini
+  marca Agendado y al guardar crea la cita en la hoja y en Google Calendar.
+- **Me dijo…** (en Hoy y en la ficha de cada contacto): dicta la objeción y
+  Gemini da 3 respuestas cortas. Las que sirvan se guardan con "Me sirvió" en
+  la pestaña **Objeciones** y la próxima vez salen primero.
+- **Plan de rango** (Socios → bandera): escribe lo que pide tu siguiente rango
+  (puntos personales, de grupo y socios activos). Muestra cuánto falta, cuánto
+  por semana, quién aporta y qué socios están cerca de quedar activos. Tus
+  puntos se registran con "Mis puntos" (quedan en "Producción de socios" como
+  "Yo").
+- **Segunda generación**: cada socio tiene "Entró con" (columna "Socio de
+  (ID)" en la pestaña Socios, se agrega sola). El panel muestra tus socios
+  directos; en la ficha de cada uno, la pestaña **Equipo** muestra los suyos y
+  la producción del grupo. A Gemini se le puede decir "Pedro entró con Andrés".
+- **Competencia del mes** (Socios → trofeo): ranking por puntos, inscritos o
+  seguimientos, este mes o el pasado, para compartir como imagen.
+- **Confirmar citas**: en Hoy sale "Confirma tus citas" con las de hoy y
+  mañana: botón de WhatsApp con el mensaje ("Mensaje para confirmar cita") y
+  "Confirmó". Con los avisos de citas activos llega un aviso a las 6 p. m. del
+  día anterior y otro 1 hora antes.

@@ -346,7 +346,7 @@ test('nota por voz: el prompt y lo que devuelve Gemini se validan', () => {
   assert.match(p, /Pedro/);
   assert.doesNotMatch(p, /3201112233/);
   const n = g.leerNota('```json\n{"resultado":"contesto","estado":"Interesado","nota":"Le interesa el café","proximaFecha":"2026-12-25","proximoPaso":"Llamar"}\n```', 'llamada', '2026-12-23');
-  assert.deepEqual(n, { resultado: 'contesto', estado: 'Interesado', nota: 'Le interesa el café', proximaFecha: '2026-12-25', proximoPaso: 'Llamar' });
+  assert.deepEqual(n, { cita: '', resultado: 'contesto', estado: 'Interesado', nota: 'Le interesa el café', proximaFecha: '2026-12-25', proximoPaso: 'Llamar' });
   // Resultado de otro canal, estado sin contestar y fecha pasada se descartan.
   const malo = g.leerNota('{"resultado":"enviado","estado":"Inscrito","proximaFecha":"2026-01-01"}', 'llamada', '2026-12-23');
   assert.equal(malo.resultado, '');
@@ -734,4 +734,109 @@ test('socios: la instrucción de Gemini se valida y los teléfonos no salen', ()
   assert.ok(plan.avisos.some((m) => /Pedro/.test(m)));
   assert.throws(() => g.leerPlanSocios('{"acciones":[]}', '2026-12-24', socios, []), /No encontré/);
   assert.throws(() => g.leerPlanSocios('nada', '2026-12-24', socios, []), /No entendí/);
+});
+
+test('socios de segunda generación y competencia', () => {
+  const socios = [
+    { id: 'S1', nombre: 'Andrés', socioDe: '' }, { id: 'S2', nombre: 'Pedro', socioDe: 'S1' },
+    { id: 'S3', nombre: 'Luisa', socioDe: 'S2' }, { id: 'S4', nombre: 'Marta', socioDe: '' },
+  ];
+  assert.deepEqual(g.equipoDe(socios, 'S1'), ['S2', 'S3']);
+  assert.deepEqual(g.equipoDe(socios, 'S4'), []);
+  assert.equal(g.haceCirculo(socios, 'S1', 'S3'), true);
+  assert.equal(g.haceCirculo(socios, 'S1', 'S1'), true);
+  assert.equal(g.haceCirculo(socios, 'S3', 'S4'), false);
+  assert.equal(g.haceCirculo(socios, 'S1', ''), false);
+  const prod = [
+    { socioId: 'S1', fecha: '2026-12-05', tipo: 'Puntos', cantidad: 100 },
+    { socioId: 'S2', fecha: '2026-12-06', tipo: 'Inscripción', cantidad: 1 },
+    { socioId: 'S2', fecha: '2026-11-06', tipo: 'Puntos', cantidad: 500 },
+  ];
+  const seg = [
+    { socioId: 'S2', estado: 'Inscrito', creado: '2026-11-20', actualizado: '2026-12-10' },
+    { socioId: 'S2', estado: 'Presentado', creado: '2026-12-11', actualizado: '2026-12-11' },
+    { socioId: 'S1', estado: 'Presentado', creado: '2026-11-01', actualizado: '2026-11-02' },
+  ];
+  const t = g.tablaCompetencia(socios, seg, prod, '2026-12');
+  const pedro = t.find((x) => x.id === 'S2');
+  assert.equal(pedro.inscritos, 2);
+  assert.equal(pedro.seguimientos, 2);
+  assert.equal(pedro.nuevos, 1);
+  assert.equal(pedro.puntos, 0);
+  assert.equal(t.find((x) => x.id === 'S1').puntos, 100);
+  assert.equal(t.find((x) => x.id === 'S1').seguimientos, 0);
+});
+
+test('plan de rango', () => {
+  assert.equal(g.diasRestantesMes('2026-12-25'), 7);
+  assert.equal(g.diasRestantesMes('2027-02-01'), 28);
+  const socios = [
+    { id: 'S1', nombre: 'Andrés', puntos: 120, directo: true },
+    { id: 'S2', nombre: 'Pedro', puntos: 40, directo: false },
+    { id: 'S3', nombre: 'Marta', puntos: 60, directo: true },
+    { id: 'S4', nombre: 'Lucía', puntos: 0, directo: true },
+  ];
+  const p = g.planRango({ personal: 100, grupo: 1000, activos: 3, umbral: 100 }, 50, socios, '2026-12-10');
+  assert.equal(p.grupo, 270);
+  assert.equal(p.activos, 1);
+  assert.deepEqual(p.faltan, { personal: 50, grupo: 730, activos: 2 });
+  assert.equal(p.diasRestantes, 22);
+  assert.equal(p.semanasRestantes, 4);
+  assert.deepEqual(p.porSemana, { personal: 13, grupo: 183 });
+  assert.equal(p.cumple, false);
+  assert.deepEqual(p.aportes.map((a) => a.nombre), ['Andrés', 'Marta', 'Pedro']);
+  assert.equal(p.aportes[0].porcentaje, 44);
+  assert.deepEqual(p.cercaDeActivo.map((a) => [a.nombre, a.faltan]), [['Marta', 40], ['Lucía', 100]]);
+  const ok = g.planRango({ personal: 50, grupo: 200, activos: 1, umbral: 100 }, 50, socios, '2026-12-10');
+  assert.equal(ok.cumple, true);
+  assert.equal(g.planRango({}, 0, [], '2026-12-10').cumple, false);
+});
+
+test('recompra de clientes', () => {
+  const ventas = [
+    { fila: 2, fecha: '2026-11-20', tipo: 'Venta', sno: '7', nombre: 'Ana Ruiz', producto: 'Café 3 en 1' },
+    { fila: 3, fecha: '2026-11-25', tipo: 'Venta', sno: '', nombre: 'don Jorge', producto: 'Ganocafé' },
+    { fila: 4, fecha: '2026-12-15', tipo: 'Venta', sno: '', nombre: 'Don  Jorge', producto: 'Cocoa' },
+    { fila: 5, fecha: '2026-11-28', tipo: 'Comisión', sno: '', nombre: '', producto: '' },
+    { fila: 6, fecha: '2026-06-01', tipo: 'Venta', sno: '9', nombre: 'Vieja', producto: 'X' },
+  ];
+  const r = g.recomprasPendientes(ventas, '2026-12-20', 25, {});
+  assert.deepEqual(r.map((x) => [x.nombre, x.dias, x.producto]), [['Ana Ruiz', 30, 'Café 3 en 1']]);
+  // Posponer hasta el 25 la oculta; después vuelve. "Listo" la oculta hasta una venta nueva.
+  assert.equal(g.recomprasPendientes(ventas, '2026-12-20', 25, { 's:7': { ultima: '2026-11-20', hasta: '2026-12-25' } }).length, 0);
+  assert.equal(g.recomprasPendientes(ventas, '2026-12-26', 25, { 's:7': { ultima: '2026-11-20', hasta: '2026-12-25' } }).length, 1);
+  assert.equal(g.recomprasPendientes(ventas, '2026-12-20', 25, { 's:7': { ultima: '2026-11-20', listo: true } }).length, 0);
+  assert.equal(g.recomprasPendientes(ventas, '2026-12-20', 25, { 's:7': { ultima: '2026-10-01', listo: true } }).length, 1);
+  assert.equal(g.rellenarMensaje('Hola {nombre}, ¿y {producto}? {otro}', { nombre: 'Ana', producto: 'el café' }),
+    'Hola Ana, ¿y el café? {otro}');
+});
+
+test('objeciones', () => {
+  const p = g.promptObjecion('no tengo plata, llámame al 300 123 4567', { nombre: 'Ana Ruiz', segmento: 'Mamá', estado: 'Interesado', notas: '' });
+  assert.ok(!/300 123/.test(p));
+  assert.ok(/curan/.test(p));
+  assert.deepEqual(g.leerObjecion('```json\n{"respuestas":["Te entiendo **mucho**.","B","C","D"]}\n```'), ['Te entiendo mucho.', 'B', 'C']);
+  assert.throws(() => g.leerObjecion('{"respuestas":[]}'), /no devolvió/);
+  const guardadas = [
+    { fila: 2, objecion: 'No tengo dinero', respuesta: 'R1', veces: 1 },
+    { fila: 3, objecion: 'Eso es una pirámide', respuesta: 'R2', veces: 5 },
+    { fila: 4, objecion: 'No tengo tiempo ni dinero ahora', respuesta: 'R3', veces: 2 },
+  ];
+  assert.deepEqual(g.objecionesParecidas(guardadas, 'uy no, ahorita no tengo dinero').map((x) => x.fila), [4, 2]);
+  assert.deepEqual(g.objecionesParecidas(guardadas, '¿eso no es pirámides?').map((x) => x.fila), [3]);
+  assert.deepEqual(g.objecionesParecidas(guardadas, 'no'), []);
+});
+
+test('nota dictada con cita', () => {
+  const j = (o) => JSON.stringify(o);
+  const n = g.leerNota(j({ resultado: 'contesto', estado: 'Interesado', nota: 'Quiere ver precios', proximaFecha: '',
+    proximoPaso: '', cita: { fecha: '2026-12-29', hora: '7:00' } }), 'llamada', '2026-12-24');
+  assert.equal(n.cita, '2026-12-29 07:00');
+  assert.equal(n.estado, 'Agendado');
+  const sin = g.leerNota(j({ resultado: 'no_contesto', cita: { fecha: '2026-12-29', hora: '19:00' } }), 'llamada', '2026-12-24');
+  assert.equal(sin.cita, '');
+  const mala = g.leerNota(j({ resultado: 'contesto', estado: 'Respondió', cita: { fecha: '2026-12-01', hora: '19:00' } }), 'llamada', '2026-12-24');
+  assert.equal(mala.cita, '');
+  assert.equal(mala.estado, 'Respondió');
+  assert.ok(/"cita"/.test(g.promptNota({ nombre: 'Ana' }, 'quedamos el martes a las 7', 'llamada', '2026-12-24')));
 });

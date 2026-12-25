@@ -7,7 +7,8 @@ import 'progress_screen.dart' show GoalsStore;
 import 'sheets_models.dart';
 
 /// Recordatorios en el teléfono de Mi Red Sheets: uno diario con el bloque
-/// y los seguimientos, y uno 1 hora antes de cada cita.
+/// y los seguimientos, y por cada cita uno el día anterior (6 p. m., para
+/// pedir la confirmación) y otro 1 hora antes.
 class SheetsReminders {
   static const _dailyKey = 'sheets_recordatorio_diario';
   static const _timeKey = 'sheets_recordatorio_minutos';
@@ -86,6 +87,7 @@ class SheetsReminders {
   }
 
   static int _idFor(SheetContact c) => 920000 + (int.tryParse(c.sno) ?? c.row) % 70000;
+  static int _dayBeforeIdFor(SheetContact c) => 1000000 + (int.tryParse(c.sno) ?? c.row) % 70000;
 
   static Future<void> _syncAppointments(List<SheetContact> contacts) async {
     final prefs = await SharedPreferences.getInstance();
@@ -95,32 +97,55 @@ class SheetsReminders {
     }
     final ids = <String>[];
     for (final c in contacts.take(40)) {
-      if (await _scheduleAppointment(c)) ids.add('${_idFor(c)}');
+      ids.addAll((await _scheduleAppointment(c)).map((i) => '$i'));
     }
     await prefs.setStringList(_scheduledKey, ids);
   }
 
-  static Future<bool> _scheduleAppointment(SheetContact c) async {
+  /// Hora del aviso del día anterior a una cita (6 p. m.), o null si ya pasó.
+  static DateTime? dayBeforeReminder(DateTime appointment, DateTime now) {
+    final d = DateTime(appointment.year, appointment.month, appointment.day - 1, 18);
+    return d.isAfter(now) ? d : null;
+  }
+
+  static Future<List<int>> _scheduleAppointment(SheetContact c) async {
     final at = c.appointment;
-    if (at == null) return false;
+    if (at == null) return const [];
+    final ids = <int>[];
+    final now = DateTime.now();
+    final hour = DateFormat('h:mm a', 'es').format(at);
+    final dayBefore = dayBeforeReminder(at, now);
+    if (dayBefore != null && !c.appointmentConfirmed) {
+      await NotificationService.instance.scheduleAt(
+        id: _dayBeforeIdFor(c),
+        title: 'Mañana tienes cita con ${c.name}',
+        body: 'A las $hour. Escríbele para confirmar: abre Mi Red → Hoy.',
+        when: dayBefore,
+      );
+      ids.add(_dayBeforeIdFor(c));
+    }
     final when = at.subtract(const Duration(hours: 1));
-    if (!when.isAfter(DateTime.now())) return false;
-    await NotificationService.instance.scheduleAt(
-      id: _idFor(c),
-      title: 'Cita en 1 hora: ${c.name}',
-      body: 'A las ${DateFormat('h:mm a', 'es').format(at)}'
-          '${c.phone.isEmpty ? '' : ' · ${c.phone}'}',
-      when: when,
-    );
-    return true;
+    if (when.isAfter(now)) {
+      await NotificationService.instance.scheduleAt(
+        id: _idFor(c),
+        title: 'Cita en 1 hora: ${c.name}',
+        body: 'A las $hour'
+            '${c.appointmentConfirmed ? ' · confirmada ✅' : ' · aún no ha confirmado'}'
+            '${c.phone.isEmpty ? '' : ' · ${c.phone}'}',
+        when: when,
+      );
+      ids.add(_idFor(c));
+    }
+    return ids;
   }
 
   /// Programa el aviso de una cita recién agendada.
   static Future<void> appointmentAdded(SheetContact c) async {
     if (!(await load()).appointments) return;
-    if (await _scheduleAppointment(c)) {
+    final added = await _scheduleAppointment(c);
+    if (added.isNotEmpty) {
       final prefs = await SharedPreferences.getInstance();
-      final ids = {...prefs.getStringList(_scheduledKey) ?? const <String>[], '${_idFor(c)}'};
+      final ids = {...prefs.getStringList(_scheduledKey) ?? const <String>[], ...added.map((i) => '$i')};
       await prefs.setStringList(_scheduledKey, ids.toList());
     }
   }

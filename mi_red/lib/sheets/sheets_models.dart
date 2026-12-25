@@ -47,6 +47,7 @@ class SheetContact {
     this.daysToBirthday,
     this.daysWithoutContact,
     this.temperature,
+    this.appointmentConfirmed = false,
   });
 
   factory SheetContact.fromJson(Map<String, dynamic> j) => SheetContact(
@@ -85,7 +86,11 @@ class SheetContact {
         daysToBirthday: j['diasCumple'] == null ? null : _int(j['diasCumple']),
         daysWithoutContact: j['diasSinContacto'] == null ? null : _int(j['diasSinContacto']),
         temperature: j['temperatura'] == null ? null : _int(j['temperatura']),
+        appointmentConfirmed: j['citaConfirmada'] == true,
       );
+
+  /// El prospecto confirmó la cita (solo en la lista de citas de Hoy).
+  final bool appointmentConfirmed;
 
   /// Termómetro de cierre (0-100), cuando la hoja lo calcula.
   final int? temperature;
@@ -223,6 +228,8 @@ class TodayData {
     this.secondChanceCount = 0,
     this.videosOpened = const [],
     this.partnerFollowUpsDue = 0,
+    this.repurchases = const [],
+    this.confirmTemplate = '',
   });
 
   factory TodayData.fromJson(Map<String, dynamic> j) => TodayData(
@@ -256,6 +263,11 @@ class TodayData {
         rescueCount: _int(j['rescatar']),
         secondChanceCount: _int(j['segundaOportunidad']),
         partnerFollowUpsDue: _int(j['seguimientosSocios']),
+        repurchases: [
+          for (final x in (j['recompras'] as List? ?? const []))
+            Repurchase.fromJson(Map<String, dynamic>.from(x as Map)),
+        ],
+        confirmTemplate: '${j['mensajeConfirmarCita'] ?? ''}',
         videosOpened: [
           for (final x in (j['videos'] as List? ?? const []))
             VideoOpen.fromJson(Map<String, dynamic>.from(x as Map)),
@@ -277,6 +289,23 @@ class TodayData {
 
   /// Seguimientos de tus socios que tocan hoy.
   final int partnerFollowUpsDue;
+
+  /// Clientes a los que ya les toca volver a comprar.
+  final List<Repurchase> repurchases;
+
+  /// Plantilla del mensaje para confirmar una cita ({nombre}, {cuando}, {hora}).
+  final String confirmTemplate;
+
+  /// Citas que hay que confirmar: las de mañana y las de hoy que no han pasado.
+  List<SheetContact> appointmentsToConfirm(DateTime now) {
+    final day = DateTime(today.year, today.month, today.day);
+    return appointments.where((c) {
+      final at = c.appointment;
+      if (at == null || c.appointmentConfirmed || !at.isAfter(now)) return false;
+      final d = DateTime(at.year, at.month, at.day).difference(day).inDays;
+      return d == 0 || d == 1;
+    }).toList();
+  }
 
   /// Pasos del plan de arranque que ya tocan.
   final List<StartupDue> startupDue;
@@ -558,9 +587,11 @@ class NoteSuggestion {
     required this.note,
     required this.nextDate,
     required this.nextStep,
+    this.appointment,
   });
 
   factory NoteSuggestion.fromJson(Map<String, dynamic> j) => NoteSuggestion(
+        appointment: _date(j['cita']),
         result: ContactResult.values
             .where((r) => r.code == '${j['resultado'] ?? ''}')
             .firstOrNull,
@@ -575,6 +606,9 @@ class NoteSuggestion {
   final String note;
   final DateTime? nextDate;
   final String nextStep;
+
+  /// Cita con día y hora si quedaron en verse.
+  final DateTime? appointment;
 }
 
 const guestStatuses = ['Invitado', 'Confirmó', 'Asistió', 'No asistió'];
@@ -1165,6 +1199,9 @@ class PartnerSummary {
     this.goalPercent,
     this.lastActivity,
     this.daysIdle,
+    this.team = 0,
+    this.teamTotal = 0,
+    this.groupMonth = const PartnerProduction(),
   });
 
   factory PartnerSummary.fromJson(Map<String, dynamic> j) => PartnerSummary(
@@ -1178,6 +1215,9 @@ class PartnerSummary {
         goalPercent: j['avanceMeta'] == null ? null : _int(j['avanceMeta']),
         lastActivity: _date(j['ultimaActividad']),
         daysIdle: j['diasSinActividad'] == null ? null : _int(j['diasSinActividad']),
+        team: _int(j['equipo']),
+        teamTotal: _int(j['equipoTotal']),
+        groupMonth: _prod(j['mesGrupo']),
       );
 
   final int followUps;
@@ -1190,6 +1230,13 @@ class PartnerSummary {
   final int? goalPercent;
   final DateTime? lastActivity;
   final int? daysIdle;
+
+  /// Socios directos de este socio y todo su equipo hacia abajo.
+  final int team;
+  final int teamTotal;
+
+  /// Producción del mes del socio más todo su equipo.
+  final PartnerProduction groupMonth;
 }
 
 /// Un socio con el que trabajas directamente.
@@ -1204,6 +1251,8 @@ class Partner {
     this.notes = '',
     this.active = true,
     this.summary = const PartnerSummary(),
+    this.sponsorId = '',
+    this.sponsorName = '',
   });
 
   factory Partner.fromJson(Map<String, dynamic> j) => Partner(
@@ -1215,6 +1264,8 @@ class Partner {
         goal: _num(j['meta']),
         notes: '${j['notas'] ?? ''}',
         active: j['activo'] != false,
+        sponsorId: '${j['socioDe'] ?? ''}',
+        sponsorName: '${j['socioDeNombre'] ?? ''}',
         summary: j['resumen'] is Map
             ? PartnerSummary.fromJson(Map<String, dynamic>.from(j['resumen'] as Map))
             : const PartnerSummary(),
@@ -1229,6 +1280,12 @@ class Partner {
   final String notes;
   final bool active;
   final PartnerSummary summary;
+
+  /// Socio que lo patrocina ('' si es socio directo tuyo).
+  final String sponsorId;
+  final String sponsorName;
+
+  bool get direct => sponsorId.isEmpty;
 }
 
 class PartnersOverview {
@@ -1332,7 +1389,14 @@ class PartnerProductionEntry {
 }
 
 class PartnerDetail {
-  const PartnerDetail({required this.today, required this.partner, required this.followUps, required this.production, required this.months});
+  const PartnerDetail({
+    required this.today,
+    required this.partner,
+    required this.followUps,
+    required this.production,
+    required this.months,
+    this.team = const [],
+  });
 
   factory PartnerDetail.fromJson(Map<String, dynamic> j) => PartnerDetail(
         today: _date(j['hoy']) ?? DateTime.now(),
@@ -1346,6 +1410,9 @@ class PartnerDetail {
             PartnerProductionEntry.fromJson(Map<String, dynamic>.from(p as Map)),
         ],
         months: [for (final m in (j['meses'] as List? ?? const [])) _prod(m)],
+        team: [
+          for (final p in (j['equipo'] as List? ?? const [])) Partner.fromJson(Map<String, dynamic>.from(p as Map)),
+        ],
       );
 
   final DateTime today;
@@ -1353,6 +1420,9 @@ class PartnerDetail {
   final List<PartnerFollowUp> followUps;
   final List<PartnerProductionEntry> production;
   final List<PartnerProduction> months;
+
+  /// Los socios que entraron con este socio.
+  final List<Partner> team;
 }
 
 class PlanPerson {
@@ -1387,7 +1457,11 @@ class PartnerPlanAction {
         name = '${j['nombre'] ?? ''}',
         phone = '${j['telefono'] ?? ''}',
         rank = '${j['rango'] ?? ''}',
-        goal = _num(j['meta']);
+        goal = _num(j['meta']),
+        existingId = '${j['id'] ?? ''}',
+        sponsorId = '${j['socioDe'] ?? ''}',
+        sponsorName = '${j['socioDeNombre'] ?? ''}',
+        newSponsor = j['socioDeNuevo'] == true;
 
   final String type;
   final String partnerText;
@@ -1406,6 +1480,12 @@ class PartnerPlanAction {
   String phone;
   String rank;
   num goal;
+
+  /// Para "socio": ya existía (solo se le pone el patrocinador).
+  final String existingId;
+  String sponsorId;
+  String sponsorName;
+  bool newSponsor;
 
   bool get needsPartner => type != 'socio' && partnerId.isEmpty && !(newPartner && partnerName.trim().isNotEmpty);
 
@@ -1426,6 +1506,10 @@ class PartnerPlanAction {
         'telefono': phone,
         'rango': rank,
         'meta': goal,
+        'id': existingId,
+        'socioDe': sponsorId,
+        'socioDeNombre': sponsorName,
+        'socioDeNuevo': newSponsor,
       };
 }
 
@@ -1444,4 +1528,228 @@ class PartnerPlan {
   final List<PartnerPlanAction> actions;
   final List<String> warnings;
   final List<({String id, String name})> partners;
+}
+
+
+// --- Recompra, competencia, plan de rango y objeciones -------------------------------
+
+/// Un cliente al que ya le toca volver a comprar.
+class Repurchase {
+  const Repurchase({
+    required this.key,
+    required this.name,
+    required this.lastSale,
+    required this.days,
+    this.sno = '',
+    this.row = 0,
+    this.product = '',
+    this.phone = '',
+    this.message = '',
+    this.lastSaleIso = '',
+  });
+
+  factory Repurchase.fromJson(Map<String, dynamic> j) => Repurchase(
+        key: '${j['clave']}',
+        name: '${j['nombre'] ?? ''}',
+        lastSale: _date(j['ultima']) ?? DateTime(2000),
+        lastSaleIso: '${j['ultima'] ?? ''}',
+        days: _int(j['dias']),
+        sno: '${j['sno'] ?? ''}',
+        row: _int(j['fila']),
+        product: '${j['producto'] ?? ''}',
+        phone: '${j['telefono'] ?? ''}',
+        message: '${j['mensaje'] ?? ''}',
+      );
+
+  final String key;
+  final String name;
+  final DateTime lastSale;
+  final int days;
+  final String sno;
+  final int row;
+  final String product;
+  final String phone;
+  final String message;
+
+  /// Fecha de la última venta tal como la manda la hoja ('aaaa-mm-dd').
+  final String lastSaleIso;
+}
+
+class CompetitionRow {
+  const CompetitionRow({
+    required this.id,
+    required this.name,
+    this.sponsorId = '',
+    this.points = 0,
+    this.sales = 0,
+    this.signups = 0,
+    this.followUps = 0,
+    this.newProspects = 0,
+  });
+
+  factory CompetitionRow.fromJson(Map<String, dynamic> j) => CompetitionRow(
+        id: '${j['id']}',
+        name: '${j['nombre'] ?? ''}',
+        sponsorId: '${j['socioDe'] ?? ''}',
+        points: _num(j['puntos']),
+        sales: _num(j['ventas']),
+        signups: _num(j['inscritos']),
+        followUps: _int(j['seguimientos']),
+        newProspects: _int(j['nuevos']),
+      );
+
+  final String id;
+  final String name;
+  final String sponsorId;
+  final num points;
+  final num sales;
+  final num signups;
+  final int followUps;
+  final int newProspects;
+}
+
+/// Categorías de la competencia del mes.
+enum CompetitionCategory { points, signups, followUps }
+
+/// Ranking ordenado de una categoría (sin los que tienen 0).
+List<CompetitionRow> competitionRanking(List<CompetitionRow> rows, CompetitionCategory cat) {
+  num value(CompetitionRow r) => switch (cat) {
+        CompetitionCategory.points => r.points,
+        CompetitionCategory.signups => r.signups,
+        CompetitionCategory.followUps => r.followUps,
+      };
+  final list = rows.where((r) => value(r) > 0).toList()
+    ..sort((a, b) {
+      final c = value(b).compareTo(value(a));
+      return c != 0 ? c : a.name.compareTo(b.name);
+    });
+  return list;
+}
+
+class RankRequirements {
+  const RankRequirements({this.personal = 0, this.group = 0, this.activePartners = 0, this.activeThreshold = 0});
+
+  factory RankRequirements.fromJson(Map<String, dynamic> j) => RankRequirements(
+        personal: _num(j['personal']),
+        group: _num(j['grupo']),
+        activePartners: _num(j['activos']),
+        activeThreshold: _num(j['umbral']),
+      );
+
+  final num personal;
+  final num group;
+  final num activePartners;
+  final num activeThreshold;
+
+  bool get isEmpty => personal <= 0 && group <= 0 && activePartners <= 0;
+}
+
+class RankPlan {
+  const RankPlan({
+    required this.rank,
+    required this.requirements,
+    this.personal = 0,
+    this.group = 0,
+    this.active = 0,
+    this.daysLeft = 0,
+    this.weeksLeft = 1,
+    this.missingPersonal = 0,
+    this.missingGroup = 0,
+    this.missingActive = 0,
+    this.weeklyPersonal = 0,
+    this.weeklyGroup = 0,
+    this.met = false,
+    this.contributions = const [],
+    this.nearActive = const [],
+    this.myPoints = const [],
+  });
+
+  factory RankPlan.fromJson(Map<String, dynamic> j) {
+    final p = Map<String, dynamic>.from(j['plan'] as Map? ?? const {});
+    final f = Map<String, dynamic>.from(p['faltan'] as Map? ?? const {});
+    final w = Map<String, dynamic>.from(p['porSemana'] as Map? ?? const {});
+    return RankPlan(
+      rank: '${j['rango'] ?? ''}',
+      requirements: RankRequirements.fromJson(Map<String, dynamic>.from(j['requisitos'] as Map? ?? const {})),
+      personal: _num(p['personal']),
+      group: _num(p['grupo']),
+      active: _int(p['activos']),
+      daysLeft: _int(p['diasRestantes']),
+      weeksLeft: _int(p['semanasRestantes']),
+      missingPersonal: _num(f['personal']),
+      missingGroup: _num(f['grupo']),
+      missingActive: _num(f['activos']),
+      weeklyPersonal: _num(w['personal']),
+      weeklyGroup: _num(w['grupo']),
+      met: p['cumple'] == true,
+      contributions: [
+        for (final a in (p['aportes'] as List? ?? const []))
+          (
+            name: '${(a as Map)['nombre']}',
+            points: _num(a['puntos']),
+            percent: _int(a['porcentaje']),
+            direct: a['directo'] == true,
+          ),
+      ],
+      nearActive: [
+        for (final a in (p['cercaDeActivo'] as List? ?? const []))
+          (name: '${(a as Map)['nombre']}', points: _num(a['puntos']), missing: _num(a['faltan'])),
+      ],
+      myPoints: [
+        for (final m in (j['misPuntos'] as List? ?? const []))
+          (date: _date((m as Map)['fecha']) ?? DateTime(2000), points: _num(m['cantidad']), note: '${m['notas'] ?? ''}'),
+      ],
+    );
+  }
+
+  final String rank;
+  final RankRequirements requirements;
+  final num personal;
+  final num group;
+  final int active;
+  final int daysLeft;
+  final int weeksLeft;
+  final num missingPersonal;
+  final num missingGroup;
+  final num missingActive;
+  final num weeklyPersonal;
+  final num weeklyGroup;
+  final bool met;
+  final List<({String name, num points, int percent, bool direct})> contributions;
+  final List<({String name, num points, num missing})> nearActive;
+  final List<({DateTime date, num points, String note})> myPoints;
+}
+
+/// Una respuesta guardada a una objeción.
+class SavedObjection {
+  const SavedObjection({required this.row, required this.objection, required this.answer, this.uses = 0});
+
+  factory SavedObjection.fromJson(Map<String, dynamic> j) => SavedObjection(
+        row: _int(j['fila']),
+        objection: '${j['objecion'] ?? ''}',
+        answer: '${j['respuesta'] ?? ''}',
+        uses: _int(j['veces']),
+      );
+
+  final int row;
+  final String objection;
+  final String answer;
+  final int uses;
+}
+
+class ObjectionHelp {
+  const ObjectionHelp({this.answers = const [], this.similar = const [], this.notice = ''});
+
+  factory ObjectionHelp.fromJson(Map<String, dynamic> j) => ObjectionHelp(
+        answers: [for (final a in (j['respuestas'] as List? ?? const [])) '$a'],
+        similar: [
+          for (final o in (j['parecidas'] as List? ?? const []))
+            SavedObjection.fromJson(Map<String, dynamic>.from(o as Map)),
+        ],
+        notice: '${j['aviso'] ?? ''}',
+      );
+
+  final List<String> answers;
+  final List<SavedObjection> similar;
+  final String notice;
 }

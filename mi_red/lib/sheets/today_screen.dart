@@ -9,6 +9,7 @@ import 'events_screen.dart';
 import 'growth_screens.dart';
 import 'insight_screens.dart';
 import 'partners_screens.dart';
+import 'team_screens.dart';
 import 'sheet_contact_screen.dart';
 import 'sheets_extras.dart';
 import 'sheets_native.dart';
@@ -242,6 +243,12 @@ class _TodayScreenState extends State<TodayScreen> {
                 label: const Text('Pregúntale'),
               ),
               TextButton.icon(
+                onPressed: () => Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => ObjectionsScreen(api: widget.api))),
+                icon: const Icon(Icons.record_voice_over_outlined),
+                label: const Text('Me dijo…'),
+              ),
+              TextButton.icon(
                 onPressed: () async {
                   await Navigator.of(context)
                       .push(MaterialPageRoute(builder: (_) => PartnersScreen(api: widget.api)));
@@ -369,6 +376,8 @@ class _TodayScreenState extends State<TodayScreen> {
                   ),
               ]),
             ),
+          ConfirmAppointmentsCard(api: widget.api, data: data, onChanged: _load),
+          RepurchaseCard(api: widget.api, items: data.repurchases, onChanged: _load),
           if (data.partnerFollowUpsDue > 0)
             Card(
               child: ListTile(

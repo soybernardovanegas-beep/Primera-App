@@ -241,8 +241,10 @@ class SheetsApi {
     DateTime? start,
     String notes = '',
     bool active = true,
+    String? sponsorId,
   }) async {
     final d = await _call('guardarSocio', {
+      'socioDe': ?sponsorId,
       'id': ?id,
       'nombre': name,
       'telefono': phone,
@@ -307,6 +309,55 @@ class SheetsApi {
     }) as Map;
     return {for (final e in d.entries) '${e.key}': (e.value as num? ?? 0).toInt()};
   }
+
+  // --- Competencia, plan de rango, recompra, citas y objeciones ---
+
+  Future<({String month, List<CompetitionRow> rows})> competition({String? month}) async {
+    final d = Map<String, dynamic>.from(await _call('competencia', {'mes': ?month}) as Map);
+    return (
+      month: '${d['mes']}',
+      rows: [
+        for (final r in (d['socios'] as List? ?? const []))
+          CompetitionRow.fromJson(Map<String, dynamic>.from(r as Map)),
+      ],
+    );
+  }
+
+  Future<RankPlan> rankPlan() async =>
+      RankPlan.fromJson(Map<String, dynamic>.from(await _call('planRango') as Map));
+
+  Future<void> addMyPoints(num points, {DateTime? date, String note = ''}) =>
+      _call('misPuntos', {'puntos': points, 'fecha': date == null ? '' : isoDate(date), 'nota': note});
+
+  /// "Ya compró" (done) o recordar en unos días.
+  Future<void> markRepurchase(Repurchase r, {required bool done, int days = 5}) => _call('recompra', {
+        'clave': r.key,
+        'ultima': r.lastSaleIso,
+        'accion': done ? 'listo' : 'posponer',
+        'dias': days,
+      });
+
+  Future<SheetContact> confirmAppointment(SheetContact c) async {
+    final d = Map<String, dynamic>.from(await _call('confirmarCita', {'sno': c.sno, 'fila': c.row}) as Map);
+    return SheetContact.fromJson(Map<String, dynamic>.from(d['contacto'] as Map));
+  }
+
+  Future<List<SavedObjection>> objections() async => [
+        for (final o in (await _call('objeciones') as List? ?? const []))
+          SavedObjection.fromJson(Map<String, dynamic>.from(o as Map)),
+      ];
+
+  Future<ObjectionHelp> answerObjection(String text, {SheetContact? contact}) async =>
+      ObjectionHelp.fromJson(Map<String, dynamic>.from(await _call('responderObjecion', {
+        'texto': text,
+        if (contact != null) 'sno': contact.sno,
+        if (contact != null) 'fila': contact.row,
+      }) as Map));
+
+  Future<void> saveObjection(String objection, String answer) =>
+      _call('guardarObjecion', {'objecion': objection, 'respuesta': answer});
+
+  Future<void> useObjection(SavedObjection o) => _call('usarObjecion', {'fila': o.row});
 
   Future<TodayData> today() async {
     // Primero lo que quedó sin enviar, para que "Hoy" ya lo cuente.

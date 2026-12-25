@@ -5,6 +5,7 @@ import 'sheets_api.dart';
 import 'sheets_extras.dart' show formatCop;
 import 'sheets_models.dart';
 import 'sheets_native.dart';
+import 'team_screens.dart';
 
 final _pts = pointsFormat;
 const _orange = Color(0xFFFFA726);
@@ -67,7 +68,7 @@ class _PartnersScreenState extends State<PartnersScreen> {
   }
 
   Future<void> _newPartner() async {
-    final saved = await showPartnerEditor(context, widget.api);
+    final saved = await showPartnerEditor(context, widget.api, partners: _data?.partners ?? const []);
     if (saved != null) _load();
   }
 
@@ -78,6 +79,18 @@ class _PartnersScreenState extends State<PartnersScreen> {
       appBar: AppBar(
         title: const Text('Socios'),
         actions: [
+          IconButton(
+            tooltip: 'Competencia del mes',
+            onPressed: () =>
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => CompetitionScreen(api: widget.api))),
+            icon: const Icon(Icons.emoji_events_outlined),
+          ),
+          IconButton(
+            tooltip: 'Plan de rango',
+            onPressed: () =>
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => RankPlanScreen(api: widget.api))),
+            icon: const Icon(Icons.flag_outlined),
+          ),
           IconButton(tooltip: 'Nuevo socio', onPressed: _newPartner, icon: const Icon(Icons.person_add_alt)),
         ],
       ),
@@ -111,7 +124,8 @@ class _PartnersScreenState extends State<PartnersScreen> {
                         ),
                       ]),
                     ),
-                  for (final p in d.partners)
+                  // Los socios de tus socios se ven dentro de la ficha de quien los patrocina.
+                  for (final p in d.partners.where((p) => p.direct))
                     _PartnerCard(
                       partner: p,
                       onTap: () async {
@@ -238,6 +252,11 @@ class _PartnerCard extends StatelessWidget {
               if (s.signedUp > 0) Pill(label: '🎉 ${s.signedUp} inscritos', color: _green),
               if (s.month.sales > 0) Pill(label: '💰 ${formatCop(s.month.sales)}'),
               if (s.month.signups > 0) Pill(label: '✍️ ${_num(s.month.signups)} inscripciones', color: _green),
+              if (s.teamTotal > 0)
+                Pill(
+                  label: '👥 ${s.teamTotal} en su equipo · ${_num(s.groupMonth.points)} pts del grupo',
+                  color: const Color(0xFF42A5F5),
+                ),
             ]),
             if ((s.daysIdle ?? 0) >= 7)
               Padding(
@@ -276,6 +295,7 @@ class PartnerDetailScreen extends StatefulWidget {
 class _PartnerDetailScreenState extends State<PartnerDetailScreen> {
   PartnerDetail? _data;
   String? _error;
+  List<Partner> _partners = const [];
 
   @override
   void initState() {
@@ -284,6 +304,9 @@ class _PartnerDetailScreenState extends State<PartnerDetailScreen> {
   }
 
   Future<void> _load() async {
+    widget.api.partners().then((o) {
+      if (mounted) _partners = o.partners;
+    }).catchError((_) {});
     try {
       final d = await widget.api.partner(widget.partnerId);
       if (mounted) {
@@ -318,7 +341,7 @@ class _PartnerDetailScreenState extends State<PartnerDetailScreen> {
     final d = _data;
     final p = d?.partner;
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: Text(p?.name ?? widget.name),
@@ -340,7 +363,7 @@ class _PartnerDetailScreenState extends State<PartnerDetailScreen> {
                 tooltip: 'Editar socio',
                 icon: const Icon(Icons.edit_outlined),
                 onPressed: () async {
-                  final saved = await showPartnerEditor(context, widget.api, partner: p);
+                  final saved = await showPartnerEditor(context, widget.api, partner: p, partners: _partners);
                   if (saved != null) _load();
                 },
               ),
@@ -348,6 +371,7 @@ class _PartnerDetailScreenState extends State<PartnerDetailScreen> {
           bottom: TabBar(tabs: [
             Tab(text: 'Seguimientos${d == null ? '' : ' (${d.followUps.where((f) => !f.closed).length})'}'),
             const Tab(text: 'Producción'),
+            Tab(text: 'Equipo${d == null || d.team.isEmpty ? '' : ' (${d.team.length})'}'),
           ]),
         ),
         body: d == null
@@ -434,6 +458,55 @@ class _PartnerDetailScreenState extends State<PartnerDetailScreen> {
                                   ? '${formatCop(e.value)}${e.quantity > 0 ? ' · ${_num(e.quantity)} und.' : ''}'
                                   : '${_num(e.quantity)} ${e.quantity == 1 ? 'inscripción' : 'inscripciones'}'),
                           subtitle: Text([_shortDate(e.date), if (e.notes.isNotEmpty) e.notes].join(' · ')),
+                        ),
+                    ],
+                  ),
+                ),
+                RefreshIndicator(
+                  onRefresh: _load,
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                    children: [
+                      if (d.partner.sponsorName.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text('Entró con ${d.partner.sponsorName}.',
+                              style: TextStyle(color: Theme.of(context).colorScheme.outline)),
+                        ),
+                      if (d.team.isNotEmpty)
+                        SectionCard(
+                          title: 'Producción del grupo este mes',
+                          icon: Icons.groups_2_outlined,
+                          child: Row(children: [
+                            _Stat(value: _num(d.partner.summary.groupMonth.points), label: 'puntos'),
+                            _Stat(value: formatCop(d.partner.summary.groupMonth.sales), label: 'ventas'),
+                            _Stat(value: '${d.partner.summary.teamTotal}', label: 'en su equipo'),
+                          ]),
+                        ),
+                      FilledButton.icon(
+                        onPressed: () async {
+                          final saved = await showPartnerEditor(context, widget.api,
+                              sponsor: d.partner, partners: _partners);
+                          if (saved != null) _load();
+                        },
+                        icon: const Icon(Icons.person_add_alt),
+                        label: Text('Agregar socio de ${d.partner.name.split(' ').first}'),
+                      ),
+                      const SizedBox(height: 12),
+                      if (d.team.isEmpty)
+                        EmptyState(
+                          icon: Icons.account_tree_outlined,
+                          message: 'Aquí verás a los socios que entren con ${d.partner.name.split(' ').first} '
+                              '(tu segunda generación) y su producción.',
+                        ),
+                      for (final t in d.team)
+                        _PartnerCard(
+                          partner: t,
+                          onTap: () async {
+                            await Navigator.of(context).push(MaterialPageRoute(
+                                builder: (_) => PartnerDetailScreen(api: widget.api, partnerId: t.id, name: t.name)));
+                            _load();
+                          },
                         ),
                     ],
                   ),
@@ -807,14 +880,28 @@ class _ProductionDialogState extends State<_ProductionDialog> {
 }
 
 /// Crear o editar un socio. Devuelve el ID guardado (o null si se canceló).
-Future<String?> showPartnerEditor(BuildContext context, SheetsApi api, {Partner? partner}) =>
-    showDialog<String>(context: context, builder: (_) => _PartnerEditor(api: api, partner: partner));
+///
+/// [sponsor] deja elegido el patrocinador (al agregar un socio de un socio).
+/// [partners] es la lista para elegir el patrocinador.
+Future<String?> showPartnerEditor(
+  BuildContext context,
+  SheetsApi api, {
+  Partner? partner,
+  Partner? sponsor,
+  List<Partner> partners = const [],
+}) =>
+    showDialog<String>(
+      context: context,
+      builder: (_) => _PartnerEditor(api: api, partner: partner, sponsor: sponsor, partners: partners),
+    );
 
 class _PartnerEditor extends StatefulWidget {
-  const _PartnerEditor({required this.api, this.partner});
+  const _PartnerEditor({required this.api, this.partner, this.sponsor, this.partners = const []});
 
   final SheetsApi api;
   final Partner? partner;
+  final Partner? sponsor;
+  final List<Partner> partners;
 
   @override
   State<_PartnerEditor> createState() => _PartnerEditorState();
@@ -829,7 +916,20 @@ class _PartnerEditorState extends State<_PartnerEditor> {
   late final _notes = TextEditingController(text: widget.partner?.notes ?? '');
   late DateTime? _start = widget.partner?.start ?? DateTime.now();
   late bool _active = widget.partner?.active ?? true;
+  late String _sponsor = widget.sponsor?.id ?? widget.partner?.sponsorId ?? '';
   bool _saving = false;
+
+  /// Quiénes pueden ser patrocinadores: todos menos el mismo socio.
+  List<({String id, String name})> get _sponsorOptions {
+    final list = <String, String>{
+      for (final p in widget.partners)
+        if (p.id != widget.partner?.id) p.id: p.name,
+      if (widget.sponsor != null) widget.sponsor!.id: widget.sponsor!.name,
+      if (widget.partner != null && widget.partner!.sponsorId.isNotEmpty)
+        widget.partner!.sponsorId: widget.partner!.sponsorName,
+    };
+    return [for (final e in list.entries) (id: e.key, name: e.value)];
+  }
 
   @override
   void dispose() {
@@ -852,6 +952,7 @@ class _PartnerEditorState extends State<_PartnerEditor> {
         start: _start,
         notes: _notes.text.trim(),
         active: _active,
+        sponsorId: _sponsor,
       );
       if (mounted) Navigator.pop(context, id);
     } catch (e) {
@@ -890,6 +991,17 @@ class _PartnerEditorState extends State<_PartnerEditor> {
               label: Text(_start == null ? 'Fecha de inicio' : 'Inició: ${_shortDate(_start!)}'),
             ),
             TextField(controller: _notes, decoration: const InputDecoration(labelText: 'Notas (opcional)')),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              initialValue: _sponsor,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Entró con'),
+              items: [
+                const DropdownMenuItem(value: '', child: Text('Contigo (socio directo)')),
+                for (final o in _sponsorOptions) DropdownMenuItem(value: o.id, child: Text(o.name)),
+              ],
+              onChanged: (v) => setState(() => _sponsor = v ?? ''),
+            ),
             if (widget.partner != null)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -1186,7 +1298,10 @@ class _PlanActionCard extends StatelessWidget {
               if (a.note.isNotEmpty) Text(a.note, style: TextStyle(color: outline)),
             ],
           _ => [
-              Text('👤 Nuevo socio: ${a.name}', style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text(a.existingId.isEmpty ? '👤 Nuevo socio: ${a.name}' : '👤 ${a.name}',
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              if (a.sponsorName.isNotEmpty)
+                Text('Entró con ${a.sponsorName}${a.newSponsor ? ' (socio nuevo)' : ''}'),
               Text([
                 if (a.phone.isNotEmpty) a.phone,
                 if (a.rank.isNotEmpty) a.rank,
