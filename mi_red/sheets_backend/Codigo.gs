@@ -3309,6 +3309,14 @@ function configurarHoja() {
       ['La clave de Gemini NO va aquí: se guarda con el menú Mi Red App → Guardar clave de Gemini.'],
       ['Las columnas W a AJ de "' + HOJA_CONTACTOS + '" las mantiene la app.']
     ]);
+  } else {
+    // Hoja ya configurada antes: se agregan al final los ajustes nuevos que falten.
+    var existentes = {};
+    config.getRange(1, 1, config.getLastRow(), 1).getValues().forEach(function (r) { existentes[String(r[0])] = true; });
+    var faltan = Object.keys(CONFIG_POR_DEFECTO).filter(function (k) { return !existentes[k]; })
+      .map(function (k) { return [k, CONFIG_POR_DEFECTO[k]]; });
+    if (faltan.length) config.getRange(config.getLastRow() + 1, 1, faltan.length, 2).setValues(faltan);
+    _config = null;
   }
   agregarEstadoEquivocado();
   PropertiesService.getScriptProperties().deleteProperty('MENSAJES_SITUACION_V5');
