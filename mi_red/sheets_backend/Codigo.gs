@@ -2110,6 +2110,14 @@ function ejecutar(accion, d) {
     case 'preguntar': return accionPreguntar(d);
     case 'tablero': return actualizarTablero();
     case 'resumenSemanal': return enviarResumenSemanal(true);
+    case 'socios': return accionSocios();
+    case 'socio': return accionSocio(d);
+    case 'guardarSocio': return conBloqueo(function () { return accionGuardarSocio(d); });
+    case 'agregarSeguimientosSocio': return conBloqueo(function () { return accionAgregarSeguimientosSocio(d); });
+    case 'seguimientoSocio': return conBloqueo(function () { return accionSeguimientoSocio(d); });
+    case 'produccionSocio': return conBloqueo(function () { return accionProduccionSocio(d); });
+    case 'interpretarSocios': return accionInterpretarSocios(d);
+    case 'aplicarPlanSocios': return conBloqueo(function () { return accionAplicarPlanSocios(d); });
     case 'ideaEstado': return accionIdeaEstado(d);
     case 'arranque': return accionArranque();
     case 'iniciarArranque': return conBloqueo(function () { return accionIniciarArranque(d); });
@@ -2235,6 +2243,7 @@ function accionHoy() {
     rescatar: interesadosOlvidados(contactos, hoy, DIAS_RESCATE).length,
     segundaOportunidad: segundaOportunidad(contactos, hoy, DIAS_SEGUNDA_OPORTUNIDAD).length,
     videos: videosDesdeAyer(hoy),
+    seguimientosSocios: seguimientosSociosHoy(hoy),
     arranque: arranquePendiente(hoy),
     estadisticas: s
   };
@@ -3438,6 +3447,452 @@ function accionDiario() {
 }
 
 // ---------------------------------------------------------------------------
+// Socios: tu equipo directo, los seguimientos de cada uno y su producción
+// ---------------------------------------------------------------------------
+
+var HOJA_SOCIOS = 'Socios';
+var ENCABEZADO_SOCIOS = ['ID', 'Nombre', 'Teléfono', 'Inicio', 'Rango', 'Meta del mes (puntos)', 'Notas', 'Activo (Sí/No)'];
+var HOJA_SEG_SOCIOS = 'Seguimientos de socios';
+var ENCABEZADO_SEG_SOCIOS = ['ID', 'Socio ID', 'Socio', 'Nombre', 'Teléfono', 'Presentación', 'Estado',
+  'Próximo paso', 'Próximo seguimiento', 'Notas', 'Creado', 'Actualizado'];
+var HOJA_PROD_SOCIOS = 'Producción de socios';
+var ENCABEZADO_PROD_SOCIOS = ['Fecha', 'Socio ID', 'Socio', 'Tipo', 'Cantidad', 'Valor', 'Notas'];
+var TIPOS_PRODUCCION = ['Puntos', 'Venta', 'Inscripción'];
+var ESTADOS_SEG_SOCIO = ['Presentado', 'En seguimiento', 'Interesado', 'Inscrito', 'No interesado'];
+var ESTADOS_SEG_CERRADOS = ['Inscrito', 'No interesado'];
+
+// --- Lógica pura ---------------------------------------------------------------
+
+/** Socios que coinciden con un nombre escrito ("andres", "Andrés Gómez"). */
+function buscarSocios(socios, nombre) {
+  var q = normalizar(nombre).replace(/\s+/g, ' ').trim();
+  if (!q) return [];
+  var exactos = socios.filter(function (s) { return normalizar(s.nombre).trim() === q; });
+  if (exactos.length) return exactos;
+  var palabras = q.split(' ');
+  return socios.filter(function (s) {
+    var n = normalizar(s.nombre);
+    var suyas = n.split(/\s+/);
+    return palabras.every(function (p) {
+      return suyas.some(function (w) { return w === p || (p.length >= 3 && w.indexOf(p) === 0); });
+    });
+  });
+}
+
+/** Siguiente paso de un seguimiento según la fecha de la presentación (días 1, 3 y 7). */
+function pasoSeguimientoSocio(presentacion, hoy) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(presentacion || '')) return { fecha: hoy, paso: 'Hacer seguimiento' };
+  var s = siguientePasoSecuencia(presentacion, hoy, true);
+  return s ? { fecha: s.fecha, paso: s.paso } : { fecha: hoy, paso: 'Pedir la decisión' };
+}
+
+/** Totales de producción de un mes 'aaaa-mm'. */
+function resumenProduccion(registros, mes) {
+  var r = { puntos: 0, ventas: 0, unidades: 0, inscripciones: 0, registros: 0 };
+  registros.forEach(function (x) {
+    if (String(x.fecha).slice(0, 7) !== mes) return;
+    r.registros++;
+    if (x.tipo === 'Puntos') r.puntos += Number(x.cantidad) || 0;
+    else if (x.tipo === 'Venta') { r.ventas += Number(x.valor) || 0; r.unidades += Number(x.cantidad) || 0; }
+    else if (x.tipo === 'Inscripción') r.inscripciones += Number(x.cantidad) || 1;
+  });
+  return r;
+}
+
+/** Resumen de un socio para el panel. */
+function resumenSocio(socio, seguimientos, produccion, hoy) {
+  var suyos = seguimientos.filter(function (f) { return f.socioId === socio.id; });
+  var activos = suyos.filter(function (f) { return ESTADOS_SEG_CERRADOS.indexOf(f.estado) < 0; });
+  var prod = produccion.filter(function (p) { return p.socioId === socio.id; });
+  var mes = hoy.slice(0, 7);
+  var actual = resumenProduccion(prod, mes);
+  var fechas = prod.map(function (p) { return p.fecha; })
+    .concat(suyos.map(function (f) { return f.actualizado || f.creado; })).filter(Boolean).sort();
+  return {
+    seguimientos: suyos.length,
+    activos: activos.length,
+    paraHoy: activos.filter(function (f) { return f.proximo && f.proximo <= hoy; }).length,
+    interesados: suyos.filter(function (f) { return f.estado === 'Interesado'; }).length,
+    inscritos: suyos.filter(function (f) { return f.estado === 'Inscrito'; }).length,
+    mes: actual,
+    mesAnterior: resumenProduccion(prod, mesAnterior(mes, 1)),
+    avanceMeta: socio.meta > 0 ? Math.round(actual.puntos / socio.meta * 100) : null,
+    ultimaActividad: fechas.length ? fechas[fechas.length - 1] : '',
+    diasSinActividad: fechas.length ? diasEntre(fechas[fechas.length - 1], hoy) : null
+  };
+}
+
+/** Lo que se le pide a Gemini: convertir la instrucción en acciones (los teléfonos van como [T1]). */
+function promptSocios(texto, hoy) {
+  return 'Eres el asistente de un líder de network marketing (Gano Excel) en Colombia. Hoy es ' +
+    DIAS_SEMANA[diaSemana(hoy)] + ' ' + hoy + '. Convierte la instrucción en un JSON con la lista "acciones". ' +
+    'No respondas otra cosa. Tipos de acción:\n' +
+    '1) {"tipo":"seguimientos","socio":"nombre del socio dueño de esos prospectos","personas":[{"nombre":"","telefono":""}],' +
+    '"fecha":"aaaa-mm-dd de la presentación o \"\"","estado":"uno de ' + ESTADOS_SEG_SOCIO.join(', ') + ' o \"\"","nota":""}\n' +
+    '2) {"tipo":"produccion","socio":"","produccionTipo":"Puntos, Venta o Inscripción","cantidad":número,' +
+    '"valor":número en pesos o 0,"fecha":"aaaa-mm-dd o \"\"","nota":""}\n' +
+    '3) {"tipo":"socio","nombre":"","telefono":"","rango":"","meta":número de puntos o 0} (solo si pide crear o agregar un socio)\n' +
+    'Reglas: calcula fechas como "ayer", "el sábado" o "3 de enero" a partir de hoy; los teléfonos vienen ' +
+    'como [T1], [T2]: cópialos tal cual en "telefono"; nombres con mayúscula inicial; no inventes datos; ' +
+    '"puntos", "PV" o "volumen" es produccionTipo Puntos; "cajas" o "vendió" es Venta (cantidad = unidades).\n' +
+    'Instrucción: ' + String(texto).slice(0, 1500);
+}
+
+function quitarTelefonos(texto) {
+  var telefonos = [];
+  var limpio = String(texto || '').replace(/\+?\d[\d\s().-]{6,}\d/g, function (m) {
+    telefonos.push(m.trim());
+    return '[T' + telefonos.length + ']';
+  });
+  return { texto: limpio, telefonos: telefonos };
+}
+
+/**
+ * Valida lo que devolvió Gemini y busca cada socio por nombre.
+ * Devuelve {acciones, avisos}; cada acción trae socioId (si es uno solo),
+ * opciones (si hay varios) o socioNuevo (si no existe).
+ */
+function leerPlanSocios(respuesta, hoy, socios, telefonos) {
+  var limpio = String(respuesta || '').replace(/^```(json)?/i, '').replace(/```\s*$/, '').trim();
+  var j;
+  try { j = JSON.parse(limpio); } catch (e) { throw new Error('No entendí la instrucción. Prueba con otras palabras.'); }
+  var lista = Array.isArray(j) ? j : (j && j.acciones) || [];
+  var fecha = function (f) {
+    f = String(f || '').trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(f) && f >= sumarDias(hoy, -730) && f <= sumarDias(hoy, 366) ? f : '';
+  };
+  var tel = function (t) {
+    var m = String(t || '').match(/^\[T(\d+)\]$/);
+    var v = m ? telefonos[Number(m[1]) - 1] || '' : '';
+    return v ? formatearTelefono(v) : '';
+  };
+  var nombreLimpio = function (n) { return String(n || '').replace(/\s+/g, ' ').trim().slice(0, 80); };
+  var creados = {};
+  var avisos = [];
+  var socioDe = function (texto) {
+    var nombre = nombreLimpio(texto);
+    if (!nombre) return { socioTexto: '', socioId: '', opciones: [], socioNuevo: false };
+    var hallados = buscarSocios(socios, nombre);
+    if (hallados.length === 1) return { socioTexto: nombre, socioId: hallados[0].id, socioNombre: hallados[0].nombre, opciones: [], socioNuevo: false };
+    if (hallados.length > 1) {
+      avisos.push('Hay varios socios que coinciden con "' + nombre + '": elige cuál.');
+      return { socioTexto: nombre, socioId: '', opciones: hallados.map(function (s) { return { id: s.id, nombre: s.nombre }; }), socioNuevo: false };
+    }
+    if (!creados[normalizar(nombre)]) avisos.push('"' + nombre + '" no está en tus socios: se agregará como socio nuevo.');
+    creados[normalizar(nombre)] = true;
+    return { socioTexto: nombre, socioId: '', socioNombre: nombre, opciones: [], socioNuevo: true };
+  };
+  var acciones = [];
+  lista.slice(0, 20).forEach(function (a) {
+    if (!a || typeof a !== 'object') return;
+    if (a.tipo === 'seguimientos') {
+      var personas = (a.personas || []).map(function (p) {
+        return typeof p === 'string' ? { nombre: nombreLimpio(p), telefono: '' } : { nombre: nombreLimpio(p.nombre), telefono: tel(p.telefono) };
+      }).filter(function (p) { return p.nombre; }).slice(0, 50);
+      if (!personas.length) return;
+      var x = socioDe(a.socio);
+      x.tipo = 'seguimientos';
+      x.personas = personas;
+      x.fecha = fecha(a.fecha);
+      x.estado = ESTADOS_SEG_SOCIO.indexOf(a.estado) >= 0 ? a.estado : 'Presentado';
+      if (!x.fecha && x.estado === 'Presentado') x.estado = 'En seguimiento';
+      x.nota = String(a.nota || '').trim().slice(0, 300);
+      if (!x.socioTexto) avisos.push('No dijiste de qué socio son ' + personas.map(function (p) { return p.nombre; }).join(', ') + ': elige el socio.');
+      acciones.push(x);
+    } else if (a.tipo === 'produccion') {
+      var t = TIPOS_PRODUCCION.indexOf(a.produccionTipo) >= 0 ? a.produccionTipo : '';
+      var cantidad = Math.max(0, Number(a.cantidad) || 0);
+      var valor = Math.max(0, Number(a.valor) || 0);
+      if (!t || (!cantidad && !valor && t !== 'Inscripción')) return;
+      var y = socioDe(a.socio);
+      y.tipo = 'produccion';
+      y.produccionTipo = t;
+      y.cantidad = t === 'Inscripción' && !cantidad ? 1 : cantidad;
+      y.valor = valor;
+      y.fecha = fecha(a.fecha) || hoy;
+      y.nota = String(a.nota || '').trim().slice(0, 300);
+      if (!y.socioTexto) avisos.push('No dijiste de qué socio es la producción: elige el socio.');
+      acciones.push(y);
+    } else if (a.tipo === 'socio') {
+      var nombre = nombreLimpio(a.nombre);
+      if (!nombre) return;
+      var ya = buscarSocios(socios, nombre);
+      if (ya.length) { avisos.push(nombre + ' ya está en tus socios.'); return; }
+      creados[normalizar(nombre)] = true;
+      acciones.push({ tipo: 'socio', nombre: nombre, telefono: tel(a.telefono), rango: String(a.rango || '').slice(0, 40),
+        meta: Math.max(0, Number(a.meta) || 0) });
+    }
+  });
+  // Un socio que se crea explícitamente no necesita el aviso de "socio nuevo".
+  acciones.forEach(function (a) {
+    if (a.socioNuevo && acciones.some(function (b) { return b.tipo === 'socio' && normalizar(b.nombre) === normalizar(a.socioTexto); })) {
+      avisos = avisos.filter(function (m) { return m.indexOf('"' + a.socioTexto + '" no está') !== 0; });
+    }
+  });
+  if (!acciones.length) throw new Error('No encontré qué agregar. Ejemplo: "agrega a Carlos y Andrea, seguimientos de Andrés, presentados el 3 de enero".');
+  return { acciones: acciones, avisos: avisos };
+}
+
+// --- Acceso a la hoja ---------------------------------------------------------------
+
+function hojaSocios() { return crearHoja(HOJA_SOCIOS, ENCABEZADO_SOCIOS, '#d9d2e9'); }
+function hojaSegSocios() { return crearHoja(HOJA_SEG_SOCIOS, ENCABEZADO_SEG_SOCIOS, '#d9d2e9'); }
+function hojaProdSocios() { return crearHoja(HOJA_PROD_SOCIOS, ENCABEZADO_PROD_SOCIOS, '#d9d2e9'); }
+
+function nuevoId(prefijo) { return prefijo + Utilities.getUuid().replace(/-/g, '').slice(0, 8); }
+
+function leerSocios(incluirInactivos) {
+  var h = libro().getSheetByName(HOJA_SOCIOS);
+  if (!h || h.getLastRow() < 2) return [];
+  return h.getRange(2, 1, h.getLastRow() - 1, ENCABEZADO_SOCIOS.length).getValues().map(function (r, i) {
+    return {
+      fila: i + 2, id: String(r[0]), nombre: String(r[1]).trim(), telefono: String(r[2]), inicio: aISO(r[3]),
+      rango: String(r[4]), meta: valorNumero(r[5]), notas: String(r[6]),
+      activo: String(r[7]).trim().toLowerCase() !== 'no'
+    };
+  }).filter(function (s) { return s.id && s.nombre && (incluirInactivos || s.activo); });
+}
+
+function leerSegSocios() {
+  var h = libro().getSheetByName(HOJA_SEG_SOCIOS);
+  if (!h || h.getLastRow() < 2) return [];
+  return h.getRange(2, 1, h.getLastRow() - 1, ENCABEZADO_SEG_SOCIOS.length).getValues().map(function (r, i) {
+    return {
+      fila: i + 2, id: String(r[0]), socioId: String(r[1]), socio: String(r[2]), nombre: String(r[3]),
+      telefono: String(r[4]), presentacion: aISO(r[5]), estado: String(r[6]) || 'En seguimiento',
+      proximoPaso: String(r[7]), proximo: aISO(r[8]), notas: String(r[9]), creado: aISO(r[10]), actualizado: aISO(r[11])
+    };
+  }).filter(function (f) { return f.id && f.nombre; });
+}
+
+function leerProdSocios() {
+  var h = libro().getSheetByName(HOJA_PROD_SOCIOS);
+  if (!h || h.getLastRow() < 2) return [];
+  return h.getRange(2, 1, h.getLastRow() - 1, ENCABEZADO_PROD_SOCIOS.length).getValues().map(function (r, i) {
+    return {
+      fila: i + 2, fecha: aISO(r[0]), socioId: String(r[1]), socio: String(r[2]), tipo: String(r[3]),
+      cantidad: valorNumero(r[4]), valor: valorNumero(r[5]), notas: String(r[6])
+    };
+  }).filter(function (p) { return p.fecha && p.socioId; });
+}
+
+function segParaApp(f) {
+  return { id: f.id, socioId: f.socioId, socio: f.socio, nombre: f.nombre, telefono: f.telefono,
+    presentacion: f.presentacion, estado: f.estado, proximoPaso: f.proximoPaso, proximo: f.proximo,
+    notas: f.notas.slice(-800), creado: f.creado, actualizado: f.actualizado };
+}
+
+/** Seguimientos de socios que tocan hoy (para la pantalla Hoy). */
+function seguimientosSociosHoy(hoy) {
+  return leerSegSocios().filter(function (f) {
+    return ESTADOS_SEG_CERRADOS.indexOf(f.estado) < 0 && f.proximo && f.proximo <= hoy;
+  }).length;
+}
+
+// --- Acciones -------------------------------------------------------------------
+
+function accionSocios() {
+  var hoy = hoyISO();
+  var socios = leerSocios();
+  var seg = leerSegSocios();
+  var prod = leerProdSocios();
+  var lista = socios.map(function (s) {
+    return { id: s.id, nombre: s.nombre, telefono: s.telefono, inicio: s.inicio, rango: s.rango, meta: s.meta,
+      notas: s.notas, resumen: resumenSocio(s, seg, prod, hoy) };
+  }).sort(function (a, b) {
+    return b.resumen.paraHoy - a.resumen.paraHoy || b.resumen.mes.puntos - a.resumen.mes.puntos ||
+      (a.nombre < b.nombre ? -1 : 1);
+  });
+  var mes = hoy.slice(0, 7);
+  var ids = {};
+  socios.forEach(function (s) { ids[s.id] = true; });
+  var delEquipo = prod.filter(function (p) { return ids[p.socioId]; });
+  return {
+    hoy: hoy, mes: mes, socios: lista,
+    totales: {
+      mes: resumenProduccion(delEquipo, mes),
+      mesAnterior: resumenProduccion(delEquipo, mesAnterior(mes, 1)),
+      paraHoy: lista.reduce(function (n, s) { return n + s.resumen.paraHoy; }, 0),
+      activos: lista.reduce(function (n, s) { return n + s.resumen.activos; }, 0)
+    }
+  };
+}
+
+function buscarSocioPorId(id) {
+  var s = leerSocios(true).filter(function (x) { return x.id === String(id); })[0];
+  if (!s) throw new Error('No se encontró el socio');
+  return s;
+}
+
+function accionSocio(d) {
+  var hoy = hoyISO();
+  var s = buscarSocioPorId(d.id);
+  var seg = leerSegSocios();
+  var prod = leerProdSocios();
+  var suyos = seg.filter(function (f) { return f.socioId === s.id; }).sort(function (a, b) {
+    var ca = ESTADOS_SEG_CERRADOS.indexOf(a.estado) >= 0 ? 1 : 0;
+    var cb = ESTADOS_SEG_CERRADOS.indexOf(b.estado) >= 0 ? 1 : 0;
+    return ca - cb || ((a.proximo || '9') < (b.proximo || '9') ? -1 : (a.proximo || '9') > (b.proximo || '9') ? 1 : 0);
+  });
+  var suProd = prod.filter(function (p) { return p.socioId === s.id; });
+  var meses = [];
+  for (var i = 5; i >= 0; i--) {
+    var m = mesAnterior(hoy.slice(0, 7), i);
+    var r = resumenProduccion(suProd, m);
+    r.mes = m;
+    meses.push(r);
+  }
+  return {
+    hoy: hoy,
+    socio: { id: s.id, nombre: s.nombre, telefono: s.telefono, inicio: s.inicio, rango: s.rango, meta: s.meta,
+      notas: s.notas, activo: s.activo, resumen: resumenSocio(s, seg, prod, hoy) },
+    seguimientos: suyos.map(segParaApp),
+    produccion: suProd.sort(function (a, b) { return a.fecha < b.fecha ? 1 : -1; }).slice(0, 100)
+      .map(function (p) { return { fecha: p.fecha, tipo: p.tipo, cantidad: p.cantidad, valor: p.valor, notas: p.notas }; }),
+    meses: meses
+  };
+}
+
+/** Crea o cambia un socio. */
+function accionGuardarSocio(d) {
+  var nombre = String(d.nombre || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!nombre) throw new Error('Falta el nombre del socio');
+  var h = hojaSocios();
+  var inicio = /^\d{4}-\d{2}-\d{2}$/.test(String(d.inicio || '')) ? d.inicio : '';
+  var fila = [nombre, formatearTelefono(d.telefono), aFechaHoja(inicio), String(d.rango || '').slice(0, 40),
+    Math.max(0, valorNumero(d.meta)), String(d.notas || '').slice(0, 500), d.activo === false ? 'No' : 'Sí'];
+  if (d.id) {
+    var s = buscarSocioPorId(d.id);
+    h.getRange(s.fila, 2, 1, fila.length).setValues([fila]);
+    return { id: s.id };
+  }
+  var repetido = leerSocios(true).filter(function (x) { return normalizar(x.nombre) === normalizar(nombre); })[0];
+  if (repetido) throw new Error(repetido.nombre + ' ya está en tus socios');
+  var id = nuevoId('S');
+  h.appendRow([id].concat(fila));
+  return { id: id };
+}
+
+/** El socio con ese nombre; si no existe, lo crea (creado = true). */
+function crearSocioSiFalta(nombre, extra) {
+  var ya = leerSocios(true).filter(function (x) { return normalizar(x.nombre) === normalizar(nombre); })[0];
+  if (ya) return { socio: ya, creado: false };
+  var r = accionGuardarSocio({ nombre: nombre, telefono: (extra || {}).telefono, rango: (extra || {}).rango,
+    meta: (extra || {}).meta, inicio: hoyISO() });
+  return { socio: buscarSocioPorId(r.id), creado: true };
+}
+
+/** Agrega prospectos (seguimientos) de un socio. */
+function accionAgregarSeguimientosSocio(d) {
+  var s = buscarSocioPorId(d.socioId);
+  var hoy = hoyISO();
+  var presentacion = /^\d{4}-\d{2}-\d{2}$/.test(String(d.fecha || '')) ? d.fecha : '';
+  var estado = ESTADOS_SEG_SOCIO.indexOf(d.estado) >= 0 ? d.estado : (presentacion ? 'Presentado' : 'En seguimiento');
+  var paso = pasoSeguimientoSocio(presentacion, hoy);
+  var nota = String(d.nota || '').trim();
+  var filas = (d.personas || []).slice(0, 50).map(function (p) {
+    var nombre = String(p.nombre || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (!nombre) return null;
+    var notas = presentacion ? ddmm(hoy) + ' Presentación el ' + ddmm(presentacion) + (nota ? ' – ' + nota : '') : (nota ? ddmm(hoy) + ' ' + nota : '');
+    return [nuevoId('F'), s.id, s.nombre, nombre, formatearTelefono(p.telefono), aFechaHoja(presentacion), estado,
+      paso.paso, aFechaHoja(paso.fecha), notas, aFechaHoja(hoy), aFechaHoja(hoy)];
+  }).filter(Boolean);
+  if (!filas.length) throw new Error('Escribe al menos un nombre');
+  var h = hojaSegSocios();
+  h.getRange(h.getLastRow() + 1, 1, filas.length, ENCABEZADO_SEG_SOCIOS.length).setValues(filas);
+  return { agregados: filas.length, socio: s.nombre };
+}
+
+/** Cambia un seguimiento de socio: estado, próximo paso, fecha y nota. */
+function accionSeguimientoSocio(d) {
+  var f = leerSegSocios().filter(function (x) { return x.id === String(d.id); })[0];
+  if (!f) throw new Error('No se encontró el seguimiento');
+  var hoy = hoyISO();
+  var estado = ESTADOS_SEG_SOCIO.indexOf(d.estado) >= 0 ? d.estado : f.estado;
+  var proximo = d.proximo === '' ? '' : /^\d{4}-\d{2}-\d{2}$/.test(String(d.proximo || '')) ? d.proximo : f.proximo;
+  var paso = d.proximoPaso !== undefined ? String(d.proximoPaso).slice(0, 150) : f.proximoPaso;
+  if (ESTADOS_SEG_CERRADOS.indexOf(estado) >= 0 && ESTADOS_SEG_CERRADOS.indexOf(f.estado) < 0 && d.proximo === undefined) {
+    proximo = '';
+    paso = estado === 'Inscrito' ? 'Inscrito 🎉' : '';
+  }
+  var linea = [estado !== f.estado ? estado : '', String(d.nota || '').trim()].filter(Boolean).join(' – ');
+  var notas = linea ? (f.notas ? f.notas + '\n' : '') + ddmm(hoy) + ' ' + linea : f.notas;
+  hojaSegSocios().getRange(f.fila, 5, 1, 8).setValues([[
+    d.telefono !== undefined ? formatearTelefono(d.telefono) : f.telefono, aFechaHoja(f.presentacion), estado, paso,
+    aFechaHoja(proximo), notas, aFechaHoja(f.creado), aFechaHoja(hoy)]]);
+  var x = leerSegSocios().filter(function (y) { return y.id === f.id; })[0];
+  return { seguimiento: segParaApp(x) };
+}
+
+/** Registra producción de un socio: puntos, una venta o una inscripción. */
+function accionProduccionSocio(d) {
+  var s = buscarSocioPorId(d.socioId);
+  var tipo = TIPOS_PRODUCCION.indexOf(d.tipo) >= 0 ? d.tipo : '';
+  if (!tipo) throw new Error('Elige Puntos, Venta o Inscripción');
+  var cantidad = Math.max(0, valorNumero(d.cantidad));
+  var valor = Math.max(0, valorNumero(d.valor));
+  if (tipo === 'Inscripción' && !cantidad) cantidad = 1;
+  if (!cantidad && !valor) throw new Error('Escribe la cantidad o el valor');
+  var hoy = hoyISO();
+  var fecha = /^\d{4}-\d{2}-\d{2}$/.test(String(d.fecha || '')) && d.fecha <= hoy ? d.fecha : hoy;
+  hojaProdSocios().appendRow([aFechaHoja(fecha), s.id, s.nombre, tipo, cantidad, valor, String(d.nota || '').slice(0, 300)]);
+  return { ok: true, socio: s.nombre };
+}
+
+/** Instrucción en palabras → acciones para revisar en la app (no guarda nada). */
+function accionInterpretarSocios(d) {
+  var texto = String(d.texto || '').trim();
+  if (!texto) throw new Error('Escribe o dicta lo que quieres agregar');
+  if (!PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY')) {
+    throw new Error('Falta la clave de Gemini: en la hoja usa Mi Red App → 2. Guardar clave de Gemini.');
+  }
+  var hoy = hoyISO();
+  var t = quitarTelefonos(texto);
+  var respuesta = llamarGemini(promptSocios(t.texto, hoy), { temperature: 0, json: true });
+  if (!respuesta) throw new Error(mensajeGemini());
+  var plan = leerPlanSocios(respuesta, hoy, leerSocios(true), t.telefonos);
+  plan.socios = leerSocios().map(function (s) { return { id: s.id, nombre: s.nombre }; });
+  return plan;
+}
+
+/** Guarda las acciones que el usuario revisó en la app. */
+function accionAplicarPlanSocios(d) {
+  var hechos = { socios: 0, seguimientos: 0, produccion: 0 };
+  var porNombre = {};
+  (d.acciones || []).slice(0, 20).forEach(function (a) {
+    if (a.tipo === 'socio') {
+      var nuevo = crearSocioSiFalta(String(a.nombre || ''), a);
+      porNombre[normalizar(nuevo.socio.nombre)] = nuevo.socio.id;
+      if (nuevo.creado) hechos.socios++;
+    }
+  });
+  (d.acciones || []).slice(0, 20).forEach(function (a) {
+    if (a.tipo !== 'seguimientos' && a.tipo !== 'produccion') return;
+    var id = String(a.socioId || '');
+    if (!id) {
+      var nombre = String(a.socioNombre || a.socioTexto || '').trim();
+      if (!nombre) throw new Error('Falta elegir el socio de una de las acciones');
+      id = porNombre[normalizar(nombre)];
+      if (!id) {
+        var r = crearSocioSiFalta(nombre);
+        id = r.socio.id;
+        if (r.creado) hechos.socios++;
+        porNombre[normalizar(nombre)] = id;
+      }
+    }
+    if (a.tipo === 'seguimientos') {
+      hechos.seguimientos += accionAgregarSeguimientosSocio({ socioId: id, personas: a.personas, fecha: a.fecha,
+        estado: a.estado, nota: a.nota }).agregados;
+    } else {
+      accionProduccionSocio({ socioId: id, tipo: a.produccionTipo, cantidad: a.cantidad, valor: a.valor,
+        fecha: a.fecha, nota: a.nota });
+      hechos.produccion++;
+    }
+  });
+  return hechos;
+}
+
+// ---------------------------------------------------------------------------
 // Instalación y menú
 // ---------------------------------------------------------------------------
 
@@ -3629,6 +4084,8 @@ if (typeof module !== 'undefined') {
     segundaOportunidad: segundaOportunidad, promptPregunta: promptPregunta, aplicarPregunta: aplicarPregunta,
     porSemana: porSemana, correoResumenSemanal: correoResumenSemanal, htmlVideo: htmlVideo, finDeMes: finDeMes, temaDelDia: temaDelDia, promptEstado: promptEstado, promptPersona: promptPersona,
     resumenVentas: resumenVentas, mesAnterior: mesAnterior, valorNumero: valorNumero, primeraDesde: primeraDesde,
-    explicarErrorGemini: explicarErrorGemini, configGemini: configGemini, elegirModeloGemini: elegirModeloGemini
+    explicarErrorGemini: explicarErrorGemini, configGemini: configGemini, elegirModeloGemini: elegirModeloGemini,
+    buscarSocios: buscarSocios, pasoSeguimientoSocio: pasoSeguimientoSocio, resumenProduccion: resumenProduccion,
+    resumenSocio: resumenSocio, promptSocios: promptSocios, quitarTelefonos: quitarTelefonos, leerPlanSocios: leerPlanSocios
   };
 }

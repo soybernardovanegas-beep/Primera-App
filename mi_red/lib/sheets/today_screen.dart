@@ -8,6 +8,7 @@ import 'progress_screen.dart' show GoalsStore;
 import 'events_screen.dart';
 import 'growth_screens.dart';
 import 'insight_screens.dart';
+import 'partners_screens.dart';
 import 'sheet_contact_screen.dart';
 import 'sheets_extras.dart';
 import 'sheets_native.dart';
@@ -241,6 +242,15 @@ class _TodayScreenState extends State<TodayScreen> {
                 label: const Text('Pregúntale'),
               ),
               TextButton.icon(
+                onPressed: () async {
+                  await Navigator.of(context)
+                      .push(MaterialPageRoute(builder: (_) => PartnersScreen(api: widget.api)));
+                  _load();
+                },
+                icon: const Icon(Icons.handshake_outlined),
+                label: const Text('Socios'),
+              ),
+              TextButton.icon(
                 onPressed: () => Navigator.of(context)
                     .push(MaterialPageRoute(builder: (_) => ThermometerScreen(api: widget.api))),
                 icon: const Icon(Icons.thermostat),
@@ -358,6 +368,22 @@ class _TodayScreenState extends State<TodayScreen> {
                     },
                   ),
               ]),
+            ),
+          if (data.partnerFollowUpsDue > 0)
+            Card(
+              child: ListTile(
+                leading: const Text('🤝', style: TextStyle(fontSize: 24)),
+                title: Text(data.partnerFollowUpsDue == 1
+                    ? '1 seguimiento de tus socios para hoy'
+                    : '${data.partnerFollowUpsDue} seguimientos de tus socios para hoy'),
+                subtitle: const Text('Recuérdales a quién deben escribir'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  await Navigator.of(context)
+                      .push(MaterialPageRoute(builder: (_) => PartnersScreen(api: widget.api)));
+                  _load();
+                },
+              ),
             ),
           if (data.secondChanceCount > 0)
             Card(

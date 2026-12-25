@@ -224,6 +224,90 @@ class SheetsApi {
   /// mensaje al abrir WhatsApp desde cualquier pantalla).
   static Map<String, String> situations = const {};
 
+  // --- Socios ---
+
+  Future<PartnersOverview> partners() async =>
+      PartnersOverview.fromJson(Map<String, dynamic>.from(await _call('socios') as Map));
+
+  Future<PartnerDetail> partner(String id) async =>
+      PartnerDetail.fromJson(Map<String, dynamic>.from(await _call('socio', {'id': id}) as Map));
+
+  Future<String> savePartner({
+    String? id,
+    required String name,
+    String phone = '',
+    String rank = '',
+    num goal = 0,
+    DateTime? start,
+    String notes = '',
+    bool active = true,
+  }) async {
+    final d = await _call('guardarSocio', {
+      'id': ?id,
+      'nombre': name,
+      'telefono': phone,
+      'rango': rank,
+      'meta': goal,
+      'inicio': start == null ? '' : isoDate(start),
+      'notas': notes,
+      'activo': active,
+    }) as Map;
+    return '${d['id']}';
+  }
+
+  Future<int> addPartnerFollowUps(String partnerId, List<PlanPerson> people, {DateTime? presentation, String note = ''}) async {
+    final d = await _call('agregarSeguimientosSocio', {
+      'socioId': partnerId,
+      'personas': [for (final p in people) {'nombre': p.name, 'telefono': p.phone}],
+      'fecha': presentation == null ? '' : isoDate(presentation),
+      'nota': note,
+    }) as Map;
+    return (d['agregados'] as num? ?? 0).toInt();
+  }
+
+  Future<PartnerFollowUp> updatePartnerFollowUp(
+    String id, {
+    String? status,
+    String? nextStep,
+    DateTime? next,
+    bool clearNext = false,
+    String note = '',
+    String? phone,
+  }) async {
+    final d = await _call('seguimientoSocio', {
+      'id': id,
+      'estado': ?status,
+      'proximoPaso': ?nextStep,
+      if (clearNext) 'proximo': '' else if (next != null) 'proximo': isoDate(next),
+      'nota': note,
+      'telefono': ?phone,
+    }) as Map;
+    return PartnerFollowUp.fromJson(Map<String, dynamic>.from(d['seguimiento'] as Map));
+  }
+
+  Future<void> addPartnerProduction(String partnerId,
+      {required String type, num quantity = 0, num value = 0, DateTime? date, String note = ''}) async {
+    await _call('produccionSocio', {
+      'socioId': partnerId,
+      'tipo': type,
+      'cantidad': quantity,
+      'valor': value,
+      'fecha': date == null ? '' : isoDate(date),
+      'nota': note,
+    });
+  }
+
+  Future<PartnerPlan> interpretPartners(String text) async =>
+      PartnerPlan.fromJson(Map<String, dynamic>.from(await _call('interpretarSocios', {'texto': text}) as Map));
+
+  /// Guarda lo revisado: devuelve {socios, seguimientos, produccion}.
+  Future<Map<String, int>> applyPartnerPlan(List<PartnerPlanAction> actions) async {
+    final d = await _call('aplicarPlanSocios', {
+      'acciones': [for (final a in actions) a.toJson(isoDate)],
+    }) as Map;
+    return {for (final e in d.entries) '${e.key}': (e.value as num? ?? 0).toInt()};
+  }
+
   Future<TodayData> today() async {
     // Primero lo que quedó sin enviar, para que "Hoy" ya lo cuente.
     if ((await OfflineQueue.load()).any((a) => !a.failed)) await sendPending();

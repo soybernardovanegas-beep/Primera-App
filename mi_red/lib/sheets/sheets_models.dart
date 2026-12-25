@@ -222,6 +222,7 @@ class TodayData {
     this.startupDue = const [],
     this.secondChanceCount = 0,
     this.videosOpened = const [],
+    this.partnerFollowUpsDue = 0,
   });
 
   factory TodayData.fromJson(Map<String, dynamic> j) => TodayData(
@@ -254,6 +255,7 @@ class TodayData {
         ],
         rescueCount: _int(j['rescatar']),
         secondChanceCount: _int(j['segundaOportunidad']),
+        partnerFollowUpsDue: _int(j['seguimientosSocios']),
         videosOpened: [
           for (final x in (j['videos'] as List? ?? const []))
             VideoOpen.fromJson(Map<String, dynamic>.from(x as Map)),
@@ -272,6 +274,9 @@ class TodayData {
 
   /// Quiénes abrieron tu video desde ayer.
   final List<VideoOpen> videosOpened;
+
+  /// Seguimientos de tus socios que tocan hoy.
+  final int partnerFollowUpsDue;
 
   /// Pasos del plan de arranque que ya tocan.
   final List<StartupDue> startupDue;
@@ -1117,4 +1122,326 @@ class AskResult {
   final int records;
   final bool byRecords;
   final List<SheetContact> contacts;
+}
+
+// --- Socios -----------------------------------------------------------------
+
+
+/// Producción de un periodo: puntos, ventas en pesos, unidades e inscripciones.
+class PartnerProduction {
+  const PartnerProduction({this.points = 0, this.sales = 0, this.units = 0, this.signups = 0, this.records = 0, this.month = ''});
+
+  factory PartnerProduction.fromJson(Map<String, dynamic> j) => PartnerProduction(
+        points: _num(j['puntos']),
+        sales: _num(j['ventas']),
+        units: _num(j['unidades']),
+        signups: _num(j['inscripciones']),
+        records: _int(j['registros']),
+        month: '${j['mes'] ?? ''}',
+      );
+
+  final num points;
+  final num sales;
+  final num units;
+  final num signups;
+  final int records;
+
+  /// 'aaaa-mm' cuando es la producción de un mes de la lista.
+  final String month;
+}
+
+PartnerProduction _prod(Object? v) =>
+    v is Map ? PartnerProduction.fromJson(Map<String, dynamic>.from(v)) : const PartnerProduction();
+
+class PartnerSummary {
+  const PartnerSummary({
+    this.followUps = 0,
+    this.active = 0,
+    this.dueToday = 0,
+    this.interested = 0,
+    this.signedUp = 0,
+    this.month = const PartnerProduction(),
+    this.previousMonth = const PartnerProduction(),
+    this.goalPercent,
+    this.lastActivity,
+    this.daysIdle,
+  });
+
+  factory PartnerSummary.fromJson(Map<String, dynamic> j) => PartnerSummary(
+        followUps: _int(j['seguimientos']),
+        active: _int(j['activos']),
+        dueToday: _int(j['paraHoy']),
+        interested: _int(j['interesados']),
+        signedUp: _int(j['inscritos']),
+        month: _prod(j['mes']),
+        previousMonth: _prod(j['mesAnterior']),
+        goalPercent: j['avanceMeta'] == null ? null : _int(j['avanceMeta']),
+        lastActivity: _date(j['ultimaActividad']),
+        daysIdle: j['diasSinActividad'] == null ? null : _int(j['diasSinActividad']),
+      );
+
+  final int followUps;
+  final int active;
+  final int dueToday;
+  final int interested;
+  final int signedUp;
+  final PartnerProduction month;
+  final PartnerProduction previousMonth;
+  final int? goalPercent;
+  final DateTime? lastActivity;
+  final int? daysIdle;
+}
+
+/// Un socio con el que trabajas directamente.
+class Partner {
+  const Partner({
+    required this.id,
+    required this.name,
+    this.phone = '',
+    this.start,
+    this.rank = '',
+    this.goal = 0,
+    this.notes = '',
+    this.active = true,
+    this.summary = const PartnerSummary(),
+  });
+
+  factory Partner.fromJson(Map<String, dynamic> j) => Partner(
+        id: '${j['id']}',
+        name: '${j['nombre'] ?? ''}',
+        phone: '${j['telefono'] ?? ''}',
+        start: _date(j['inicio']),
+        rank: '${j['rango'] ?? ''}',
+        goal: _num(j['meta']),
+        notes: '${j['notas'] ?? ''}',
+        active: j['activo'] != false,
+        summary: j['resumen'] is Map
+            ? PartnerSummary.fromJson(Map<String, dynamic>.from(j['resumen'] as Map))
+            : const PartnerSummary(),
+      );
+
+  final String id;
+  final String name;
+  final String phone;
+  final DateTime? start;
+  final String rank;
+  final num goal;
+  final String notes;
+  final bool active;
+  final PartnerSummary summary;
+}
+
+class PartnersOverview {
+  const PartnersOverview({
+    required this.partners,
+    this.month = const PartnerProduction(),
+    this.previousMonth = const PartnerProduction(),
+    this.dueToday = 0,
+    this.active = 0,
+  });
+
+  factory PartnersOverview.fromJson(Map<String, dynamic> j) {
+    final t = Map<String, dynamic>.from(j['totales'] as Map? ?? const {});
+    return PartnersOverview(
+      partners: [
+        for (final p in (j['socios'] as List? ?? const [])) Partner.fromJson(Map<String, dynamic>.from(p as Map)),
+      ],
+      month: _prod(t['mes']),
+      previousMonth: _prod(t['mesAnterior']),
+      dueToday: _int(t['paraHoy']),
+      active: _int(t['activos']),
+    );
+  }
+
+  final List<Partner> partners;
+  final PartnerProduction month;
+  final PartnerProduction previousMonth;
+  final int dueToday;
+  final int active;
+}
+
+const partnerFollowUpStatuses = ['Presentado', 'En seguimiento', 'Interesado', 'Inscrito', 'No interesado'];
+const partnerProductionTypes = ['Puntos', 'Venta', 'Inscripción'];
+
+/// Un prospecto que está trabajando un socio.
+class PartnerFollowUp {
+  const PartnerFollowUp({
+    required this.id,
+    required this.partnerId,
+    required this.name,
+    this.partner = '',
+    this.phone = '',
+    this.presentation,
+    this.status = 'En seguimiento',
+    this.nextStep = '',
+    this.next,
+    this.notes = '',
+    this.updated,
+  });
+
+  factory PartnerFollowUp.fromJson(Map<String, dynamic> j) => PartnerFollowUp(
+        id: '${j['id']}',
+        partnerId: '${j['socioId'] ?? ''}',
+        partner: '${j['socio'] ?? ''}',
+        name: '${j['nombre'] ?? ''}',
+        phone: '${j['telefono'] ?? ''}',
+        presentation: _date(j['presentacion']),
+        status: '${j['estado'] ?? 'En seguimiento'}',
+        nextStep: '${j['proximoPaso'] ?? ''}',
+        next: _date(j['proximo']),
+        notes: '${j['notas'] ?? ''}',
+        updated: _date(j['actualizado']),
+      );
+
+  final String id;
+  final String partnerId;
+  final String partner;
+  final String name;
+  final String phone;
+  final DateTime? presentation;
+  final String status;
+  final String nextStep;
+  final DateTime? next;
+  final String notes;
+  final DateTime? updated;
+
+  bool get closed => status == 'Inscrito' || status == 'No interesado';
+
+  bool dueOn(DateTime today) {
+    final n = next;
+    return !closed && n != null && !DateTime(n.year, n.month, n.day).isAfter(DateTime(today.year, today.month, today.day));
+  }
+}
+
+class PartnerProductionEntry {
+  const PartnerProductionEntry({required this.date, required this.type, this.quantity = 0, this.value = 0, this.notes = ''});
+
+  factory PartnerProductionEntry.fromJson(Map<String, dynamic> j) => PartnerProductionEntry(
+        date: _date(j['fecha']) ?? DateTime(2000),
+        type: '${j['tipo'] ?? ''}',
+        quantity: _num(j['cantidad']),
+        value: _num(j['valor']),
+        notes: '${j['notas'] ?? ''}',
+      );
+
+  final DateTime date;
+  final String type;
+  final num quantity;
+  final num value;
+  final String notes;
+}
+
+class PartnerDetail {
+  const PartnerDetail({required this.today, required this.partner, required this.followUps, required this.production, required this.months});
+
+  factory PartnerDetail.fromJson(Map<String, dynamic> j) => PartnerDetail(
+        today: _date(j['hoy']) ?? DateTime.now(),
+        partner: Partner.fromJson(Map<String, dynamic>.from(j['socio'] as Map)),
+        followUps: [
+          for (final f in (j['seguimientos'] as List? ?? const []))
+            PartnerFollowUp.fromJson(Map<String, dynamic>.from(f as Map)),
+        ],
+        production: [
+          for (final p in (j['produccion'] as List? ?? const []))
+            PartnerProductionEntry.fromJson(Map<String, dynamic>.from(p as Map)),
+        ],
+        months: [for (final m in (j['meses'] as List? ?? const [])) _prod(m)],
+      );
+
+  final DateTime today;
+  final Partner partner;
+  final List<PartnerFollowUp> followUps;
+  final List<PartnerProductionEntry> production;
+  final List<PartnerProduction> months;
+}
+
+class PlanPerson {
+  PlanPerson(this.name, [this.phone = '']);
+
+  String name;
+  String phone;
+}
+
+/// Una acción que propuso Gemini, editable antes de guardar.
+class PartnerPlanAction {
+  PartnerPlanAction.fromJson(Map<String, dynamic> j)
+      : type = '${j['tipo']}',
+        partnerText = '${j['socioTexto'] ?? ''}',
+        partnerId = '${j['socioId'] ?? ''}',
+        partnerName = '${j['socioNombre'] ?? j['socioTexto'] ?? ''}',
+        newPartner = j['socioNuevo'] == true,
+        options = [
+          for (final o in (j['opciones'] as List? ?? const []))
+            (id: '${(o as Map)['id']}', name: '${o['nombre']}'),
+        ],
+        people = [
+          for (final p in (j['personas'] as List? ?? const []))
+            PlanPerson('${(p as Map)['nombre'] ?? ''}', '${p['telefono'] ?? ''}'),
+        ],
+        date = _date(j['fecha']),
+        status = '${j['estado'] ?? 'Presentado'}',
+        note = '${j['nota'] ?? ''}',
+        productionType = '${j['produccionTipo'] ?? 'Puntos'}',
+        quantity = _num(j['cantidad']),
+        value = _num(j['valor']),
+        name = '${j['nombre'] ?? ''}',
+        phone = '${j['telefono'] ?? ''}',
+        rank = '${j['rango'] ?? ''}',
+        goal = _num(j['meta']);
+
+  final String type;
+  final String partnerText;
+  String partnerId;
+  String partnerName;
+  bool newPartner;
+  final List<({String id, String name})> options;
+  final List<PlanPerson> people;
+  DateTime? date;
+  String status;
+  String note;
+  String productionType;
+  num quantity;
+  num value;
+  String name;
+  String phone;
+  String rank;
+  num goal;
+
+  bool get needsPartner => type != 'socio' && partnerId.isEmpty && !(newPartner && partnerName.trim().isNotEmpty);
+
+  Map<String, dynamic> toJson(String Function(DateTime) iso) => {
+        'tipo': type,
+        'socioId': partnerId,
+        'socioNombre': partnerName,
+        'socioTexto': partnerText,
+        'socioNuevo': newPartner,
+        'personas': [for (final p in people) {'nombre': p.name, 'telefono': p.phone}],
+        'fecha': date == null ? '' : iso(date!),
+        'estado': status,
+        'nota': note,
+        'produccionTipo': productionType,
+        'cantidad': quantity,
+        'valor': value,
+        'nombre': name,
+        'telefono': phone,
+        'rango': rank,
+        'meta': goal,
+      };
+}
+
+class PartnerPlan {
+  PartnerPlan.fromJson(Map<String, dynamic> j)
+      : actions = [
+          for (final a in (j['acciones'] as List? ?? const []))
+            PartnerPlanAction.fromJson(Map<String, dynamic>.from(a as Map)),
+        ],
+        warnings = [for (final w in (j['avisos'] as List? ?? const [])) '$w'],
+        partners = [
+          for (final s in (j['socios'] as List? ?? const []))
+            (id: '${(s as Map)['id']}', name: '${s['nombre']}'),
+        ];
+
+  final List<PartnerPlanAction> actions;
+  final List<String> warnings;
+  final List<({String id, String name})> partners;
 }

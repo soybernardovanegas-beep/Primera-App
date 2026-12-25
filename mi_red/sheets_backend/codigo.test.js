@@ -673,3 +673,65 @@ test('Gemini: elige un modelo flash estable de la lista de la clave', () => {
   assert.equal(g.elegirModeloGemini([{ name: 'models/gemini-3-pro', supportedGenerationMethods: gc }]), 'gemini-3-pro');
   assert.equal(g.elegirModeloGemini([]), '');
 });
+
+test('socios: buscar por nombre, pasos y producción', () => {
+  const socios = [
+    { id: 'S1', nombre: 'Andrés Gómez' }, { id: 'S2', nombre: 'Andrea Ruiz' }, { id: 'S3', nombre: 'Andrés Pérez' },
+    { id: 'S4', nombre: 'Lucía Mora' },
+  ];
+  assert.deepEqual(g.buscarSocios(socios, 'lucia').map((s) => s.id), ['S4']);
+  assert.deepEqual(g.buscarSocios(socios, 'andres').map((s) => s.id), ['S1', 'S3']);
+  assert.deepEqual(g.buscarSocios(socios, 'Andres Gomez').map((s) => s.id), ['S1']);
+  assert.deepEqual(g.buscarSocios(socios, 'andrea').map((s) => s.id), ['S2']);
+  assert.deepEqual(g.buscarSocios(socios, 'pedro'), []);
+  // Presentado el 3 de enero: día 1 es el 4; si ya pasó todo, pedir la decisión hoy.
+  assert.deepEqual(g.pasoSeguimientoSocio('2027-01-03', '2027-01-02'), { fecha: '2027-01-04', paso: 'Presentación día 1: resolver dudas' });
+  assert.deepEqual(g.pasoSeguimientoSocio('2027-01-03', '2027-01-05'), { fecha: '2027-01-06', paso: 'Presentación día 3: compartir un testimonio' });
+  assert.deepEqual(g.pasoSeguimientoSocio('2026-11-01', '2026-12-24'), { fecha: '2026-12-24', paso: 'Pedir la decisión' });
+  const prod = [
+    { socioId: 'S1', fecha: '2026-12-02', tipo: 'Puntos', cantidad: 120, valor: 0 },
+    { socioId: 'S1', fecha: '2026-12-10', tipo: 'Venta', cantidad: 3, valor: 450000 },
+    { socioId: 'S1', fecha: '2026-12-11', tipo: 'Inscripción', cantidad: 1, valor: 0 },
+    { socioId: 'S1', fecha: '2026-11-20', tipo: 'Puntos', cantidad: 80, valor: 0 },
+  ];
+  assert.deepEqual(g.resumenProduccion(prod, '2026-12'), { puntos: 120, ventas: 450000, unidades: 3, inscripciones: 1, registros: 3 });
+  const seg = [
+    { socioId: 'S1', estado: 'Presentado', proximo: '2026-12-24', creado: '2026-12-20' },
+    { socioId: 'S1', estado: 'Interesado', proximo: '2026-12-30', creado: '2026-12-20' },
+    { socioId: 'S1', estado: 'Inscrito', proximo: '', creado: '2026-12-01' },
+  ];
+  const r = g.resumenSocio({ id: 'S1', meta: 200 }, seg, prod, '2026-12-24');
+  assert.equal(r.paraHoy, 1);
+  assert.equal(r.activos, 2);
+  assert.equal(r.inscritos, 1);
+  assert.equal(r.avanceMeta, 60);
+  assert.equal(r.mesAnterior.puntos, 80);
+  assert.equal(r.ultimaActividad, '2026-12-20');
+});
+
+test('socios: la instrucción de Gemini se valida y los teléfonos no salen', () => {
+  const t = g.quitarTelefonos('agrega a Carlos 300 123 4567 y Andrea, seguimientos de andres');
+  assert.equal(t.texto, 'agrega a Carlos [T1] y Andrea, seguimientos de andres');
+  assert.deepEqual(t.telefonos, ['300 123 4567']);
+  const p = g.promptSocios(t.texto, '2026-12-24');
+  assert.ok(!/300 123/.test(p));
+  const socios = [{ id: 'S1', nombre: 'Andrés Gómez' }, { id: 'S2', nombre: 'Lucía Mora' }];
+  const plan = g.leerPlanSocios(JSON.stringify({ acciones: [
+    { tipo: 'seguimientos', socio: 'Andrés', personas: [{ nombre: 'Carlos', telefono: '[T1]' }, { nombre: 'Andrea', telefono: '' }, 'Julián'], fecha: '2027-01-03', estado: '', nota: '' },
+    { tipo: 'produccion', socio: 'Lucía', produccionTipo: 'Puntos', cantidad: 150, valor: 0, fecha: '' },
+    { tipo: 'produccion', socio: 'Pedro', produccionTipo: 'Venta', cantidad: 2, valor: 300000, fecha: '2026-12-23' },
+    { tipo: 'produccion', socio: 'Lucía', produccionTipo: 'Otro', cantidad: 1 },
+  ] }), '2026-12-24', socios, t.telefonos);
+  assert.equal(plan.acciones.length, 3);
+  const a = plan.acciones[0];
+  assert.equal(a.socioId, 'S1');
+  assert.equal(a.estado, 'Presentado');
+  assert.deepEqual(a.personas.map((x) => x.nombre), ['Carlos', 'Andrea', 'Julián']);
+  assert.equal(a.personas[0].telefono, '+57 300 123 4567');
+  assert.equal(plan.acciones[1].socioId, 'S2');
+  assert.equal(plan.acciones[1].fecha, '2026-12-24');
+  assert.equal(plan.acciones[2].socioNuevo, true);
+  assert.ok(plan.avisos.some((m) => /Pedro/.test(m)));
+  assert.throws(() => g.leerPlanSocios('{"acciones":[]}', '2026-12-24', socios, []), /No encontré/);
+  assert.throws(() => g.leerPlanSocios('nada', '2026-12-24', socios, []), /No entendí/);
+});

@@ -300,3 +300,24 @@ Con la hoja ya conectada: Ajustes → **Importar contactos del celular**.
   necesitan, no todo el registro.
 - Los activadores se crean con "1. Configurar la hoja" (o ejecutando
   `configurarHoja` desde el editor).
+
+## Socios (tu equipo directo)
+
+- En la app: **Hoy → Socios**. Muestra la producción del equipo en el mes
+  (puntos, ventas, inscritos) frente al mes pasado y una tarjeta por socio
+  con su avance frente a la meta, sus prospectos en seguimiento, los que
+  tocan hoy, los interesados y los inscritos.
+- Al tocar un socio se ven sus **Seguimientos** (cambiar el estado, el
+  próximo paso o la fecha, anotar algo, escribir por WhatsApp) y su
+  **Producción** (puntos de los últimos 6 meses y lo registrado).
+- **Agregar con Gemini**: escribe o dicta algo como "agrega a Carlos, Andrea
+  y Julián, seguimientos de Andrés, se les presentó el 3 de enero del 2027"
+  o "Lucía hizo 180 puntos". Antes de guardar se muestra lo que entendió
+  para corregirlo (socio, personas, fecha, estado). Los teléfonos no se le
+  envían a Gemini; el nombre del socio se busca en la hoja, no en Gemini.
+- Las pestañas **Socios**, **Seguimientos de socios** y **Producción de
+  socios** se crean solas la primera vez. Se pueden editar a mano. Un socio
+  con "Activo" = No deja de salir en el panel.
+- Los seguimientos de socios siguen los días 1, 3 y 7 desde la presentación
+  y no se mezclan con tus contactos ni con tu bloque del día. En Hoy aparece
+  un aviso cuando alguno toca.

@@ -1,9 +1,11 @@
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mi_red/sheets/events_screen.dart';
+import 'package:mi_red/sheets/partners_screens.dart';
 import 'package:excel/excel.dart';
 import 'package:mi_red/sheets/achievements.dart';
 import 'package:mi_red/sheets/report_pdf.dart';
@@ -453,6 +455,146 @@ void main() {
       expect(s.answered, isTrue);
       expect(s.note, 'Llamada de 4 min');
       expect(callSuggestion(const Duration(seconds: 50)).note, 'Llamada de 1 min');
+    });
+  });
+
+  group('socios', () {
+    setUpAll(() => initializeDateFormatting('es'));
+
+    final panel = {
+      'hoy': '2026-12-24',
+      'mes': '2026-12',
+      'socios': [
+        {
+          'id': 'S1', 'nombre': 'Andrés Gómez', 'telefono': '+57 300 123 4567', 'rango': 'Plata', 'meta': 200,
+          'resumen': {
+            'seguimientos': 3, 'activos': 3, 'paraHoy': 2, 'interesados': 1, 'inscritos': 0,
+            'mes': {'puntos': 120, 'ventas': 450000, 'unidades': 3, 'inscripciones': 1, 'registros': 3},
+            'mesAnterior': {'puntos': 80, 'ventas': 0, 'unidades': 0, 'inscripciones': 0, 'registros': 1},
+            'avanceMeta': 60, 'ultimaActividad': '2026-12-20', 'diasSinActividad': 4,
+          },
+        },
+      ],
+      'totales': {
+        'mes': {'puntos': 120, 'ventas': 450000, 'unidades': 3, 'inscripciones': 1, 'registros': 3},
+        'mesAnterior': {'puntos': 80, 'ventas': 0, 'unidades': 0, 'inscripciones': 0, 'registros': 1},
+        'paraHoy': 2, 'activos': 3,
+      },
+    };
+    final detalle = {
+      'hoy': '2026-12-24',
+      'socio': panel['socios'] is List ? (panel['socios'] as List).first : null,
+      'seguimientos': [
+        {'id': 'F1', 'socioId': 'S1', 'socio': 'Andrés Gómez', 'nombre': 'Carlos', 'telefono': '+57 300 111 2233',
+          'presentacion': '2026-12-20', 'estado': 'Presentado', 'proximoPaso': 'Presentación día 3: compartir un testimonio',
+          'proximo': '2026-12-23', 'notas': '20/12 Presentación'},
+        {'id': 'F2', 'socioId': 'S1', 'socio': 'Andrés Gómez', 'nombre': 'Andrea', 'estado': 'Inscrito', 'proximo': ''},
+      ],
+      'produccion': [
+        {'fecha': '2026-12-10', 'tipo': 'Venta', 'cantidad': 3, 'valor': 450000, 'notas': ''},
+      ],
+      'meses': [
+        for (final m in ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'])
+          {'mes': m, 'puntos': m == '2026-12' ? 120 : 50, 'ventas': 0, 'unidades': 0, 'inscripciones': 0, 'registros': 1},
+      ],
+    };
+
+    SheetsApi fakeApi(List<Map<String, dynamic>> sent) => SheetsApi(
+          const SheetsConnection(url: 'https://x', token: 't'),
+          client: MockClient((req) async {
+            final body = jsonDecode(req.body) as Map<String, dynamic>;
+            sent.add(body);
+            final datos = switch (body['accion']) {
+              'socios' => panel,
+              'socio' => detalle,
+              'interpretarSocios' => {
+                  'acciones': [
+                    {'tipo': 'seguimientos', 'socioTexto': 'Andrés', 'socioId': 'S1', 'socioNombre': 'Andrés Gómez',
+                      'socioNuevo': false, 'opciones': [],
+                      'personas': [{'nombre': 'Carlos', 'telefono': ''}, {'nombre': 'Julián', 'telefono': ''}],
+                      'fecha': '2027-01-03', 'estado': 'Presentado', 'nota': ''},
+                    {'tipo': 'produccion', 'socioTexto': 'Pedro', 'socioId': '', 'socioNombre': '', 'socioNuevo': false,
+                      'opciones': [], 'produccionTipo': 'Puntos', 'cantidad': 150, 'valor': 0, 'fecha': '2026-12-24'},
+                  ],
+                  'avisos': ['No dijiste de qué socio es la producción: elige el socio.'],
+                  'socios': [{'id': 'S1', 'nombre': 'Andrés Gómez'}],
+                },
+              'aplicarPlanSocios' => {'socios': 0, 'seguimientos': 2, 'produccion': 1},
+              _ => {'ok': true},
+            };
+            return http.Response(jsonEncode({'ok': true, 'datos': datos}), 200);
+          }),
+        );
+
+    test('modelos del panel y la ficha', () {
+      final o = PartnersOverview.fromJson(panel);
+      expect(o.partners.single.summary.goalPercent, 60);
+      expect(o.month.sales, 450000);
+      expect(o.dueToday, 2);
+      final d = PartnerDetail.fromJson(detalle);
+      expect(d.followUps.first.dueOn(d.today), isTrue);
+      expect(d.followUps.last.closed, isTrue);
+      expect(d.followUps.last.dueOn(d.today), isFalse);
+      expect(d.months.length, 6);
+      expect(d.months.last.month, '2026-12');
+      expect(TodayData.fromJson({'hoy': '2026-12-24', 'seguimientosSocios': 4}).partnerFollowUpsDue, 4);
+    });
+
+    test('el plan de Gemini se puede corregir antes de guardarlo', () async {
+      final sent = <Map<String, dynamic>>[];
+      final api = fakeApi(sent);
+      final plan = await api.interpretPartners('agrega a carlos y julian de andres');
+      expect(plan.actions.first.needsPartner, isFalse);
+      expect(plan.actions.last.needsPartner, isTrue);
+      plan.actions.last
+        ..partnerId = 'S1'
+        ..partnerName = 'Andrés Gómez';
+      plan.actions.first.people.removeLast();
+      final r = await api.applyPartnerPlan(plan.actions);
+      expect(r['seguimientos'], 2);
+      final enviado = sent.last['acciones'] as List;
+      expect((enviado.first as Map)['personas'], [{'nombre': 'Carlos', 'telefono': ''}]);
+      expect((enviado.first as Map)['fecha'], '2027-01-03');
+      expect((enviado.last as Map)['socioId'], 'S1');
+    });
+
+    testWidgets('panel, ficha del socio y agregar con Gemini', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.5;
+      addTearDown(tester.view.reset);
+      final sent = <Map<String, dynamic>>[];
+      final api = fakeApi(sent);
+      await tester.pumpWidget(MaterialApp(home: PartnersScreen(api: api)));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+      expect(find.text('Andrés Gómez'), findsOneWidget);
+      expect(find.textContaining('120 de 200 puntos'), findsOneWidget);
+      expect(find.textContaining('2 para hoy'), findsWidgets);
+
+      await tester.tap(find.text('Andrés Gómez'));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+      expect(find.text('Carlos'), findsOneWidget);
+      expect(find.text('Inscrito'), findsOneWidget);
+      await tester.tap(find.text('Producción'));
+      await tester.pumpAndSettle();
+      expect(find.text('Puntos por mes'), findsOneWidget);
+      await tester.pageBack();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Agregar con Gemini'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'agrega a carlos y julian de andres, pedro hizo 150 puntos');
+      await tester.tap(find.text('Revisar'));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('No dijiste de qué socio'), findsOneWidget);
+      expect(find.text('Elige el socio'), findsOneWidget);
+      // Sin socio no deja guardar.
+      await tester.tap(find.text('Guardar todo'));
+      await tester.pump();
+      expect(sent.where((b) => b['accion'] == 'aplicarPlanSocios'), isEmpty);
     });
   });
 }
