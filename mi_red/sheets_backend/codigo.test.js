@@ -642,3 +642,10 @@ test('semanas, correo semanal y página del video', () => {
   assert.match(h, /href="https:\/\/youtu.be\/abc\?a=1&amp;b=2"/);
   assert.match(h, /registrarVideo\("abc123"\)/);
 });
+
+test('registro: solo se leen las filas desde la fecha pedida', () => {
+  const f = ['2026-09-01', '', '2026-12-01', '2026-11-30', '2026-12-20'];
+  assert.equal(g.primeraDesde(f, '2026-12-01'), 2);
+  assert.equal(g.primeraDesde(f, '2026-01-01'), 0);
+  assert.equal(g.primeraDesde(f, '2027-01-01'), -1);
+});

@@ -287,3 +287,16 @@ Con la hoja ya conectada: Ajustes → **Importar contactos del celular**.
   de la cuenta dueña de la hoja. Se apaga con "Resumen semanal por correo
   (Sí/No)" = No. Necesita el permiso de enviar correos: usa una vez
   "1. Configurar la hoja".
+
+## Velocidad
+
+- La memoria rápida de contactos dura 6 horas. Un activador la renueva cada
+  hora antes de que venza, así la app casi nunca espera a que se lean todas
+  las filas.
+- Los cambios hechos a mano en "Contactos calificados" pasan a la memoria al
+  momento (activadores `alEditar` y `alCambiar`, instalables, que conviven
+  con el `onEdit` propio de la hoja).
+- Del "Registro de contactos" solo se leen las filas de los días que se
+  necesitan, no todo el registro.
+- Los activadores se crean con "1. Configurar la hoja" (o ejecutando
+  `configurarHoja` desde el editor).

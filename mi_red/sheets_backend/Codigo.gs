@@ -1315,6 +1315,14 @@ function filasImportadas(lista, existentes, primerSno, hoy) {
   return { filas: filas, repetidos: repetidos, sinNumero: sinNumero };
 }
 
+/** Índice de la primera fecha >= desde, o -1 si ninguna llega. */
+function primeraDesde(fechas, desde) {
+  for (var i = 0; i < fechas.length; i++) {
+    if (fechas[i] && fechas[i] >= desde) return i;
+  }
+  return -1;
+}
+
 /** Normaliza texto para buscar sin tildes ni mayúsculas. */
 function normalizar(texto) {
   return String(texto || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -1359,7 +1367,10 @@ var CAMPOS_CACHE = ['fila', 'prioridad', 'calificacion', 'segmento', 'nombre',
   'proximoSeguimiento', 'notas', 'bloque', 'ultimoCanal', 'llamadas', 'whatsapps',
   'noContesto', 'fechasSinRespuesta', 'fechaContesto', 'numeroEquivocado', 'proximoPaso',
   'descartado', 'cita', 'cumple', 'etiquetas', 'secuencia'];
-var CACHE_SEGUNDOS = 300;
+// 6 horas (el máximo). Los cambios hechos a mano en la hoja la actualizan al
+// momento (alEditar / alCambiar) y un activador la renueva antes de vencer.
+var CACHE_SEGUNDOS = 21600;
+var CACHE_RENOVAR_MS = 4 * 3600 * 1000;
 var CACHE_MAX_BYTES = 90000;
 
 function aCache(c) {
@@ -1596,17 +1607,57 @@ function actualizarCache(c) {
       var json = cache.get(clave);
       if (!json) { olvidarCache(); return; }
       var filas = JSON.parse(json);
+      var hallada = false;
       for (var j = 0; j < filas.length; j++) {
-        if (filas[j][0] === c.fila) { filas[j] = aCache(c); break; }
+        if (filas[j][0] === c.fila) { filas[j] = aCache(c); hallada = true; break; }
       }
+      if (!hallada) { olvidarCache(); return; }
       var nuevo = JSON.stringify(filas);
       if (bytesUtf8(nuevo) > 99000) { olvidarCache(); return; }
       cache.put(clave, nuevo, CACHE_SEGUNDOS);
       return;
     }
+    olvidarCache();
   } catch (e) {
     olvidarCache();
   }
+}
+
+/**
+ * Activador "al editar" (instalable; no choca con otro onEdit de la hoja):
+ * un cambio hecho a mano en Contactos calificados se copia a la memoria
+ * rápida, así la app lo ve al instante sin releer toda la hoja.
+ */
+function alEditar(e) {
+  try {
+    if (!e || !e.range || e.range.getSheet().getName() !== HOJA_CONTACTOS) return;
+    var desde = Math.max(e.range.getRow(), 2);
+    var hasta = e.range.getLastRow();
+    if (hasta < desde) return;
+    if (hasta - desde > 30) { olvidarCache(); return; }
+    for (var f = desde; f <= hasta; f++) {
+      var c = leerFila(f);
+      if (!c || !(c.nombre || c.telefono)) { olvidarCache(); return; }
+      actualizarCache(c);
+    }
+  } catch (err) {
+    olvidarCache();
+  }
+}
+
+/** Activador "al cambiar": filas o columnas agregadas o borradas a mano. */
+function alCambiar(e) {
+  if (e && e.changeType === 'EDIT') return; // eso lo cubre alEditar
+  olvidarCache();
+}
+
+/** Cada hora: si la memoria rápida falta o va a vencer, se vuelve a llenar (la app no espera). */
+function calentarCache() {
+  try {
+    var meta = CacheService.getScriptCache().get('contactos:meta');
+    if (meta && Date.now() - Number(JSON.parse(meta).v) < CACHE_RENOVAR_MS) return;
+  } catch (e) { /* se llena abajo */ }
+  guardarCache(leerContactos());
 }
 
 /** Escribe solo los campos cambiados, sin tocar la columna V (fórmula). */
@@ -1693,9 +1744,19 @@ function tamanoBloque() {
 function leerRegistros(desde) {
   var h = libro().getSheetByName(HOJA_REGISTRO);
   if (!h || h.getLastRow() < 2) return [];
+  var primera = 2;
+  if (desde) {
+    // Primero solo la columna de fechas (rápido) y después las filas desde la
+    // primera de ese día en adelante, no todo el registro.
+    var fechas = h.getRange(2, 1, h.getLastRow() - 1, 1).getValues();
+    var i = primeraDesde(fechas.map(function (r) { return aISO(r[0]); }), desde);
+    if (i < 0) return [];
+    primera = i + 2;
+  }
+  var total = h.getLastRow() - primera + 1;
   // La hora se lee como se ve (la hoja puede haberla convertido en hora).
-  var horas = h.getRange(2, 2, h.getLastRow() - 1, 1).getDisplayValues();
-  return h.getRange(2, 1, h.getLastRow() - 1, ENCABEZADO_REGISTRO.length).getValues()
+  var horas = h.getRange(primera, 2, total, 1).getDisplayValues();
+  return h.getRange(primera, 1, total, ENCABEZADO_REGISTRO.length).getValues()
     .map(function (r, i) {
       return {
         fecha: aISO(r[0]), hora: String(horas[i][0]), sno: String(r[2]), nombre: String(r[3]),
@@ -3378,7 +3439,8 @@ function agregarEstadoEquivocado() {
 function instalarActivadores() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
     var f = t.getHandlerFunction();
-    if (['prepararDia', 'registrarHoy', 'copiaSeguridad', 'actualizarTablero', 'enviarResumenSemanal'].indexOf(f) >= 0) {
+    if (['prepararDia', 'registrarHoy', 'copiaSeguridad', 'actualizarTablero', 'enviarResumenSemanal',
+      'alEditar', 'alCambiar', 'calentarCache'].indexOf(f) >= 0) {
       ScriptApp.deleteTrigger(t);
     }
   });
@@ -3389,6 +3451,9 @@ function instalarActivadores() {
   ScriptApp.newTrigger('copiaSeguridad').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).create();
   ScriptApp.newTrigger('actualizarTablero').timeBased().everyDays(1).atHour(5).create();
   ScriptApp.newTrigger('enviarResumenSemanal').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(18).create();
+  ScriptApp.newTrigger('alEditar').forSpreadsheet(libro()).onEdit().create();
+  ScriptApp.newTrigger('alCambiar').forSpreadsheet(libro()).onChange().create();
+  ScriptApp.newTrigger('calentarCache').timeBased().everyHours(1).create();
 }
 
 function guardarClaveGemini() {
@@ -3448,6 +3513,6 @@ if (typeof module !== 'undefined') {
     numerosPeriodo: numerosPeriodo, temperatura: temperatura, nivelTemperatura: nivelTemperatura,
     segundaOportunidad: segundaOportunidad, promptPregunta: promptPregunta, aplicarPregunta: aplicarPregunta,
     porSemana: porSemana, correoResumenSemanal: correoResumenSemanal, htmlVideo: htmlVideo, finDeMes: finDeMes, temaDelDia: temaDelDia, promptEstado: promptEstado, promptPersona: promptPersona,
-    resumenVentas: resumenVentas, mesAnterior: mesAnterior, valorNumero: valorNumero
+    resumenVentas: resumenVentas, mesAnterior: mesAnterior, valorNumero: valorNumero, primeraDesde: primeraDesde
   };
 }
