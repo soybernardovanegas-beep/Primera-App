@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:mi_red/sheets/clients_screens.dart';
 import 'package:mi_red/sheets/events_screen.dart';
 import 'package:mi_red/sheets/partners_screens.dart';
 import 'package:mi_red/sheets/team_screens.dart';
@@ -816,6 +817,240 @@ void main() {
       expect(find.text('Andrés'), findsOneWidget);
       expect(find.text('Pedro'), findsNothing);
       expect(find.textContaining('1 en su equipo · 200 pts del grupo'), findsOneWidget);
+    });
+  });
+
+  group('mejoras 9', () {
+    setUpAll(() => initializeDateFormatting('es'));
+
+    SheetsApi fake(List<Map<String, dynamic>> sent, Object? Function(Map<String, dynamic>) reply) => SheetsApi(
+          const SheetsConnection(url: 'https://x', token: 't'),
+          client: MockClient((req) async {
+            final body = jsonDecode(req.body) as Map<String, dynamic>;
+            sent.add(body);
+            return http.Response.bytes(utf8.encode(jsonEncode({'ok': true, 'datos': reply(body)})), 200,
+                headers: {'content-type': 'application/json; charset=utf-8'});
+          }),
+        );
+
+    Future<void> settle(WidgetTester tester) async {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+    }
+
+    void bigScreen(WidgetTester tester) {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.5;
+      addTearDown(tester.view.reset);
+    }
+
+    test('nombres y teléfonos para referidos', () {
+      final p = parsePeopleLines('Rita Ruiz 300 111 2233\nSaúl\n, \n Marta - +57 310 555 6677; Luis, Ana 3201234567');
+      expect(p.map((x) => '${x.name}|${x.phone}'),
+          ['Rita Ruiz|300 111 2233', 'Saúl|', 'Marta|+57 310 555 6677', 'Luis|', 'Ana|3201234567']);
+    });
+
+    test('Hoy trae clientes, inventario bajo y socios quietos; texto del testimonio', () {
+      final t = TodayData.fromJson({
+        'hoy': '2026-12-24',
+        'postVenta': [
+          {'clave': 's:7|2026-12-20', 'nombre': 'Ana', 'sno': '7', 'fila': 9, 'producto': 'Café', 'fecha': '2026-12-20', 'dias': 4},
+        ],
+        'pedirReferidos': [
+          {'clave': 'n:jorge|2026-12-10', 'nombre': 'Jorge', 'tipo': 'Inscripción', 'dias': 14},
+        ],
+        'inventarioBajo': [
+          {'producto': 'Café 3 en 1', 'cantidad': 1, 'minimo': 2},
+        ],
+        'sociosQuietos': 2,
+      });
+      expect(t.postSale.single.row, 9);
+      expect(t.postSale.single.date, DateTime(2026, 12, 20));
+      expect(t.askReferrals.single.type, 'Inscripción');
+      expect(t.lowStock.single.low, isTrue);
+      expect(t.quietPartners, 2);
+      expect(const Testimonial(who: 'Rosa', text: 'Ya no me canso', link: 'https://y').shareText,
+          '"Ya no me canso" — Rosa\nhttps://y');
+      expect(const Testimonial(who: 'Rosa', link: 'https://y').shareText, 'Testimonio de Rosa\nhttps://y');
+    });
+
+    test('segmento que más funciona y mensaje del viaje', () {
+      final list = [
+        const SegmentFunnel(segment: 'Mamá', interestRate: 20, signupRate: 8),
+        const SegmentFunnel(segment: 'Deportista', interestRate: 30, signupRate: 2),
+        const SegmentFunnel(segment: 'Familia', interestRate: 5, signupRate: 0),
+        const SegmentFunnel(segment: 'Nuevo', interestRate: 90, signupRate: 50, fewData: true),
+      ];
+      final i = segmentInsight(list);
+      expect(i.best!.segment, 'Mamá');
+      expect(i.worst!.segment, 'Familia');
+      expect(segmentInsight([list.last]).best, isNull);
+      final c = SheetContact.fromJson({'sno': '1', 'nombre': 'Laura Gómez', 'primerNombre': 'Laura'});
+      final today = DateTime(2026, 12, 24);
+      expect(travelMessage('Hola {nombre}, voy a {ciudad} {fecha}', c, 'Cartago', DateTime(2026, 12, 25), today),
+          'Hola Laura, voy a Cartago mañana');
+      expect(travelMessage('{fecha}', c, 'X', null, today), 'en estos días');
+      expect(travelMessage('{fecha}', c, 'X', DateTime(2026, 12, 28), today), 'el lunes 28 de diciembre');
+    });
+
+    testWidgets('tarjeta de clientes: le fue bien y referidos', (tester) async {
+      bigScreen(tester);
+      final sent = <Map<String, dynamic>>[];
+      final api = fake(sent, (b) => switch (b['accion']) {
+            'agregarReferidos' => {
+                'agregados': [
+                  {'sno': '20', 'nombre': 'Rita Ruiz'},
+                  {'sno': '21', 'nombre': 'Saúl'},
+                ],
+                'errores': [],
+              },
+            _ => {'ok': true},
+          });
+      final data = TodayData.fromJson({
+        'hoy': '2026-12-24',
+        'postVenta': [
+          {'clave': 's:7|2026-12-20', 'nombre': 'Ana', 'sno': '7', 'fila': 9, 'producto': 'Café', 'dias': 4, 'telefono': '+57 300', 'mensaje': 'Hola Ana'},
+        ],
+        'pedirReferidos': [
+          {'clave': 's:8|2026-12-10', 'nombre': 'Jorge', 'sno': '8', 'fila': 10, 'tipo': 'Venta', 'producto': 'Cocoa', 'dias': 14},
+        ],
+      });
+      var reloads = 0;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: ListView(children: [ClientNoticesCard(api: api, data: data, onChanged: () => reloads++)])),
+      ));
+      expect(find.text('¿Cómo le fue?'), findsOneWidget);
+      expect(find.text('Café · compró hace 4 días'), findsOneWidget);
+      expect(find.text('Cocoa · hace 14 días'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('¿Cómo le fue?'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Le fue bien ⭐'));
+      await settle(tester);
+      expect(sent.last['accion'], 'marcarCliente');
+      expect(sent.last['lista'], 'postventa');
+      expect(sent.last['resultado'], 'bien');
+      expect(sent.last['clave'], 's:7|2026-12-20');
+      expect(find.textContaining('le fue bien'), findsOneWidget);
+      await tester.tap(find.text('Ahora no'));
+      await tester.pumpAndSettle();
+      expect(reloads, 1);
+
+      await tester.tap(find.byTooltip('Referidos'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Me dio referidos'));
+      await tester.pumpAndSettle();
+      expect(find.text('Referidos de Jorge'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Rita Ruiz 300 111 2233\nSaúl');
+      await tester.pump();
+      await tester.tap(find.text('Agregar 2'));
+      await settle(tester);
+      final add = sent.firstWhere((b) => b['accion'] == 'agregarReferidos');
+      expect(add['sno'], '8');
+      expect(add['personas'], [
+        {'nombre': 'Rita Ruiz', 'telefono': '300 111 2233'},
+        {'nombre': 'Saúl', 'telefono': ''},
+      ]);
+      expect(sent.last['accion'], 'marcarCliente');
+      expect(sent.last['lista'], 'referidos');
+      expect(sent.last['resultado'], 'pedido');
+      expect(reloads, 2);
+    });
+
+    testWidgets('inventario: llegó pedido y aviso de que se acaba', (tester) async {
+      bigScreen(tester);
+      final sent = <Map<String, dynamic>>[];
+      final api = fake(sent, (b) => switch (b['accion']) {
+            'inventario' => {
+                'items': [
+                  {'producto': 'Café 3 en 1', 'cantidad': 1, 'minimo': 2, 'bajo': true},
+                  {'producto': 'Cocoa', 'cantidad': 8, 'minimo': 2, 'bajo': false},
+                ],
+                'sugeridos': ['Té verde'],
+              },
+            'ajustarInventario' => {'producto': 'Cocoa', 'cantidad': 7, 'minimo': 2, 'bajo': false},
+            _ => {'ok': true},
+          });
+      await tester.pumpWidget(MaterialApp(home: InventoryScreen(api: api)));
+      await settle(tester);
+      expect(find.textContaining('Quedan 1 · aviso en 2'), findsOneWidget);
+      expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
+      expect(find.text('Té verde'), findsOneWidget);
+      await tester.tap(find.byTooltip('Una menos').last);
+      await settle(tester);
+      final adj = sent.firstWhere((b) => b['accion'] == 'ajustarInventario');
+      expect(adj['producto'], 'Cocoa');
+      expect(adj['cambio'], -1);
+      expect(adj.containsKey('cantidad'), isFalse);
+    });
+
+    testWidgets('modo viaje: elige ciudad y avisa', (tester) async {
+      bigScreen(tester);
+      final sent = <Map<String, dynamic>>[];
+      final api = fake(sent, (b) => switch (b['accion']) {
+            'ciudades' => [
+                {'ciudad': 'Cartago', 'total': 4},
+                {'ciudad': 'Pereira', 'total': 1},
+              ],
+            'viaje' => {
+                'total': 2,
+                'contactos': [
+                  {'sno': '1', 'fila': 2, 'nombre': 'Laura', 'estado': 'Interesado', 'telefono': '+57 300'},
+                  {'sno': '2', 'fila': 3, 'nombre': 'Ana', 'estado': 'Pendiente'},
+                ],
+              },
+            _ => {},
+          });
+      await tester.pumpWidget(MaterialApp(home: TravelScreen(api: api, now: DateTime(2026, 12, 24))));
+      await settle(tester);
+      await tester.tap(find.text('Cartago (4)'));
+      await settle(tester);
+      expect(sent.last['accion'], 'viaje');
+      expect(sent.last['ciudad'], 'Cartago');
+      expect(find.text('Viaje a Cartago'), findsOneWidget);
+      expect(find.textContaining('2 contactos, los más prometedores primero'), findsOneWidget);
+      expect(find.text('Interesado'), findsOneWidget);
+      expect(find.byTooltip('Avisarle por WhatsApp'), findsOneWidget);
+    });
+
+    testWidgets('qué contacto te funciona y socios quietos', (tester) async {
+      bigScreen(tester);
+      final api = fake([], (b) => switch (b['accion']) {
+            'segmentos' => {
+                'segmentos': [
+                  {'segmento': 'Mamá', 'total': 30, 'contactados': 20, 'contestaron': 10, 'interesados': 4, 'inscritos': 2,
+                    'tasaContesto': 50, 'tasaInteres': 20, 'tasaInscrito': 10},
+                  {'segmento': 'Familia', 'total': 15, 'contactados': 12, 'contestaron': 3, 'interesados': 1, 'inscritos': 0,
+                    'tasaContesto': 25, 'tasaInteres': 8, 'tasaInscrito': 0},
+                ],
+              },
+            'sociosQuietos' => {
+                'quietos': [
+                  {'id': 'S1', 'nombre': 'Andrés', 'diasQuieto': 40, 'escrito': '2026-12-20'},
+                  {'id': 'S2', 'nombre': 'Pedro', 'diasQuieto': 35},
+                ],
+                'volvieron': [
+                  {'id': 'S3', 'nombre': 'Luisa'},
+                ],
+                'dias': 30,
+              },
+            _ => {},
+          });
+      await tester.pumpWidget(MaterialApp(home: SegmentsScreen(api: api)));
+      await settle(tester);
+      expect(find.textContaining('Te funciona más "Mamá"'), findsOneWidget);
+      expect(find.textContaining('El que menos: "Familia"'), findsOneWidget);
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: ListView(children: [QuietPartnersCard(api: api, onOpen: (_, _) {})])),
+      ));
+      await settle(tester);
+      expect(find.text('Socios quietos'), findsOneWidget);
+      expect(find.text('¡Volvió a moverse después de tu mensaje!'), findsOneWidget);
+      expect(find.textContaining('aún quieto (40 días)'), findsOneWidget);
+      expect(find.text('35 días sin moverse'), findsOneWidget);
+      expect(find.text('Otra vez'), findsOneWidget);
+      expect(find.text('Escribirle'), findsOneWidget);
     });
   });
 }

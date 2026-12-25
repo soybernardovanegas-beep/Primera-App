@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../widgets/common.dart';
+import 'clients_screens.dart' show QuietPartnersCard;
 import 'sheets_api.dart';
 import 'sheets_extras.dart' show formatCop;
 import 'sheets_models.dart';
@@ -107,6 +108,15 @@ class _PartnersScreenState extends State<PartnersScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
                 children: [
                   _TeamCard(data: d),
+                  QuietPartnersCard(
+                    key: ValueKey(d),
+                    api: widget.api,
+                    onOpen: (id, name) async {
+                      await Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => PartnerDetailScreen(api: widget.api, partnerId: id, name: name)));
+                      _load();
+                    },
+                  ),
                   if (d.partners.isEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 24),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../widgets/common.dart';
+import 'clients_screens.dart';
 import 'growth_screens.dart';
 import 'insight_screens.dart';
 import 'sales_screen.dart';
@@ -234,6 +235,21 @@ class _SheetContactScreenState extends State<SheetContactScreen> {
                     builder: (_) => ObjectionsScreen(api: widget.api, contact: _contact))),
                 icon: const Icon(Icons.record_voice_over_outlined),
                 label: const Text('Me dijo…'),
+              ),
+              TextButton.icon(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => TestimonialsScreen(api: widget.api, contact: _contact))),
+                icon: const Icon(Icons.format_quote),
+                label: const Text('Testimonio'),
+              ),
+              TextButton.icon(
+                onPressed: () async {
+                  final n = await showAddReferrals(context, widget.api,
+                      sno: _contact.sno, row: _contact.row, name: _contact.name);
+                  if (n > 0) _load();
+                },
+                icon: const Icon(Icons.diversity_3_outlined),
+                label: const Text('Referidos'),
               ),
               TextButton.icon(
                 onPressed: () async {

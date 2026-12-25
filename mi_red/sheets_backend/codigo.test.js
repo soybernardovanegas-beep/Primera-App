@@ -840,3 +840,90 @@ test('nota dictada con cita', () => {
   assert.equal(mala.estado, 'Respondió');
   assert.ok(/"cita"/.test(g.promptNota({ nombre: 'Ana' }, 'quedamos el martes a las 7', 'llamada', '2026-12-24')));
 });
+
+test('seguimiento de la venta y pedir referidos', () => {
+  const ventas = [
+    { fila: 2, fecha: '2026-12-20', tipo: 'Venta', sno: '7', nombre: 'Ana', producto: 'Café' },
+    { fila: 3, fecha: '2026-12-10', tipo: 'Venta', sno: '', nombre: 'Jorge', producto: 'Cocoa' },
+    { fila: 4, fecha: '2026-12-16', tipo: 'Inscripción', sno: '9', nombre: 'Luis', producto: 'Kit' },
+    { fila: 5, fecha: '2026-12-23', tipo: 'Venta', sno: '', nombre: 'Marta', producto: 'Té' },
+  ];
+  const post = g.clientesPorAvisar(ventas, '2026-12-24', 3, 10, ['Venta'], {});
+  assert.deepEqual(post.map((x) => x.nombre), ['Ana']);
+  assert.equal(post[0].clave, 's:7|2026-12-20');
+  assert.deepEqual(g.clientesPorAvisar(ventas, '2026-12-24', 3, 10, ['Venta'], { 's:7|2026-12-20': true }), []);
+  const ref = g.clientesPorAvisar(ventas, '2026-12-24', 7, 30, ['Venta', 'Inscripción'], {});
+  assert.deepEqual(ref.map((x) => [x.nombre, x.dias]), [['Jorge', 14], ['Luis', 8]]);
+  // Una venta nueva vuelve a aparecer aunque la anterior estuviera marcada.
+  const otra = ventas.concat([{ fila: 6, fecha: '2026-12-21', tipo: 'Venta', sno: '7', nombre: 'Ana', producto: 'Café' }]);
+  assert.equal(g.clientesPorAvisar(otra, '2026-12-24', 3, 10, ['Venta'], { 's:7|2026-12-20': true })[0].fecha, '2026-12-21');
+});
+
+test('ranking de referidos', () => {
+  const r = g.rankingReferidos([
+    { sno: '1', nombre: 'Ana' }, { sno: '2', nombre: 'B', referidoPor: '1', estado: 'Inscrito' },
+    { sno: '3', nombre: 'C', referidoPor: '1', estado: 'Interesado' }, { sno: '4', nombre: 'D', referidoPor: '9', estado: '' },
+  ]);
+  assert.deepEqual(r.map((x) => [x.nombre, x.total, x.interesados, x.inscritos]), [['Ana', 2, 2, 1], ['SNo 9', 1, 0, 0]]);
+});
+
+test('testimonios sugeridos', () => {
+  const t = [
+    { id: 'T1', para: 'Mamá', beneficio: 'Más energía', texto: 'Ya no me canso en la tarde', veces: 0 },
+    { id: 'T2', para: 'Deportista', beneficio: 'Recuperación', texto: 'Entreno mejor', veces: 5 },
+    { id: 'T3', para: '', beneficio: 'Digestión', texto: 'Me cayó muy bien el café', veces: 2 },
+  ];
+  assert.equal(g.sugerirTestimonios(t, { segmento: 'Mamá', notas: '' })[0].id, 'T1');
+  assert.equal(g.sugerirTestimonios(t, { segmento: 'Otro', notas: 'Le preocupa la digestión' })[0].id, 'T3');
+  assert.deepEqual(g.sugerirTestimonios(t, { segmento: 'Nada', notas: '' }).map((x) => x.id), ['T2', 'T3', 'T1']);
+});
+
+test('inventario: encuentra el producto vendido', () => {
+  const items = [{ producto: 'Café 3 en 1' }, { producto: 'Café' }, { producto: 'Cocoa' }];
+  assert.equal(g.productoDeInventario(items, 'café 3 en 1').producto, 'Café 3 en 1');
+  assert.equal(g.productoDeInventario(items, 'Café 3 en 1 x 2 cajas').producto, 'Café 3 en 1');
+  assert.equal(g.productoDeInventario(items, 'COCOA').producto, 'Cocoa');
+  assert.equal(g.productoDeInventario(items, 'Té'), null);
+  assert.equal(g.productoDeInventario(items, ''), null);
+});
+
+test('embudo por segmento, ciudades y modo viaje', () => {
+  const cs = [];
+  for (let i = 0; i < 12; i++) cs.push({ segmento: 'Mamá', llamadas: 1, estado: i < 6 ? 'Respondió' : 'Pendiente', fechaContesto: i < 6 ? '2026-12-01' : '' });
+  cs[0].estado = 'Inscrito'; cs[1].estado = 'Interesado';
+  cs.push({ segmento: 'Deportista', llamadas: 1, estado: 'Inscrito' }, { segmento: '', llamadas: 0, estado: 'Pendiente' });
+  cs.push({ segmento: 'Mamá', descartado: true, llamadas: 5, estado: 'Inscrito' });
+  const e = g.embudoPorSegmento(cs);
+  assert.equal(e[0].segmento, 'Mamá');
+  assert.deepEqual([e[0].contactados, e[0].contestaron, e[0].interesados, e[0].inscritos, e[0].tasaInscrito], [12, 6, 2, 1, 8]);
+  assert.equal(e[1].segmento, 'Deportista');
+  assert.equal(e[1].pocosDatos, true);
+  assert.equal(e.find((x) => x.segmento === 'Sin segmento').contactados, 0);
+
+  const gente = [
+    { nombre: 'A', ciudad: 'Cartago', estado: 'Pendiente', prioridad: 5 },
+    { nombre: 'B', ciudad: 'cartago ', estado: 'Interesado', prioridad: 50 },
+    { nombre: 'C', ciudad: 'Cartagena', estado: 'Agendado', prioridad: '' },
+    { nombre: 'D', ciudad: 'Cartago', estado: 'No interesado' },
+    { nombre: 'E', ciudad: 'Cartago', estado: 'Pendiente', prioridad: 1 },
+    { nombre: 'F', ciudad: 'Pereira', estado: 'Pendiente', numeroEquivocado: true },
+  ];
+  assert.deepEqual(g.ciudadesDe(gente), [{ ciudad: 'Cartago', total: 4 }, { ciudad: 'Cartagena', total: 1 }, { ciudad: 'Pereira', total: 1 }]);
+  assert.deepEqual(g.contactosDeViaje(gente, 'Cartago').map((c) => c.nombre), ['B', 'E', 'A']);
+  assert.deepEqual(g.contactosDeViaje(gente, 'cartagena').map((c) => c.nombre), ['C']);
+  assert.deepEqual(g.contactosDeViaje(gente, ''), []);
+});
+
+test('socios quietos y los que volvieron', () => {
+  const socios = [
+    { id: 'S1', nombre: 'Andrés', inicio: '2026-09-01' }, { id: 'S2', nombre: 'Pedro', inicio: '2026-12-01' },
+    { id: 'S3', nombre: 'Luisa', inicio: '2026-08-01' }, { id: 'S4', nombre: 'Marta', inicio: '' },
+  ];
+  const prod = [{ socioId: 'S1', fecha: '2026-10-15' }, { socioId: 'S3', fecha: '2026-12-20' }];
+  const seg = [{ socioId: 'S2', creado: '2026-12-10', actualizado: '2026-12-12' }];
+  const r = g.sociosQuietos(socios, seg, prod, '2026-12-24', 30, { S3: '2026-12-10', S1: '2026-12-01' });
+  assert.deepEqual(r.quietos.map((q) => [q.nombre, q.diasQuieto, q.escrito]), [['Andrés', 70, '2026-12-01']]);
+  assert.deepEqual(r.volvieron.map((q) => q.nombre), ['Luisa']);
+  const p = g.promptReactivar({ nombre: 'Andrés Gómez', rango: 'Plata' }, 70, 200);
+  assert.ok(/70 días/.test(p) && /Andrés/.test(p) && !/Gómez/.test(p));
+});

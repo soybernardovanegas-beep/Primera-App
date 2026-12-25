@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../widgets/common.dart';
 import 'catalog_screen.dart';
+import 'clients_screens.dart';
 import 'growth_screens.dart';
 import 'sales_screen.dart';
 import 'sheets_api.dart';
@@ -309,6 +310,46 @@ class _ProgressScreenState extends State<ProgressScreen> {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context)
                     .push(MaterialPageRoute(builder: (_) => CatalogScreen(api: widget.api))),
+              ),
+              ListTile(
+                leading: const Icon(Icons.inventory_2_outlined, color: gold),
+                title: const Text('Inventario'),
+                subtitle: const Text('Cuánto te queda de cada producto'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => InventoryScreen(api: widget.api))),
+              ),
+              ListTile(
+                leading: const Icon(Icons.format_quote, color: gold),
+                title: const Text('Testimonios'),
+                subtitle: const Text('Lo que dicen tus clientes, listo para enviar'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => TestimonialsScreen(api: widget.api))),
+              ),
+              ListTile(
+                leading: const Icon(Icons.diversity_3_outlined, color: gold),
+                title: const Text('Referidos'),
+                subtitle: const Text('Quién te trae más gente'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => ReferralsScreen(api: widget.api))),
+              ),
+              ListTile(
+                leading: const Icon(Icons.pie_chart_outline, color: gold),
+                title: const Text('Qué contacto te funciona'),
+                subtitle: const Text('Contestan, se interesan y se inscriben por segmento'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => SegmentsScreen(api: widget.api))),
+              ),
+              ListTile(
+                leading: const Icon(Icons.luggage_outlined, color: gold),
+                title: const Text('Modo viaje'),
+                subtitle: const Text('Tus contactos de la ciudad a la que vas'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => TravelScreen(api: widget.api))),
               ),
             ]),
           ),

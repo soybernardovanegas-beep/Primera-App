@@ -39,6 +39,7 @@ class _SaleFormState extends State<_SaleForm> {
   final _value = TextEditingController();
   final _product = TextEditingController();
   final _notes = TextEditingController();
+  int _units = 1;
   List<Product> _catalog = const [];
   bool _saving = false;
 
@@ -65,6 +66,7 @@ class _SaleFormState extends State<_SaleForm> {
       return;
     }
     setState(() => _saving = true);
+    StockItem? stock;
     try {
       await widget.api.addSale(
         type: _type,
@@ -72,11 +74,17 @@ class _SaleFormState extends State<_SaleForm> {
         contact: widget.contact,
         product: _product.text.trim(),
         notes: _notes.text.trim(),
+        units: _units,
+        onStock: (s) => stock = s,
       );
       if (!mounted) return;
+      final left = stock;
       showSnack(context, switch (_type) {
         'Inscripción' => '¡Felicitaciones por la inscripción! 🎉',
         'Comisión' => 'Comisión guardada ✅',
+        _ when left != null && left.low =>
+          'Venta guardada ✅ Quedan ${left.quantity.round()} de ${left.product}: pide más 📦',
+        _ when left != null => 'Venta guardada ✅ Quedan ${left.quantity.round()} de ${left.product}',
         _ => 'Venta guardada ✅',
       });
       Navigator.pop(context, true);
@@ -123,6 +131,22 @@ class _SaleFormState extends State<_SaleForm> {
                   labelText: _type == 'Inscripción' ? 'Paquete o kit (opcional)' : 'Producto',
                 ),
               ),
+              if (_type == 'Venta')
+                Row(children: [
+                  const Text('Unidades'),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: 'Menos',
+                    onPressed: _units > 1 ? () => setState(() => _units--) : null,
+                    icon: const Icon(Icons.remove_circle_outline),
+                  ),
+                  Text('$_units', style: Theme.of(context).textTheme.titleMedium),
+                  IconButton(
+                    tooltip: 'Más',
+                    onPressed: () => setState(() => _units++),
+                    icon: const Icon(Icons.add_circle_outline),
+                  ),
+                ]),
               if (_catalog.isNotEmpty && _type == 'Venta') ...[
                 const SizedBox(height: 8),
                 Wrap(spacing: 6, runSpacing: 6, children: [

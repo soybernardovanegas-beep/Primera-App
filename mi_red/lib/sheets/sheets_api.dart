@@ -359,6 +359,144 @@ class SheetsApi {
 
   Future<void> useObjection(SavedObjection o) => _call('usarObjecion', {'fila': o.row});
 
+  // --- Referidos, seguimiento de venta, testimonios, inventario, viaje, segmentos y socios quietos ---
+
+  /// list: 'postventa' o 'referidos'; result: 'bien', 'mal', 'pedido' o 'listo'.
+  Future<void> markClient(ClientNotice n, {required String list, String result = 'listo', String note = ''}) =>
+      _call('marcarCliente', {
+        'lista': list,
+        'clave': n.key,
+        'resultado': result,
+        'producto': n.product,
+        'nota': note,
+        if (n.sno.isNotEmpty) 'sno': n.sno,
+        if (n.sno.isNotEmpty) 'fila': n.row,
+      });
+
+  /// Agrega referidos de un contacto (o de un cliente sin ficha, por su nombre).
+  Future<({List<SheetContact> added, List<String> errors})> addReferrals(
+    List<PlanPerson> people, {
+    String sno = '',
+    int row = 0,
+    String name = '',
+  }) async {
+    final d = Map<String, dynamic>.from(await _call('agregarReferidos', {
+      'personas': [for (final p in people) {'nombre': p.name, 'telefono': p.phone}],
+      if (sno.isNotEmpty) 'sno': sno,
+      if (sno.isNotEmpty) 'fila': row,
+      'nombre': name,
+    }) as Map);
+    return (
+      added: [
+        for (final c in (d['agregados'] as List? ?? const []))
+          SheetContact.fromJson(Map<String, dynamic>.from(c as Map)),
+      ],
+      errors: [for (final e in (d['errores'] as List? ?? const [])) '$e'],
+    );
+  }
+
+  Future<({List<ReferralRank> ranking, int total, int signedUp})> referrals() async {
+    final d = Map<String, dynamic>.from(await _call('referidos') as Map);
+    return (
+      ranking: [
+        for (final r in (d['ranking'] as List? ?? const []))
+          ReferralRank.fromJson(Map<String, dynamic>.from(r as Map)),
+      ],
+      total: (d['total'] as num? ?? 0).toInt(),
+      signedUp: (d['inscritos'] as num? ?? 0).toInt(),
+    );
+  }
+
+  Future<List<Testimonial>> testimonials() async => [
+        for (final t in (await _call('testimonios') as List? ?? const []))
+          Testimonial.fromJson(Map<String, dynamic>.from(t as Map)),
+      ];
+
+  Future<String> saveTestimonial(Testimonial t) async {
+    final d = await _call('guardarTestimonio', {
+      if (t.id.isNotEmpty) 'id': t.id,
+      'quien': t.who,
+      'beneficio': t.benefit,
+      'para': t.forWhom,
+      'texto': t.text,
+      'enlace': t.link,
+    }) as Map;
+    return '${d['id']}';
+  }
+
+  Future<void> deleteTestimonial(Testimonial t) => _call('borrarTestimonio', {'id': t.id});
+
+  Future<({List<Testimonial> suggested, int total})> suggestTestimonials(SheetContact c) async {
+    final d = Map<String, dynamic>.from(await _call('sugerirTestimonios', {'sno': c.sno, 'fila': c.row}) as Map);
+    return (
+      suggested: [
+        for (final t in (d['sugeridos'] as List? ?? const []))
+          Testimonial.fromJson(Map<String, dynamic>.from(t as Map)),
+      ],
+      total: (d['total'] as num? ?? 0).toInt(),
+    );
+  }
+
+  Future<void> useTestimonial(Testimonial t, {SheetContact? contact}) => _call('usarTestimonio', {
+        'id': t.id,
+        if (contact != null) 'sno': contact.sno,
+        if (contact != null) 'fila': contact.row,
+      });
+
+  Future<({List<StockItem> items, List<String> suggested})> inventory() async {
+    final d = Map<String, dynamic>.from(await _call('inventario') as Map);
+    return (
+      items: [
+        for (final i in (d['items'] as List? ?? const [])) StockItem.fromJson(Map<String, dynamic>.from(i as Map)),
+      ],
+      suggested: [for (final s in (d['sugeridos'] as List? ?? const [])) '$s'],
+    );
+  }
+
+  Future<StockItem> adjustInventory(String product, {num? change, num? quantity, num? minimum}) async =>
+      StockItem.fromJson(Map<String, dynamic>.from(await _call('ajustarInventario', {
+        'producto': product,
+        'cambio': ?change,
+        'cantidad': ?quantity,
+        'minimo': ?minimum,
+      }) as Map));
+
+  Future<void> deleteInventory(String product) => _call('borrarInventario', {'producto': product});
+
+  Future<List<({String city, int total})>> cities() async => [
+        for (final c in (await _call('ciudades') as List? ?? const []))
+          (city: '${(c as Map)['ciudad']}', total: (c['total'] as num? ?? 0).toInt()),
+      ];
+
+  Future<({int total, List<SheetContact> contacts})> travel(String city) async {
+    final d = Map<String, dynamic>.from(await _call('viaje', {'ciudad': city}) as Map);
+    return (
+      total: (d['total'] as num? ?? 0).toInt(),
+      contacts: [
+        for (final c in (d['contactos'] as List? ?? const []))
+          SheetContact.fromJson(Map<String, dynamic>.from(c as Map)),
+      ],
+    );
+  }
+
+  Future<List<SegmentFunnel>> segments() async {
+    final d = Map<String, dynamic>.from(await _call('segmentos') as Map);
+    return [
+      for (final s in (d['segmentos'] as List? ?? const []))
+        SegmentFunnel.fromJson(Map<String, dynamic>.from(s as Map)),
+    ];
+  }
+
+  Future<QuietPartners> quietPartners() async =>
+      QuietPartners.fromJson(Map<String, dynamic>.from(await _call('sociosQuietos') as Map));
+
+  Future<void> wroteToPartner(String id) => _call('escribiSocio', {'id': id});
+
+  Future<({String message, bool gemini})> reactivationMessage(String id) async {
+    final d = Map<String, dynamic>.from(await _call('mensajeReactivar', {'id': id}) as Map);
+    return (message: '${d['mensaje'] ?? ''}', gemini: d['gemini'] == true);
+  }
+
   Future<TodayData> today() async {
     // Primero lo que quedó sin enviar, para que "Hoy" ya lo cuente.
     if ((await OfflineQueue.load()).any((a) => !a.failed)) await sendPending();
@@ -492,8 +630,11 @@ class SheetsApi {
     String product = '',
     String notes = '',
     DateTime? date,
+    int units = 1,
+    void Function(StockItem item)? onStock,
   }) async {
     final d = Map<String, dynamic>.from(await _call('registrarVenta', {
+      'unidades': units,
       'tipo': type,
       'valor': value,
       if (contact != null) 'sno': contact.sno,
@@ -502,6 +643,9 @@ class SheetsApi {
       'notas': notes,
       if (date != null) 'fecha': isoDate(date),
     }) as Map);
+    if (d['inventario'] is Map && onStock != null) {
+      onStock(StockItem.fromJson(Map<String, dynamic>.from(d['inventario'] as Map)));
+    }
     return d['contacto'] is Map
         ? SheetContact.fromJson(Map<String, dynamic>.from(d['contacto'] as Map))
         : null;

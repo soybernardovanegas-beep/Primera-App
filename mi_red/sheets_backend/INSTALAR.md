@@ -350,3 +350,32 @@ Con la hoja ya conectada: Ajustes → **Importar contactos del celular**.
   mañana: botón de WhatsApp con el mensaje ("Mensaje para confirmar cita") y
   "Confirmó". Con los avisos de citas activos llega un aviso a las 6 p. m. del
   día anterior y otro 1 hora antes.
+
+## Ronda 9: referidos, cómo le fue, testimonios, inventario, viaje, segmentos y socios quietos
+
+- **¿Cómo le fue?**: 3 a 10 días después de cada venta, en Hoy sale "Tus
+  clientes" con el botón de WhatsApp ("Mensaje de seguimiento de venta"). Si
+  le fue bien, la app te ofrece guardar su testimonio o agregar sus referidos.
+  Al registrar una venta, el próximo seguimiento del contacto queda a 3 días.
+- **Pide referidos**: 7 días después de una venta o una inscripción ("Días
+  para pedir referidos"; el texto, en "Mensaje para pedir referidos"). Con "Me
+  dio referidos" escribes o dictas un nombre y su teléfono por línea: quedan
+  en la hoja con segmento Referido y la columna nueva **Referido por (SNo)**
+  (se agrega sola). También desde la ficha de cada contacto → "Referidos".
+  Progreso → Referidos muestra quién te trae más gente.
+- **Testimonios** (Progreso, o en la ficha de un contacto → "Testimonio"):
+  pestaña **Testimonios** con quién, beneficio, a quién le sirve, sus palabras
+  y un enlace a la foto o el video. Desde la ficha de un contacto salen
+  primero los que mejor le van (por segmento y notas) y se envían por WhatsApp.
+- **Inventario** (Progreso): pestaña **Inventario**. Cada venta descuenta las
+  unidades (el formulario de venta ahora tiene "Unidades") y en Hoy sale el
+  aviso cuando quedan pocas. "Llegó pedido" suma lo que llegó.
+- **Modo viaje** (Progreso): eliges la ciudad y salen tus contactos de allá,
+  los más prometedores primero (agendados, interesados…), con llamar y
+  WhatsApp con el mensaje de la visita y la fecha.
+- **Qué contacto te funciona** (Progreso): por segmento, cuántos contestan,
+  se interesan y se inscriben de los que contactaste, y cuál te rinde más.
+- **Socios quietos**: en el panel de socios salen los que llevan 30 días o
+  más sin producción ni seguimientos ("Días para reactivar socios"). Gemini
+  escribe un mensaje para reactivarlos; después la app te muestra si
+  "volvió a moverse". En Hoy sale un aviso cuando hay socios quietos.

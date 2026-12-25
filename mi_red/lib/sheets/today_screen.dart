@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../widgets/common.dart';
 import 'call_session_screen.dart';
+import 'clients_screens.dart';
 import 'progress_screen.dart' show GoalsStore;
 import 'events_screen.dart';
 import 'growth_screens.dart';
@@ -378,6 +379,24 @@ class _TodayScreenState extends State<TodayScreen> {
             ),
           ConfirmAppointmentsCard(api: widget.api, data: data, onChanged: _load),
           RepurchaseCard(api: widget.api, items: data.repurchases, onChanged: _load),
+          ClientNoticesCard(api: widget.api, data: data, onChanged: _load),
+          LowStockCard(api: widget.api, items: data.lowStock, onChanged: _load),
+          if (data.quietPartners > 0)
+            Card(
+              child: ListTile(
+                leading: const Text('😴', style: TextStyle(fontSize: 24)),
+                title: Text(data.quietPartners == 1
+                    ? '1 socio lleva tiempo quieto'
+                    : '${data.quietPartners} socios llevan tiempo quietos'),
+                subtitle: const Text('Escríbeles para que vuelvan a moverse'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  await Navigator.of(context)
+                      .push(MaterialPageRoute(builder: (_) => PartnersScreen(api: widget.api)));
+                  _load();
+                },
+              ),
+            ),
           if (data.partnerFollowUpsDue > 0)
             Card(
               child: ListTile(

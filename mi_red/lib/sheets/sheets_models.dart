@@ -48,6 +48,7 @@ class SheetContact {
     this.daysWithoutContact,
     this.temperature,
     this.appointmentConfirmed = false,
+    this.referredBy = '',
   });
 
   factory SheetContact.fromJson(Map<String, dynamic> j) => SheetContact(
@@ -87,7 +88,11 @@ class SheetContact {
         daysWithoutContact: j['diasSinContacto'] == null ? null : _int(j['diasSinContacto']),
         temperature: j['temperatura'] == null ? null : _int(j['temperatura']),
         appointmentConfirmed: j['citaConfirmada'] == true,
+        referredBy: '${j['referidoPor'] ?? ''}',
       );
+
+  /// SNo de quien lo refirió ('' si nadie).
+  final String referredBy;
 
   /// El prospecto confirmó la cita (solo en la lista de citas de Hoy).
   final bool appointmentConfirmed;
@@ -230,6 +235,10 @@ class TodayData {
     this.partnerFollowUpsDue = 0,
     this.repurchases = const [],
     this.confirmTemplate = '',
+    this.postSale = const [],
+    this.askReferrals = const [],
+    this.lowStock = const [],
+    this.quietPartners = 0,
   });
 
   factory TodayData.fromJson(Map<String, dynamic> j) => TodayData(
@@ -268,6 +277,19 @@ class TodayData {
             Repurchase.fromJson(Map<String, dynamic>.from(x as Map)),
         ],
         confirmTemplate: '${j['mensajeConfirmarCita'] ?? ''}',
+        postSale: [
+          for (final x in (j['postVenta'] as List? ?? const []))
+            ClientNotice.fromJson(Map<String, dynamic>.from(x as Map)),
+        ],
+        askReferrals: [
+          for (final x in (j['pedirReferidos'] as List? ?? const []))
+            ClientNotice.fromJson(Map<String, dynamic>.from(x as Map)),
+        ],
+        lowStock: [
+          for (final x in (j['inventarioBajo'] as List? ?? const []))
+            StockItem.fromJson(Map<String, dynamic>.from(x as Map)),
+        ],
+        quietPartners: _int(j['sociosQuietos']),
         videosOpened: [
           for (final x in (j['videos'] as List? ?? const []))
             VideoOpen.fromJson(Map<String, dynamic>.from(x as Map)),
@@ -295,6 +317,18 @@ class TodayData {
 
   /// Plantilla del mensaje para confirmar una cita ({nombre}, {cuando}, {hora}).
   final String confirmTemplate;
+
+  /// Clientes a los que hay que preguntarles cómo les fue (3 a 10 días después de comprar).
+  final List<ClientNotice> postSale;
+
+  /// Clientes e inscritos a los que ya se les pueden pedir referidos.
+  final List<ClientNotice> askReferrals;
+
+  /// Productos del inventario que se están acabando.
+  final List<StockItem> lowStock;
+
+  /// Socios quietos a los que aún no les has escrito.
+  final int quietPartners;
 
   /// Citas que hay que confirmar: las de mañana y las de hoy que no han pasado.
   List<SheetContact> appointmentsToConfirm(DateTime now) {
@@ -1752,4 +1786,217 @@ class ObjectionHelp {
   final List<String> answers;
   final List<SavedObjection> similar;
   final String notice;
+}
+
+
+// --- Referidos, testimonios, inventario, viaje, segmentos y socios quietos -----------
+
+/// Un cliente para "¿Cómo le fue?" o "Pide referidos".
+class ClientNotice {
+  const ClientNotice({
+    required this.key,
+    required this.name,
+    this.sno = '',
+    this.row = 0,
+    this.product = '',
+    this.type = 'Venta',
+    this.date,
+    this.days = 0,
+    this.phone = '',
+    this.message = '',
+  });
+
+  factory ClientNotice.fromJson(Map<String, dynamic> j) => ClientNotice(
+        key: '${j['clave']}',
+        name: '${j['nombre'] ?? ''}',
+        sno: '${j['sno'] ?? ''}',
+        row: _int(j['fila']),
+        product: '${j['producto'] ?? ''}',
+        type: '${j['tipo'] ?? 'Venta'}',
+        date: _date(j['fecha']),
+        days: _int(j['dias']),
+        phone: '${j['telefono'] ?? ''}',
+        message: '${j['mensaje'] ?? ''}',
+      );
+
+  final String key;
+  final String name;
+  final String sno;
+  final int row;
+  final String product;
+  final String type;
+  final DateTime? date;
+  final int days;
+  final String phone;
+  final String message;
+}
+
+class StockItem {
+  const StockItem({required this.product, this.quantity = 0, this.minimum = 0, this.updated, this.low = false});
+
+  factory StockItem.fromJson(Map<String, dynamic> j) {
+    final q = _num(j['cantidad']);
+    final m = _num(j['minimo']);
+    return StockItem(
+      product: '${j['producto'] ?? ''}',
+      quantity: q,
+      minimum: m,
+      updated: _date(j['actualizado']),
+      low: j['bajo'] is bool ? j['bajo'] as bool : q <= m,
+    );
+  }
+
+  final String product;
+  final num quantity;
+  final num minimum;
+  final DateTime? updated;
+  final bool low;
+}
+
+class Testimonial {
+  const Testimonial({
+    this.id = '',
+    this.who = '',
+    this.benefit = '',
+    this.forWhom = '',
+    this.text = '',
+    this.link = '',
+    this.uses = 0,
+  });
+
+  factory Testimonial.fromJson(Map<String, dynamic> j) => Testimonial(
+        id: '${j['id'] ?? ''}',
+        who: '${j['quien'] ?? ''}',
+        benefit: '${j['beneficio'] ?? ''}',
+        forWhom: '${j['para'] ?? ''}',
+        text: '${j['texto'] ?? ''}',
+        link: '${j['enlace'] ?? ''}',
+        uses: _int(j['veces']),
+      );
+
+  final String id;
+  final String who;
+  final String benefit;
+  final String forWhom;
+  final String text;
+  final String link;
+  final int uses;
+
+  /// Texto para enviar por WhatsApp.
+  String get shareText => [
+        if (text.isNotEmpty) '"$text"${who.isNotEmpty ? ' — $who' : ''}',
+        if (text.isEmpty && who.isNotEmpty) 'Testimonio de $who',
+        if (link.isNotEmpty) link,
+      ].join('\n');
+}
+
+class ReferralRank {
+  const ReferralRank({required this.sno, required this.name, this.total = 0, this.interested = 0, this.signedUp = 0});
+
+  factory ReferralRank.fromJson(Map<String, dynamic> j) => ReferralRank(
+        sno: '${j['sno'] ?? ''}',
+        name: '${j['nombre'] ?? ''}',
+        total: _int(j['total']),
+        interested: _int(j['interesados']),
+        signedUp: _int(j['inscritos']),
+      );
+
+  final String sno;
+  final String name;
+  final int total;
+  final int interested;
+  final int signedUp;
+}
+
+class SegmentFunnel {
+  const SegmentFunnel({
+    required this.segment,
+    this.total = 0,
+    this.contacted = 0,
+    this.answered = 0,
+    this.interested = 0,
+    this.signedUp = 0,
+    this.answerRate = 0,
+    this.interestRate = 0,
+    this.signupRate = 0,
+    this.fewData = false,
+  });
+
+  factory SegmentFunnel.fromJson(Map<String, dynamic> j) => SegmentFunnel(
+        segment: '${j['segmento'] ?? ''}',
+        total: _int(j['total']),
+        contacted: _int(j['contactados']),
+        answered: _int(j['contestaron']),
+        interested: _int(j['interesados']),
+        signedUp: _int(j['inscritos']),
+        answerRate: _int(j['tasaContesto']),
+        interestRate: _int(j['tasaInteres']),
+        signupRate: _int(j['tasaInscrito']),
+        fewData: j['pocosDatos'] == true,
+      );
+
+  final String segment;
+  final int total;
+  final int contacted;
+  final int answered;
+  final int interested;
+  final int signedUp;
+  final int answerRate;
+  final int interestRate;
+  final int signupRate;
+  final bool fewData;
+}
+
+/// Qué decirle al usuario de sus segmentos: el que mejor le funciona y el que menos.
+({SegmentFunnel? best, SegmentFunnel? worst}) segmentInsight(List<SegmentFunnel> list) {
+  final enough = list.where((s) => !s.fewData).toList();
+  if (enough.isEmpty) return (best: null, worst: null);
+  int score(SegmentFunnel s) => s.signupRate * 3 + s.interestRate;
+  final sorted = [...enough]..sort((a, b) => score(b).compareTo(score(a)));
+  return (best: sorted.first, worst: sorted.length > 1 ? sorted.last : null);
+}
+
+class QuietPartners {
+  const QuietPartners({this.quiet = const [], this.back = const [], this.days = 30});
+
+  factory QuietPartners.fromJson(Map<String, dynamic> j) => QuietPartners(
+        quiet: [
+          for (final q in (j['quietos'] as List? ?? const []))
+            (
+              id: '${(q as Map)['id']}',
+              name: '${q['nombre'] ?? ''}',
+              phone: '${q['telefono'] ?? ''}',
+              days: _int(q['diasQuieto']),
+              lastActivity: _date(q['ultimaActividad']),
+              written: _date(q['escrito']),
+            ),
+        ],
+        back: [
+          for (final q in (j['volvieron'] as List? ?? const []))
+            (id: '${(q as Map)['id']}', name: '${q['nombre'] ?? ''}', lastActivity: _date(q['ultimaActividad'])),
+        ],
+        days: _int(j['dias']),
+      );
+
+  final List<({String id, String name, String phone, int days, DateTime? lastActivity, DateTime? written})> quiet;
+  final List<({String id, String name, DateTime? lastActivity})> back;
+  final int days;
+}
+
+/// Lee "Nombre 300 123 4567" por línea (o separados por coma) para agregar referidos.
+List<PlanPerson> parsePeopleLines(String text) {
+  final out = <PlanPerson>[];
+  for (final raw in text.split(RegExp(r'[\n;]|,(?!\d)'))) {
+    final line = raw.trim();
+    if (line.isEmpty) continue;
+    final m = RegExp(r'(\+?\d[\d\s().-]{6,}\d)').firstMatch(line);
+    final phone = m == null ? '' : m.group(1)!.trim();
+    final name = (m == null ? line : line.replaceFirst(m.group(1)!, ''))
+        .replaceAll(RegExp(r'[-–:]+\s*$'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (name.isEmpty) continue;
+    out.add(PlanPerson(name, phone));
+  }
+  return out;
 }
