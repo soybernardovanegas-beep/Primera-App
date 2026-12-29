@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mi_red/sheets/actions_widgets.dart';
+import 'package:mi_red/sheets/call_session_screen.dart';
 import 'package:mi_red/widgets/common.dart' show timeLabel;
 import 'package:mi_red/sheets/clients_screens.dart';
 import 'package:mi_red/sheets/events_screen.dart';
@@ -1185,5 +1186,34 @@ void main() {
       expect(find.text('Ana: Enviar video'), findsOneWidget);
       expect(find.byTooltip('WhatsApp'), findsOneWidget);
     });
+  });
+
+  testWidgets('sesión de llamadas: borrar un contacto pasa al siguiente', (tester) async {
+    final sent = <Map<String, dynamic>>[];
+    final api = SheetsApi(
+      const SheetsConnection(url: 'https://x', token: 't'),
+      client: MockClient((req) async {
+        sent.add(jsonDecode(req.body) as Map<String, dynamic>);
+        return http.Response.bytes(utf8.encode(jsonEncode({'ok': true, 'datos': {'ok': true}})), 200,
+            headers: {'content-type': 'application/json; charset=utf-8'});
+      }),
+    );
+    final list = [
+      SheetContact.fromJson({'sno': '1', 'fila': 2, 'nombre': 'Laura', 'telefono': '+57 300'}),
+      SheetContact.fromJson({'sno': '2', 'fila': 3, 'nombre': 'Ana', 'telefono': '+57 301'}),
+    ];
+    await tester.pumpWidget(MaterialApp(home: CallSessionScreen(api: api, contacts: list)));
+    expect(find.text('1 de 2'), findsOneWidget);
+    await tester.tap(find.byTooltip('Borrar contacto'));
+    await tester.pumpAndSettle();
+    expect(find.text('¿Borrar a Laura?'), findsOneWidget);
+    await tester.tap(find.text('Borrar'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    expect(sent.single['accion'], 'borrar');
+    expect(sent.single['sno'], '1');
+    expect(sent.single['fila'], 2);
+    expect(find.text('Ana'), findsOneWidget);
+    expect(find.text('1 de 1'), findsOneWidget);
   });
 }

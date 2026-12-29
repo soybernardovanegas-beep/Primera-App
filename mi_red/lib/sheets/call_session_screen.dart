@@ -47,6 +47,34 @@ class _CallSessionScreenState extends State<CallSessionScreen> {
 
   void _skip() => setState(() => _index++);
 
+  Future<void> _delete() async {
+    final c = _current;
+    if (c == null || _busy) return;
+    final ok = await confirm(
+      context,
+      title: '¿Borrar a ${c.name}?',
+      message: 'Se quita de "Contactos calificados". La fila completa queda '
+          'copiada en la pestaña "Borrados" de la hoja, por si la necesitas.',
+      action: 'Borrar',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.delete(c);
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        // El siguiente pasa a ocupar su lugar.
+        _queue.removeAt(_index);
+      });
+      showSnack(context, '${c.name} borrado');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      showSnack(context, '$e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -93,9 +121,18 @@ class _CallSessionScreenState extends State<CallSessionScreen> {
                           padding: const EdgeInsets.all(20),
                           child: ListView(
                             children: [
-                              Text(c.name,
-                                  style: theme.textTheme.headlineSmall
-                                      ?.copyWith(fontWeight: FontWeight.bold)),
+                              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Expanded(
+                                  child: Text(c.name,
+                                      style: theme.textTheme.headlineSmall
+                                          ?.copyWith(fontWeight: FontWeight.bold)),
+                                ),
+                                IconButton(
+                                  tooltip: 'Borrar contacto',
+                                  onPressed: _busy ? null : _delete,
+                                  icon: Icon(Icons.delete_outline, color: theme.colorScheme.error),
+                                ),
+                              ]),
                               const SizedBox(height: 4),
                               Text(
                                 [c.segment, c.city, if (c.grade.isNotEmpty) 'Calificación ${c.grade}']
