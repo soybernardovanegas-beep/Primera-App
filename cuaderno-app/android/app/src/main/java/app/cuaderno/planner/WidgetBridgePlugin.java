@@ -58,6 +58,17 @@ public class WidgetBridgePlugin extends Plugin {
         call.resolve(r);
     }
 
+    /** Sesiones de uso de todas las apps por día (para comparar lo real con el plan). */
+    @PluginMethod
+    public void realTimeline(PluginCall call) {
+        int days = call.getInt("days", 7);
+        JSObject r = new JSObject();
+        boolean ok = SocialUsage.hasAccess(getContext());
+        r.put("access", ok);
+        r.put("data", ok ? RealUsage.timeline(getContext(), days) : "{}");
+        call.resolve(r);
+    }
+
     /** Guarda qué apps cuentan como "redes sociales" y el límite diario. */
     @PluginMethod
     public void socialConfig(PluginCall call) {
