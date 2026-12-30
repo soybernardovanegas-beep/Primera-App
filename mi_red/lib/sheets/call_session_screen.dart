@@ -1,17 +1,71 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../widgets/common.dart';
 import 'sheets_api.dart';
 import 'sheets_models.dart';
 import 'sheets_widgets.dart';
 
+/// Recuerda, por día, a quién ya registraste, borraste o saltaste en una
+/// sesión, para que la siguiente siga desde donde quedaste.
+class SessionMemory {
+  static String _key(DateTime day, String kind) =>
+      'sheets_sesion_${kind}_${day.year}-${day.month}-${day.day}';
+
+  static Future<({Set<String> done, Set<String> skipped})> load(DateTime day) async {
+    final prefs = await SharedPreferences.getInstance();
+    // Se limpian los días anteriores para no acumular.
+    for (final k in prefs.getKeys().where((k) => k.startsWith('sheets_sesion_'))) {
+      if (!k.endsWith('_${day.year}-${day.month}-${day.day}')) await prefs.remove(k);
+    }
+    return (
+      done: (prefs.getStringList(_key(day, 'hechos')) ?? const []).toSet(),
+      skipped: (prefs.getStringList(_key(day, 'saltados')) ?? const []).toSet(),
+    );
+  }
+
+  static Future<void> _add(DateTime day, String kind, String sno) async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList(_key(day, kind)) ?? <String>[];
+    if (!list.contains(sno)) await prefs.setStringList(_key(day, kind), [...list, sno]);
+  }
+
+  static Future<void> markDone(DateTime day, String sno) => _add(day, 'hechos', sno);
+  static Future<void> markSkipped(DateTime day, String sno) => _add(day, 'saltados', sno);
+
+  /// Quita a los ya contactados hoy (en la hoja o en esta app) y deja de
+  /// últimos a los que saltaste.
+  static List<SheetContact> order(
+    List<SheetContact> list,
+    DateTime today, {
+    Set<String> done = const {},
+    Set<String> skipped = const {},
+  }) {
+    final pending = list.where((c) => !c.contactedOn(today) && !done.contains(c.sno)).toList();
+    return [
+      ...pending.where((c) => !skipped.contains(c.sno)),
+      ...pending.where((c) => skipped.contains(c.sno)),
+    ];
+  }
+}
+
 /// Sesión de llamadas: recorre la lista uno tras otro. Llamas (o escribes),
 /// registras cómo te fue y pasa solo al siguiente.
 class CallSessionScreen extends StatefulWidget {
-  const CallSessionScreen({super.key, required this.api, required this.contacts});
+  const CallSessionScreen({
+    super.key,
+    required this.api,
+    required this.contacts,
+    this.title = 'Sesión de llamadas',
+    this.today,
+  });
 
   final SheetsApi api;
   final List<SheetContact> contacts;
+  final String title;
+
+  /// Día de la sesión (para recordar a quién ya marcaste); por defecto, hoy.
+  final DateTime? today;
 
   @override
   State<CallSessionScreen> createState() => _CallSessionScreenState();
@@ -26,6 +80,8 @@ class _CallSessionScreenState extends State<CallSessionScreen> {
 
   SheetContact? get _current => _index < _queue.length ? _queue[_index] : null;
 
+  DateTime get _day => DateUtils.dateOnly(widget.today ?? DateTime.now());
+
   Future<void> _contact({required bool whatsapp, bool justLog = false}) async {
     final c = _current;
     if (c == null || _busy) return;
@@ -37,6 +93,7 @@ class _CallSessionScreenState extends State<CallSessionScreen> {
     setState(() {
       _busy = false;
       if (updated != null) {
+        SessionMemory.markDone(_day, c.sno);
         _done++;
         final answered = updated.answeredOn;
         if (answered != null && DateUtils.isSameDay(answered, DateTime.now())) _answered++;
@@ -45,7 +102,11 @@ class _CallSessionScreenState extends State<CallSessionScreen> {
     });
   }
 
-  void _skip() => setState(() => _index++);
+  void _skip() {
+    final c = _current;
+    if (c != null) SessionMemory.markSkipped(_day, c.sno);
+    setState(() => _index++);
+  }
 
   Future<void> _delete() async {
     final c = _current;
@@ -61,6 +122,7 @@ class _CallSessionScreenState extends State<CallSessionScreen> {
     setState(() => _busy = true);
     try {
       await widget.api.delete(c);
+      SessionMemory.markDone(_day, c.sno);
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -82,7 +144,7 @@ class _CallSessionScreenState extends State<CallSessionScreen> {
     final total = _queue.length;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Sesión de llamadas'),
+        title: Text(widget.title),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(_done),

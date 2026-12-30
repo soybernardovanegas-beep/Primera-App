@@ -49,7 +49,7 @@ class SheetsReminders {
       final now = DateTime.now();
       final at = DateTime(now.year, now.month, now.day, settings.time.hour, settings.time.minute);
       final pending = data.block.where((c) => !c.contactedOn(data.today)).length;
-      final follow = data.followUps.length;
+      final follow = data.followUps.where((c) => !c.contactedOn(data.today)).length;
       final birthdays = data.birthdays.where((c) => c.daysToBirthday == 0).toList();
       // Hoy, con los números reales (si la hora no ha pasado).
       await n.scheduleAt(

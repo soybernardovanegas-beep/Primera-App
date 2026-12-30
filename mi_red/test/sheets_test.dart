@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mi_red/sheets/actions_widgets.dart';
 import 'package:mi_red/sheets/call_session_screen.dart';
+import 'package:mi_red/sheets/followups_screen.dart';
 import 'package:mi_red/widgets/common.dart' show timeLabel;
 import 'package:mi_red/sheets/clients_screens.dart';
 import 'package:mi_red/sheets/events_screen.dart';
@@ -1215,5 +1216,74 @@ void main() {
     expect(sent.single['fila'], 2);
     expect(find.text('Ana'), findsOneWidget);
     expect(find.text('1 de 1'), findsOneWidget);
+  });
+
+  group('sesión sigue donde quedó y seguimientos aparte', () {
+    setUpAll(() => initializeDateFormatting('es'));
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+
+    final today = DateTime(2026, 12, 29);
+    SheetContact c(String sno, String name, {String last = '', String status = 'Pendiente', String answered = '', String notes = ''}) =>
+        SheetContact.fromJson({
+          'sno': sno, 'fila': int.parse(sno) + 1, 'nombre': name, 'telefono': '+57 30$sno',
+          'ultimoContacto': last, 'estado': status, 'fechaContesto': answered, 'notas': notes,
+        });
+
+    test('quita los ya marcados hoy y deja de últimos los saltados', () async {
+      final list = [c('1', 'A', last: '2026-12-29'), c('2', 'B'), c('3', 'C'), c('4', 'D', last: '2026-12-20'), c('5', 'E')];
+      expect(SessionMemory.order(list, today, done: {'3'}, skipped: {'2'}).map((x) => x.name), ['D', 'E', 'B']);
+      await SessionMemory.markDone(today, '5');
+      await SessionMemory.markSkipped(today, '4');
+      final m = await SessionMemory.load(today);
+      expect(m.done, {'5'});
+      expect(m.skipped, {'4'});
+      // Al día siguiente empieza de cero.
+      final next = await SessionMemory.load(today.add(const Duration(days: 1)));
+      expect(next.done, isEmpty);
+      expect(hasAnswered(c('9', 'X', status: 'Respondió')), isTrue);
+      expect(hasAnswered(c('9', 'X', answered: '2026-12-04')), isTrue);
+      expect(hasAnswered(c('9', 'X')), isFalse);
+      expect(lastNote(c('9', 'X', notes: 'uno\n\n04/12 dos  \n')), '04/12 dos');
+    });
+
+    testWidgets('saltar queda guardado para la próxima sesión', (tester) async {
+      final api = SheetsApi(const SheetsConnection(url: 'https://x', token: 't'),
+          client: MockClient((req) async => http.Response('{}', 200)));
+      await tester.pumpWidget(MaterialApp(
+        home: CallSessionScreen(api: api, contacts: [c('1', 'Laura'), c('2', 'Ana')], today: today),
+      ));
+      await tester.tap(find.text('Saltar'));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+      expect(find.text('Ana'), findsOneWidget);
+      final m = await tester.runAsync(() => SessionMemory.load(today));
+      expect(m!.skipped, {'1'});
+    });
+
+    testWidgets('el panel de seguimientos separa a los que contestaron', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.5;
+      addTearDown(tester.view.reset);
+      final api = SheetsApi(const SheetsConnection(url: 'https://x', token: 't'),
+          client: MockClient((req) async => http.Response('{}', 200)));
+      final data = TodayData.fromJson({
+        'hoy': '2026-12-29',
+        'seguimientos': [
+          {'sno': '1', 'nombre': 'Gabriel', 'estado': 'Respondió', 'fechaContesto': '2026-12-04',
+            'proximoPaso': 'Preguntar si quiere la presentación', 'notas': '07/12 Le expliqué; aún sin leer'},
+          {'sno': '2', 'nombre': 'Rita', 'estado': 'Pendiente', 'noContesto': 2},
+          {'sno': '3', 'nombre': 'Ya llamado', 'estado': 'Respondió', 'ultimoContacto': '2026-12-29'},
+        ],
+      });
+      await tester.pumpWidget(MaterialApp(home: FollowUpsScreen(api: api, initial: data)));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+      expect(find.text('Llamar seguimientos (2)'), findsOneWidget);
+      expect(find.text('Contestaron (1)'), findsOneWidget);
+      expect(find.text('Aún sin respuesta (1)'), findsOneWidget);
+      expect(find.text('07/12 Le expliqué; aún sin leer'), findsOneWidget);
+      expect(find.textContaining('Preguntar si quiere la presentación'), findsOneWidget);
+      expect(find.text('Ya llamado'), findsNothing);
+    });
   });
 }

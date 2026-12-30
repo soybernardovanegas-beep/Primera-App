@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../widgets/common.dart';
 import 'actions_widgets.dart';
 import 'call_session_screen.dart';
+import 'followups_screen.dart';
 import 'clients_screens.dart';
 import 'progress_screen.dart' show GoalsStore;
 import 'events_screen.dart';
@@ -34,6 +35,7 @@ class TodayScreen extends StatefulWidget {
 
 class _TodayScreenState extends State<TodayScreen> {
   TodayData? _data;
+  ({Set<String> done, Set<String> skipped}) _memory = (done: const {}, skipped: const {});
   DailyGoals _goals = const DailyGoals();
   String? _error;
   bool _loading = true;
@@ -62,14 +64,26 @@ class _TodayScreenState extends State<TodayScreen> {
     });
   }
 
-  /// Sesión de llamadas: primero los seguimientos, luego el bloque pendiente.
+  /// Prospectos del bloque que faltan: sin los que ya marcaste hoy y con
+  /// los que saltaste al final.
+  List<SheetContact> _sessionList(TodayData data) =>
+      SessionMemory.order(data.block, data.today, done: _memory.done, skipped: _memory.skipped);
+
+  /// Seguimientos que faltan hoy (van en su propio panel).
+  List<SheetContact> _pendingFollowUps(TodayData data) =>
+      SessionMemory.order(data.followUps, data.today, done: _memory.done, skipped: _memory.skipped);
+
+  /// Sesión de llamadas con los prospectos nuevos del bloque; sigue desde
+  /// donde quedaste. Los seguimientos van aparte.
   Future<void> _startSession(TodayData data) async {
-    final list = [
-      ...data.followUps,
-      ...data.block.where((c) => !c.contactedOn(data.today)),
-    ];
     await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => CallSessionScreen(api: widget.api, contacts: list)));
+        builder: (_) => CallSessionScreen(api: widget.api, contacts: _sessionList(data), today: data.today)));
+    _load();
+  }
+
+  Future<void> _openFollowUps(TodayData data) async {
+    await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => FollowUpsScreen(api: widget.api, initial: data)));
     _load();
   }
 
@@ -84,9 +98,11 @@ class _TodayScreenState extends State<TodayScreen> {
     try {
       final data = await widget.api.today();
       final goals = await GoalsStore.load();
+      final memory = await SessionMemory.load(data.today);
       unawaited(SheetsReminders.sync(data));
       if (!mounted) return;
       setState(() {
+        _memory = memory;
         _goals = goals;
         _data = data;
         _error = null;
@@ -174,8 +190,9 @@ class _TodayScreenState extends State<TodayScreen> {
     final s = data.stats;
     final done = data.doneInBlock;
     final total = data.block.length;
-    final sessionCount =
-        data.followUps.length + data.block.where((c) => !c.contactedOn(data.today)).length;
+    final sessionCount = _sessionList(data).length;
+    final followUps = _pendingFollowUps(data);
+    final answeredFollowUps = followUps.where(hasAnswered).length;
     final best = data.bestHours;
     final contactsToday = s.calls + s.whatsapps;
     return RefreshIndicator(
@@ -207,8 +224,18 @@ class _TodayScreenState extends State<TodayScreen> {
             onPressed: sessionCount == 0 ? null : () => _startSession(data),
             icon: const Icon(Icons.play_arrow),
             label: Text(sessionCount == 0
-                ? 'No hay contactos pendientes'
+                ? 'No hay prospectos pendientes'
                 : 'Empezar sesión de llamadas ($sessionCount)'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+            onPressed: () => _openFollowUps(data),
+            icon: const Icon(Icons.forum_outlined),
+            label: Text(followUps.isEmpty
+                ? 'Seguimientos: al día ✅'
+                : 'Seguimientos (${followUps.length})'
+                    '${answeredFollowUps > 0 ? ' · $answeredFollowUps contestaron' : ''}'),
           ),
           ValueListenableBuilder<int>(
             valueListenable: SheetsApi.pendingCount,
@@ -519,12 +546,18 @@ class _TodayScreenState extends State<TodayScreen> {
               ],
             ),
           ),
-          _Header('Seguimientos para hoy', data.followUps.length,
+          _Header('Seguimientos para hoy', followUps.length,
               'Lo que quedó pendiente: confirmar respuestas, volver a llamar, citas.'),
-          if (data.followUps.isEmpty)
-            const _Empty('No tienes seguimientos para hoy. ✅')
-          else
-            for (final c in data.followUps) _card(c, followUp: true),
+          if (followUps.isEmpty)
+            const _Empty('No tienes seguimientos pendientes para hoy. ✅')
+          else ...[
+            for (final c in followUps.take(5)) _card(c, followUp: true),
+            if (followUps.length > 5)
+              TextButton(
+                onPressed: () => _openFollowUps(data),
+                child: Text('Ver los ${followUps.length} seguimientos'),
+              ),
+          ],
           _Header('Prospectos del bloque', total, null),
           if (data.block.isEmpty)
             const _Empty('No hay prospectos disponibles para el bloque. '

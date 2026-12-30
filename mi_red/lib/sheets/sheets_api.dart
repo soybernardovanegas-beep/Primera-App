@@ -541,7 +541,7 @@ class SheetsApi {
     unawaited(SheetsNative.updateWidget(
       date: isoDate(today.today),
       pending: today.block.where((c) => !c.contactedOn(today.today)).length,
-      followUps: today.followUps.length,
+      followUps: today.followUps.where((c) => !c.contactedOn(today.today)).length,
       appointments: today.appointments.where((c) {
         final a = c.appointment;
         return a != null && isoDate(a) == isoDate(today.today);
